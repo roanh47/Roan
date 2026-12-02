@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactNumber, summariseUsage } from "./usage-totals.js";
+import { compactNumber, summariseUsage, usageForSession } from "./usage-totals.js";
 
 const HOUR = 3_600_000;
 const now = new Date(2026, 10, 28, 12, 0, 0).getTime();
@@ -45,5 +45,21 @@ describe("usage totals", () => {
     expect(compactNumber(1500)).toBe("1.5k");
     expect(compactNumber(12_345)).toBe("12k");
     expect(compactNumber(1_234_567)).toBe("1.2M");
+  });
+});
+
+describe("usage for one conversation", () => {
+  it("counts only the turns tagged with that session", () => {
+    const events = [
+      { type: "turn_end", ts: now, data: { session: "a", usage: { input: 10, output: 2 } } },
+      { type: "turn_end", ts: now, data: { session: "b", usage: { input: 99, output: 9 } } },
+      { type: "turn_end", ts: now, data: { session: "a", usage: { input: 5, output: 1 } } },
+      // A turn from before turn_end carried the session tag is not guessed in.
+      { type: "turn_end", ts: now, data: { usage: { input: 500, output: 50 } } },
+    ];
+    expect(usageForSession(events, "a")).toEqual({ turns: 2, input: 15, output: 3 });
+    expect(usageForSession(events, "b")).toEqual({ turns: 1, input: 99, output: 9 });
+    expect(usageForSession(events, null)).toEqual({ turns: 0, input: 0, output: 0 });
+    expect(usageForSession(events, "c")).toEqual({ turns: 0, input: 0, output: 0 });
   });
 });

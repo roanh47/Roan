@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from "react";
-import { compactNumber, summariseUsage, type Totals, type UsageEventLike } from "../usage-totals.js";
+import { compactNumber, summariseUsage, usageForSession, type Totals, type UsageEventLike } from "../usage-totals.js";
 
 /**
  * Usage: how much Roan has used, on all your devices together.
@@ -21,8 +21,15 @@ function Tile({ label, totals }: { label: string; totals: Totals }): ReactElemen
   );
 }
 
-export function UsagePanel({ events }: { events: readonly UsageEventLike[] }): ReactElement {
+export function UsagePanel({
+  events,
+  session = null,
+}: {
+  events: readonly UsageEventLike[];
+  session?: string | null;
+}): ReactElement {
   const summary = useMemo(() => summariseUsage(events), [events]);
+  const conversation = useMemo(() => usageForSession(events, session), [events, session]);
   return (
     <section className="panel">
       <header className="panel__head">
@@ -34,6 +41,14 @@ export function UsagePanel({ events }: { events: readonly UsageEventLike[] }): R
         <Tile label="Last 7 days" totals={summary.week} />
         <Tile label="All time" totals={summary.all} />
       </div>
+      {session !== null ? (
+        <>
+          <p className="panel__sub">This conversation</p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Tile label="This chat" totals={conversation} />
+          </div>
+        </>
+      ) : null}
       <ul className="panel__list">
         {summary.days.slice(0, 30).map((day) => (
           <li key={day.day} className="panel__item">

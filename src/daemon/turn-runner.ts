@@ -96,11 +96,25 @@ function asTurnStore(
         throw new SeqConflictError(expectedSeq, actual);
       }
       const measured = usage();
+      // The lock's own turn_start/turn_end pass through this adapter too; they
+      // belong to the conversation like every other event, so the session tag
+      // is added here when the draft does not carry one.
+      const session = options.session;
+      const tagged: Record<string, unknown> =
+        session !== undefined &&
+        typeof draft.data === "object" &&
+        draft.data !== null &&
+        !Array.isArray(draft.data) &&
+        !("session" in (draft.data as Record<string, unknown>))
+          ? { ...(draft.data as Record<string, unknown>), session }
+          : (draft.data as Record<string, unknown>);
+      const withUsage =
+        draft.type === "turn_end" && measured !== null ? { ...tagged, usage: measured } : tagged;
       const event = store.append(chain, {
         id: randomUUID(),
         node: draft.node,
         type: draft.type,
-        data: draft.type === "turn_end" && measured !== null ? { ...draft.data, usage: measured } : draft.data,
+        data: withUsage,
       }) as unknown as TurnEvent;
       // The lock's own turn_start/turn_end land in the chain through this
       // adapter. Without the broadcast the app never learns a turn opened,

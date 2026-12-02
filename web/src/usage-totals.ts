@@ -70,6 +70,28 @@ export function summariseUsage(events: readonly UsageEventLike[], now: number = 
   return { today: byDay.get(today) ?? NONE, week, all, days };
 }
 
+/**
+ * What one conversation cost: the same fold, filtered to this session.
+ *
+ * Older turns predate the session tag on `turn_end`; they are counted in the
+ * chain totals but cannot be attributed here, so they are skipped rather than
+ * guessed into whichever conversation happens to be open.
+ */
+export function usageForSession(events: readonly UsageEventLike[], session: string | null): Totals {
+  if (session === null || session.length === 0) return NONE;
+  let total = NONE;
+  for (const event of events) {
+    if (event.type !== "turn_end") continue;
+    if (typeof event.data !== "object" || event.data === null) continue;
+    const record = event.data as Record<string, unknown>;
+    if (record["session"] !== session) continue;
+    const usage = normalizeUsage(record["usage"]);
+    if (usage === null) continue;
+    total = add(total, usage.input, usage.output);
+  }
+  return total;
+}
+
 /** 1234567 → "1.2M", 12345 → "12k", 950 → "950". */
 export function compactNumber(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;

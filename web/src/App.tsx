@@ -111,6 +111,7 @@ type SettingsPage =
   | "workspace"
   | "git"
   | "appearance"
+  | "doctor"
   | "import"
   | "schedules"
   | "checkpoints"
@@ -131,6 +132,7 @@ const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["workspace", "Workspace", "files shared across devices"],
   ["git", "Git", "the workspace repository: changes, and a commit"],
   ["appearance", "Appearance", "dark, light, or follow the system"],
+  ["doctor", "Doctor", "what this device and the chain look like"],
   ["import", "Import", "bring instructions over from other agents"],
   ["schedules", "Schedules", "tasks that run later"],
   ["minis", "Mini Roans", "tasks Roan handed to itself, and what they are doing"],
@@ -860,7 +862,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         ) : settingsPage === "memory" ? (
           <MemoryPanel client={client} />
         ) : settingsPage === "usage" ? (
-          <UsagePanel events={snapshot.events} />
+          <UsagePanel events={snapshot.events} session={activeSession} />
         ) : settingsPage === "logs" ? (
           <LogsPanel url={`${window.location.protocol}//${window.location.host}/log`} />
         ) : settingsPage === "connections" ? (
@@ -902,6 +904,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           />
         ) : settingsPage === "appearance" ? (
           <AppearancePage client={client} current={snapshot.theme} />
+        ) : settingsPage === "doctor" ? (
+          <DoctorCard client={client} />
         ) : settingsPage === "import" ? (
           <ImportPage client={client} />
         ) : settingsPage === "git" ? (
