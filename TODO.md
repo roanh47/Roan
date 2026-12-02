@@ -37,8 +37,18 @@ soak is still to run; all of it is inside the 0.1.1 builds.
       per-link head/lag/last-seen, one-tap self-test (second hello confirms),
       cross-chain refusal, 3-node chaos in CI, and the whole thing proven on a
       real Android emulator join + turn.
-- [ ] **Soak on the real server and phone, then cut 0.1.1.** The build is
-      signed with the pinned key and verified; this is the last gate.
+- [x] **Soak on the Android emulator (release code path, signed APK).** A
+      scratch daemon on its own chain, a fresh release-signed x86 build joined
+      through the real onboarding screen, then 12 rounds of one-tap sync
+      self-tests with two 10-second network drops and two force-stop/relaunch
+      cycles: every round confirmed, heads converged each time, same node id
+      throughout, no duplicate devices. The run before the fix is what found
+      the restarted-device bug (peer routes were process-only); see
+      `local/evidence/soak-3-final-0.1.1.log`.
+- [ ] **Soak on the real phone, then cut 0.1.1.** Install the signed 0.1.1
+      APK over the installed 0.1.0 (same pinned cert, versionCode 1001 over
+      1000: verified from the published 0.1.0 asset), join, Test sync, force
+      close and relaunch. This is the one gate that needs the owner's phone.
 
 ## 0.1.1 — sync that works
 
