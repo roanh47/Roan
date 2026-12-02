@@ -2472,6 +2472,74 @@ async function main(): Promise<void> {
           reply({ ok: true, model: saved.model, baseUrl: saved.baseUrl });
           return;
         }
+        if (kind === "doctor" || kind === "health") {
+          // The doctor behind the About screen: what this daemon is, where its
+          // data is, how far the chain is and what it is running on. Health is
+          // built field by field, so no key or token can ever ride along.
+          const { describeHealth } = await import("./health.js");
+          const { collectDiagnostics, formatDiagnostics } = await import("./diagnostics.js");
+          const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+          const health = describeHealth({
+            version: VERSION,
+            head: session === null ? 0 : session.store.head(session.identity.chainId),
+            peers: peerList(),
+            dataPath: paths.home,
+            chain: session?.identity.chainId ?? null,
+            node: session?.identity.nodeId ?? null,
+            startedAt,
+          });
+          const diagnostics = collectDiagnostics({
+            appVersion: VERSION,
+            ...(session === null
+              ? {}
+              : {
+                  chainId: session.identity.chainId,
+                  headSeq: session.store.head(session.identity.chainId),
+                }),
+            providerId: settings.provider,
+            model: settings.model,
+            workspace: paths.workspace,
+            peers: peerList().length,
+          });
+          reply({ ok: true, health, diagnostics, text: formatDiagnostics(diagnostics) });
+          return;
+        }
+        if (kind === "git_status" || kind === "git_commit") {
+          // The Git page of the app: the workspace repository, read here and
+          // committed only when the owner says so. `execFile` (never a shell)
+          // keeps a commit message from becoming a command.
+          const { execFile } = await import("node:child_process");
+          const { promisify } = await import("node:util");
+          const run = promisify(execFile);
+          const repo = paths.workspace;
+          if (kind === "git_status") {
+            try {
+              const { gitStatus } = await import("../tools/git.js");
+              const status = await gitStatus(repo);
+              reply({ ok: true, branch: status.branch, entries: status.entries, workspace: repo });
+            } catch (error) {
+              reply({ ok: false, error: error instanceof Error ? error.message : String(error), workspace: repo });
+            }
+            return;
+          }
+          const message = typeof data["message"] === "string" ? data["message"].trim() : "";
+          if (message.length === 0) {
+            reply({ ok: false, error: "a commit needs a message" });
+            return;
+          }
+          try {
+            await run("git", ["add", "-A"], { cwd: repo });
+            const committed = await run("git", ["commit", "-m", message], { cwd: repo });
+            reply({ ok: true, output: committed.stdout.trim() });
+          } catch (error) {
+            const failure = error as { stdout?: string; stderr?: string; message?: string };
+            reply({
+              ok: false,
+              error: [failure.stdout, failure.stderr, failure.message].filter(Boolean).join("\n").trim() || "git commit failed",
+            });
+          }
+          return;
+        }
         if (kind === "checkpoints_list") {
           const list: { seq: number; label: string; ts: number; session?: string }[] = [];
           if (session !== null) {

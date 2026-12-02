@@ -6,6 +6,7 @@ import { toolSurface } from "./tools/surface.js";
 import { defineBrowserTool } from "./browser/provider.js";
 import { defaultPolicy, pathAccessViolation } from "./tools/policy.js";
 import { createFileTools } from "./tools/file-tools.js";
+import { createGitTools } from "./tools/git-tools.js";
 import { runShell as runHardenedShell } from "./tools/exec.js";
 
 /**
@@ -131,6 +132,11 @@ toolSurface.register(defineBrowserTool(), { set: "core", source: "core" });
 // inspect, move, create, delete. Same resolver, so the workspace policy and
 // the full-disk switch apply to them exactly as to read_file/write_file.
 for (const tool of createFileTools(resolveInside)) {
+  toolSurface.register(tool, { set: "core", source: "core" });
+}
+
+// Read-only git: the model can look at the repository, never commit to it.
+for (const tool of createGitTools(resolveInside)) {
   toolSurface.register(tool, { set: "core", source: "core" });
 }
 

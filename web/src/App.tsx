@@ -28,6 +28,7 @@ import { CapabilitiesPanel } from "./panels/CapabilitiesPanel.js";
 import { ToolsPanel } from "./panels/ToolsPanel.js";
 import { CheckpointsPanel } from "./panels/CheckpointsPanel.js";
 import { Transcript } from "./components/Transcript.js";
+import { GitPanel, type GitChangedFile } from "./panels/GitPanel.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
@@ -100,6 +101,7 @@ type SettingsPage =
   | "computer"
   | "agent"
   | "workspace"
+  | "git"
   | "schedules"
   | "checkpoints"
   | "tools"
@@ -117,6 +119,7 @@ const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["agent", "Agent", "tools, skills and MCP servers"],
   ["tools", "Tools & rules", "on or off, ask first, MCP servers"],
   ["workspace", "Workspace", "files shared across devices"],
+  ["git", "Git", "the workspace repository: changes, and a commit"],
   ["schedules", "Schedules", "tasks that run later"],
   ["minis", "Mini Roans", "tasks Roan handed to itself, and what they are doing"],
   ["jobs", "Background jobs", "commands left running on this device"],
@@ -632,6 +635,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
               setView("chat");
             }}
           />
+        ) : settingsPage === "git" ? (
+          <GitPage client={client} />
         ) : settingsPage === "devices" ? (
           <>
             <DevicesPage snapshot={snapshot} client={client} />
@@ -1166,6 +1171,7 @@ function AboutPage({
           <span className="panel__src">{snapshot.status === "open" ? "running" : "waiting"}</span>
         </li>
       </ul>
+      <DoctorCard client={client} />
       <UpdateCard daemon={client} />
       <details className="onboarding__daemon">
         <summary className="panel__label">Daemon log</summary>
@@ -1204,6 +1210,122 @@ function InviteBlock({ code }: { code: string }): ReactElement {
           </button>
         </>
       ) : null}
+    </div>
+  );
+}
+
+/** The workspace repository: changed files and a commit box, straight from git. */
+interface GitStatusReply {
+  ok?: boolean;
+  error?: string;
+  branch?: string;
+  workspace?: string;
+  entries?: readonly { status: string; path: string }[];
+}
+
+function toChangedFiles(entries: GitStatusReply["entries"]): GitChangedFile[] {
+  return (entries ?? []).map((entry) => {
+    const index = entry.status.charAt(0);
+    const worktree = entry.status.charAt(1);
+    const untracked = index === "?" && worktree === "?";
+    return {
+      path: entry.path,
+      code: entry.status.trim(),
+      staged: !untracked && index !== " " && index !== "",
+      unstaged: !untracked && worktree !== " " && worktree !== "",
+      untracked,
+    };
+  });
+}
+
+function GitPage({ client }: { client: ChainClient }): ReactElement {
+  const [branch, setBranch] = useState<string>("");
+  const [workspace, setWorkspace] = useState<string>("");
+  const [files, setFiles] = useState<GitChangedFile[]>([]);
+  const [status, setStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = (): void => {
+    client
+      .request<GitStatusReply>("git_status")
+      .then((reply) => {
+        if (reply.ok === false) {
+          setError(reply.error ?? "git did not answer");
+          return;
+        }
+        setError(null);
+        setBranch(reply.branch ?? "");
+        setWorkspace(reply.workspace ?? "");
+        setFiles(toChangedFiles(reply.entries));
+      })
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "git did not answer"));
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const commit = (message: string): void => {
+    setBusy(true);
+    setStatus(null);
+    client
+      .request<{ ok?: boolean; error?: string; output?: string }>("git_commit", { message })
+      .then((reply) => {
+        setStatus(reply.ok === true ? (reply.output ?? "committed") : (reply.error ?? "commit failed"));
+        setDraft("");
+        load();
+      })
+      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : "commit failed"))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <section className="panel">
+      <header className="panel__head">
+        <h2 className="panel__title">Git</h2>
+      </header>
+      <p className="panel__sub">
+        {error !== null
+          ? error
+          : workspace.length > 0
+            ? `Repository: ${workspace}${branch.length > 0 ? ` on ${branch}` : ""}`
+            : "Reading the workspace repository…"}
+      </p>
+      {error === null ? (
+        <GitPanel files={files} onCommit={commit} status={status} draft={draft} busy={busy} />
+      ) : null}
+      <button type="button" className="panel__secondary" onClick={load} disabled={busy}>
+        Refresh
+      </button>
+    </section>
+  );
+}
+
+/** The doctor, on the About screen: what this device and the chain look like. */
+function DoctorCard({ client }: { client: ChainClient }): ReactElement {
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="panel__item">
+      <span className="panel__path">Diagnostics</span>
+      <button
+        type="button"
+        className="panel__secondary"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          client
+            .request<{ ok?: boolean; text?: string; error?: string }>("doctor")
+            .then((reply) => setText(reply.ok === true ? (reply.text ?? "no diagnostics") : (reply.error ?? "doctor failed")))
+            .catch((cause: unknown) => setText(cause instanceof Error ? cause.message : "doctor failed"))
+            .finally(() => setBusy(false));
+        }}
+      >
+        Run diagnostics
+      </button>
+      {text !== null ? <pre className="onboarding__code onboarding__log">{text}</pre> : null}
     </div>
   );
 }

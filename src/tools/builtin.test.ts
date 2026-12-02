@@ -28,6 +28,9 @@ test("the model is offered the file tools, the shell and the browser", () => {
     "mkdir",
     "delete_path",
     "browser",
+    "git_status",
+    "git_diff",
+    "git_log",
   ]) {
     assert.ok(names.has(name), `the model is not offered ${name}`);
   }
