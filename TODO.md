@@ -78,6 +78,21 @@ install over 0.1.1.
 - [ ] **Real-phone confirmation.** Install 0.1.2 over 0.1.1: the header must
       sit below the clock and the composer above the keyboard. The emulator
       reproduces the layout; the owner's phone is the proof.
+- [ ] **The colour behind the status bar is not the app's colour.** Seen on the
+      owner's phone after the 0.1.2 inset fix: the strip behind the clock is a
+      different shade from the app. Why: since 0.1.2 the webview is padded by
+      the system-bar insets, so the page begins *under* the bar and nothing in
+      the page paints that strip any more. What shows there is the Activity
+      window's own background — the `windowBackground` of
+      `Theme.Material3.DayNight.NoActionBar` (a Material day/night surface),
+      which is not the web UI's `--bg` (#0e1013). It cannot be fixed by
+      `android:statusBarColor`: that attribute is deprecated in API 35 and
+      ignored once edge-to-edge is enforced, which `targetSdk 37` does on
+      Android 15. The system can also apply its own contrast scrim for the
+      icons. Fix (deliberately not now): paint the window background in the
+      app's background and switch it with the synced theme setting for
+      light/dark, or draw that strip explicitly behind the webview, keeping
+      the status-icon contrast in step. Deferred by the owner on 2026-12-02.
 
 ## 0.1.1 — sync that works
 
