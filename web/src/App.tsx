@@ -5,28 +5,9 @@ import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
 import type { EffortLevel, SessionSummary } from "./chain.js";
 import { Composer } from "./components/Composer.js";
-import { WorkspacePanel } from "./panels/WorkspacePanel.js";
-import { SchedulesPanel } from "./panels/SchedulesPanel.js";
-import { GoalsPanel } from "./panels/GoalsPanel.js";
-import { foldGoals } from "../../src/chain/goals.js";
 import { slashCommands } from "./commands.js";
-import { ModelRolesPanel } from "./panels/ModelRolesPanel.js";
-import { CommandsPanel } from "./panels/CommandsPanel.js";
-import { JobsPanel } from "./panels/JobsPanel.js";
-import { MinisPanel } from "./panels/MinisPanel.js";
-import { ComputerUsePanel } from "./panels/ComputerUsePanel.js";
-import { ConnectionsPanel } from "./panels/ConnectionsPanel.js";
-import { SkillsPanel } from "./panels/SkillsPanel.js";
-import { MemoryPanel } from "./panels/MemoryPanel.js";
-import { UsagePanel } from "./panels/UsagePanel.js";
-import { LogsPanel } from "./panels/LogsPanel.js";
 import { proposedSkills } from "../../src/skills/fold.js";
 import { SkillProposals } from "./components/SkillProposals.js";
-import { WebAccessCard } from "./panels/WebAccessCard.js";
-import { ProvidersPanel } from "./panels/ProvidersPanel.js";
-import { CapabilitiesPanel } from "./panels/CapabilitiesPanel.js";
-import { ToolsPanel } from "./panels/ToolsPanel.js";
-import { CheckpointsPanel } from "./panels/CheckpointsPanel.js";
 import { Transcript } from "./components/Transcript.js";
 import { CommandPalette, type CommandAction } from "./components/CommandPalette.js";
 import { Shortcuts } from "./components/Shortcuts.js";
@@ -38,14 +19,8 @@ import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { AskCard } from "./components/AskCard.js";
 import { TitleBar } from "./components/TitleBar.js";
 import { SideCard } from "./components/SideCard.js";
-import { DoctorCard } from "./components/DoctorCard.js";
-import { AppearancePage } from "./screens/AppearancePage.js";
-import { AboutPage } from "./screens/AboutPage.js";
-import { DevicesPage } from "./screens/DevicesPage.js";
-import { GitPage } from "./screens/GitPage.js";
-import { ImportPage } from "./screens/ImportPage.js";
-import { StorageWindowPage } from "./screens/StorageWindowPage.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
+import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { NODE, SOCKET_URL } from "./host.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
@@ -644,93 +619,19 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
               </div>
             ) : null}
           </>
-        ) : settingsPage === "menu" ? (
-          <section className="panel settings">
-            {SETTINGS_ROWS.map(([id, label, hint]) => (
-              <button key={id} type="button" className="settings__row" onClick={() => setSettingsPage(id)}>
-                <span className="settings__cell">
-                  <span className="settings__label">{label}</span>
-                  <span className="settings__hint">{hint}</span>
-                </span>
-                <span className="settings__chevron" aria-hidden="true">
-                  ›
-                </span>
-              </button>
-            ))}
-          </section>
-        ) : settingsPage === "providers" ? (
-          <ProvidersPanel
-            client={client}
-            current={snapshot.model ?? "no model"}
-            onProviderAdded={() => {
-              setView("chat");
-              setSheetOpen(true);
-            }}
-          />
-        ) : settingsPage === "models" ? (
-          <ModelRolesPanel client={client} />
-        ) : settingsPage === "skills" ? (
-          <SkillsPanel client={client} />
-        ) : settingsPage === "memory" ? (
-          <MemoryPanel client={client} />
-        ) : settingsPage === "usage" ? (
-          <UsagePanel events={snapshot.events} session={activeSession} />
-        ) : settingsPage === "logs" ? (
-          <LogsPanel url={`${window.location.protocol}//${window.location.host}/log`} />
-        ) : settingsPage === "connections" ? (
-          <ConnectionsPanel client={client} />
-        ) : settingsPage === "computer" ? (
-          <ComputerUsePanel
-            client={client}
-            session={activeSession}
-            sessionTitle={sessions.find((entry) => entry.id === activeSession)?.title ?? "This chat"}
-          />
-        ) : settingsPage === "minis" ? (
-          <MinisPanel client={client} />
-        ) : settingsPage === "jobs" ? (
-          <JobsPanel client={client} />
-        ) : settingsPage === "commands" ? (
-          <CommandsPanel client={client} events={snapshot.events} />
-        ) : settingsPage === "agent" ? (
-          <CapabilitiesPanel client={client} />
-        ) : settingsPage === "tools" ? (
-          <ToolsPanel client={client} />
-        ) : settingsPage === "workspace" ? (
-          <WorkspacePanel client={client} />
-        ) : settingsPage === "schedules" ? (
-          <>
-            <SchedulesPanel client={client} />
-            <GoalsPanel
-              goals={foldGoals(snapshot.events)}
-              onClose={(id) => void client.request("goal_update", { id, status: "done" })}
-              onCreate={(text) => void client.request("goal", { text })}
-            />
-          </>
-        ) : settingsPage === "checkpoints" ? (
-          <CheckpointsPanel
-            client={client}
-            onRewind={(seq) => {
-              client.rewind(seq);
-              setView("chat");
-            }}
-          />
-        ) : settingsPage === "appearance" ? (
-          <AppearancePage client={client} current={snapshot.theme} />
-        ) : settingsPage === "doctor" ? (
-          <DoctorCard client={client} />
-        ) : settingsPage === "import" ? (
-          <ImportPage client={client} />
-        ) : settingsPage === "git" ? (
-          <GitPage client={client} />
-        ) : settingsPage === "devices" ? (
-          <>
-            <DevicesPage snapshot={snapshot} client={client} />
-            <WebAccessCard client={client} />
-          </>
-        ) : settingsPage === "storage" ? (
-          <StorageWindowPage client={client} />
         ) : (
-          <AboutPage snapshot={snapshot} client={client} logText={logText} onLoadLog={() => void loadLog()} />
+          <SettingsView
+            page={settingsPage}
+            onPage={setSettingsPage}
+            client={client}
+            snapshot={snapshot}
+            activeSession={activeSession}
+            sessions={sessions}
+            onOpenChat={() => setView("chat")}
+            onOpenModelSheet={() => setSheetOpen(true)}
+            logText={logText}
+            onLoadLog={() => void loadLog()}
+          />
         )}
       </main>
 

@@ -1,0 +1,149 @@
+import type { ReactElement } from "react";
+import { foldGoals } from "../../../src/chain/goals.js";
+import type { ChainClient, ChainSnapshot, SessionSummary } from "../chain.js";
+import { AppearancePage } from "./AppearancePage.js";
+import { AboutPage } from "./AboutPage.js";
+import { CheckpointsPanel } from "../panels/CheckpointsPanel.js";
+import { CommandsPanel } from "../panels/CommandsPanel.js";
+import { ComputerUsePanel } from "../panels/ComputerUsePanel.js";
+import { ConnectionsPanel } from "../panels/ConnectionsPanel.js";
+import { GitPage } from "./GitPage.js";
+import { GoalsPanel } from "../panels/GoalsPanel.js";
+import { ImportPage } from "./ImportPage.js";
+import { JobsPanel } from "../panels/JobsPanel.js";
+import { LogsPanel } from "../panels/LogsPanel.js";
+import { MemoryPanel } from "../panels/MemoryPanel.js";
+import { MinisPanel } from "../panels/MinisPanel.js";
+import { ModelRolesPanel } from "../panels/ModelRolesPanel.js";
+import { ProvidersPanel } from "../panels/ProvidersPanel.js";
+import { SchedulesPanel } from "../panels/SchedulesPanel.js";
+import { SkillsPanel } from "../panels/SkillsPanel.js";
+import { StorageWindowPage } from "./StorageWindowPage.js";
+import { ToolsPanel } from "../panels/ToolsPanel.js";
+import { UsagePanel } from "../panels/UsagePanel.js";
+import { WebAccessCard } from "../panels/WebAccessCard.js";
+import { WorkspacePanel } from "../panels/WorkspacePanel.js";
+import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
+import { DoctorCard } from "../components/DoctorCard.js";
+import { DevicesPage } from "./DevicesPage.js";
+import { SETTINGS_ROWS, type SettingsPage } from "../settings.js";
+
+export interface SettingsViewProps {
+  page: SettingsPage;
+  onPage: (page: SettingsPage) => void;
+  client: ChainClient;
+  snapshot: ChainSnapshot;
+  activeSession: string | null;
+  sessions: readonly SessionSummary[];
+  onOpenChat: () => void;
+  onOpenModelSheet: () => void;
+  logText: string | null;
+  onLoadLog: () => void;
+}
+
+/** Settings as a menu: one page at a time, chat stays the app. */
+export function SettingsView({
+  page,
+  onPage,
+  client,
+  snapshot,
+  activeSession,
+  sessions,
+  onOpenChat,
+  onOpenModelSheet,
+  logText,
+  onLoadLog,
+}: SettingsViewProps): ReactElement {
+  return (
+    <>
+    {page === "menu" ? (
+        <section className="panel settings">
+          {SETTINGS_ROWS.map(([id, label, hint]) => (
+            <button key={id} type="button" className="settings__row" onClick={() => onPage(id)}>
+              <span className="settings__cell">
+                <span className="settings__label">{label}</span>
+                <span className="settings__hint">{hint}</span>
+              </span>
+              <span className="settings__chevron" aria-hidden="true">
+                ›
+              </span>
+            </button>
+          ))}
+        </section>
+      ) : page === "providers" ? (
+        <ProvidersPanel
+          client={client}
+          current={snapshot.model ?? "no model"}
+          onProviderAdded={() => {
+            onOpenChat();
+            onOpenModelSheet();
+          }}
+        />
+      ) : page === "models" ? (
+        <ModelRolesPanel client={client} />
+      ) : page === "skills" ? (
+        <SkillsPanel client={client} />
+      ) : page === "memory" ? (
+        <MemoryPanel client={client} />
+      ) : page === "usage" ? (
+        <UsagePanel events={snapshot.events} session={activeSession} />
+      ) : page === "logs" ? (
+        <LogsPanel url={`${window.location.protocol}//${window.location.host}/log`} />
+      ) : page === "connections" ? (
+        <ConnectionsPanel client={client} />
+      ) : page === "computer" ? (
+        <ComputerUsePanel
+          client={client}
+          session={activeSession}
+          sessionTitle={sessions.find((entry) => entry.id === activeSession)?.title ?? "This chat"}
+        />
+      ) : page === "minis" ? (
+        <MinisPanel client={client} />
+      ) : page === "jobs" ? (
+        <JobsPanel client={client} />
+      ) : page === "commands" ? (
+        <CommandsPanel client={client} events={snapshot.events} />
+      ) : page === "agent" ? (
+        <CapabilitiesPanel client={client} />
+      ) : page === "tools" ? (
+        <ToolsPanel client={client} />
+      ) : page === "workspace" ? (
+        <WorkspacePanel client={client} />
+      ) : page === "schedules" ? (
+        <>
+          <SchedulesPanel client={client} />
+          <GoalsPanel
+            goals={foldGoals(snapshot.events)}
+            onClose={(id) => void client.request("goal_update", { id, status: "done" })}
+            onCreate={(text) => void client.request("goal", { text })}
+          />
+        </>
+      ) : page === "checkpoints" ? (
+        <CheckpointsPanel
+          client={client}
+          onRewind={(seq) => {
+            client.rewind(seq);
+            onOpenChat();
+          }}
+        />
+      ) : page === "appearance" ? (
+        <AppearancePage client={client} current={snapshot.theme} />
+      ) : page === "doctor" ? (
+        <DoctorCard client={client} />
+      ) : page === "import" ? (
+        <ImportPage client={client} />
+      ) : page === "git" ? (
+        <GitPage client={client} />
+      ) : page === "devices" ? (
+        <>
+          <DevicesPage snapshot={snapshot} client={client} />
+          <WebAccessCard client={client} />
+        </>
+      ) : page === "storage" ? (
+        <StorageWindowPage client={client} />
+      ) : (
+        <AboutPage snapshot={snapshot} client={client} logText={logText} onLoadLog={onLoadLog} />
+      )}
+    </>
+  );
+}
