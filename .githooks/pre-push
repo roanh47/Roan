@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# main takes reviewed merges only (see docs/manager/README.md).
+#
+# Pushing a branch is fine. Pushing main from a working copy is not: it has to
+# arrive through a pull request whose diff a second agent reviewed. The gate is
+# enforced here (local) and by branch protection (server); both fail closed.
+set -euo pipefail
+protected="refs/heads/main"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "$protected" ]; then
+    if [ "${ROAN_ALLOW_MAIN_PUSH:-}" = "reviewed-merge" ]; then
+      continue
+    fi
+    echo "refused: main takes reviewed merges only (push a branch and open a PR)" >&2
+    echo "         set ROAN_ALLOW_MAIN_PUSH=reviewed-merge only for a merge bot" >&2
+    exit 1
+  fi
+done
