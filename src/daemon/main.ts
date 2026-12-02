@@ -629,6 +629,37 @@ async function main(): Promise<void> {
         },
       });
     }
+    seedPeersFromRoster();
+  };
+
+  /**
+   * After a restart the invite is gone: the process only knows the chain's own
+   * node announcements. Dial the announced address of every other node, or a
+   * restarted device would sit on a stale copy forever. The reconnect loop
+   * already backs off, so a machine that is off is retried without spinning.
+   */
+  const seedPeersFromRoster = (): void => {
+    if (session === null) return;
+    const current = session;
+    let roster;
+    try {
+      roster = nodesFromEvents(current.store.read(current.identity.chainId, 1, 100_000));
+    } catch {
+      return;
+    }
+    for (const node of roster) {
+      if (node.node === current.identity.nodeId) continue;
+      const host = node.host.trim();
+      if (host.length === 0) continue;
+      // A loopback address is this machine, not a peer that means anything.
+      if (host === "localhost" || host === "127.0.0.1" || host === "::1") continue;
+      const port = node.port > 0 ? node.port : PORT;
+      try {
+        addPeer(`${host}:${String(port)}`);
+      } catch {
+        // Peering is not running yet; the next session start tries again.
+      }
+    }
   };
 
   // Peer sync is mounted on the control server, so it starts once that server
