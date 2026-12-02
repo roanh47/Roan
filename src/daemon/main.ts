@@ -65,6 +65,7 @@ import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
 import { approvePlan, planModeEnabled, planModeEvent } from "./plan.js";
 import { createSteerInbox, type SteerInbox } from "../turn/index.js";
 import { MessageQueue } from "../side/queue.js";
+import { ASK_TIMEOUT_MS, createAskUserTool } from "../tools/ask-user.js";
 import { chat } from "../provider.js";
 import { discoverInstructionFiles } from "../import/discover.js";
 import { toSnapshotEntries } from "../import/parse.js";
@@ -485,6 +486,8 @@ async function main(): Promise<void> {
   let activeTurn: AbortController | null = null;
   /** Messages typed while a turn runs: one queue per conversation, FIFO. */
   const messageQueues = new Map<string, MessageQueue>();
+  /** Questions the owner has not answered yet, keyed by request id. */
+  const pendingAsks = new Map<string, { resolve: (answer: string | null) => void; timer: NodeJS.Timeout }>();
   let activeSteer: SteerInbox | null = null;
   const queueFor = (sessionId: string): MessageQueue => {
     let queue = messageQueues.get(sessionId);
@@ -1029,6 +1032,23 @@ async function main(): Promise<void> {
     return typeof answer.message.content === "string" ? answer.message.content : "";
   };
 
+  /** Puts one question to the owner's screens and waits for the answer. */
+  const askOwner = (request: { question: string; options: readonly string[] }): Promise<string | null> =>
+    new Promise<string | null>((resolve) => {
+      const id = uuid();
+      const settle = (answer: string | null): void => {
+        const pending = pendingAsks.get(id);
+        if (pending === undefined) return;
+        clearTimeout(pending.timer);
+        pendingAsks.delete(id);
+        resolve(answer);
+      };
+      const timer = setTimeout(() => settle(null), ASK_TIMEOUT_MS);
+      timer.unref?.();
+      pendingAsks.set(id, { resolve: settle, timer });
+      control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
+    });
+
   const toolsForTurn = (
     hooks: HookConfig | null = null,
     hookEnv: Record<string, string> = {},
@@ -1129,6 +1149,8 @@ async function main(): Promise<void> {
       createResearchTool(askModel),
       createGenerationTool("image", () => loadGenerateConfig(paths.home, settings.apiKey)),
       createChartTool(),
+      // The missing turn shape: a question that waits for the person.
+      createAskUserTool(askOwner),
       ...createGithubTools(async () => {
         try {
           const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "github.json"), "utf8"));
@@ -2600,6 +2622,18 @@ async function main(): Promise<void> {
             }).catch(() => undefined);
           }
           reply({ ok: true, model: saved.model, baseUrl: saved.baseUrl });
+          return;
+        }
+        if (kind === "user_answer") {
+          const id = typeof data["id"] === "string" ? data["id"] : "";
+          const pending = pendingAsks.get(id);
+          if (pending === undefined) {
+            reply({ ok: false, error: "that question is no longer waiting" });
+            return;
+          }
+          const answer = typeof data["answer"] === "string" ? data["answer"].trim() : "";
+          pending.resolve(answer === "" ? null : answer);
+          reply({ ok: true });
           return;
         }
         if (kind === "queue_remove") {

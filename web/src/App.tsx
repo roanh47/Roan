@@ -375,8 +375,12 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     const vv = window.visualViewport;
     const native = (): boolean => root.dataset["nativeKeyboard"] === "1";
     const apply = (): void => {
-      if (vv === null || native()) return;
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      if (vv === null || vv === undefined || native()) return;
+      // A test environment (or an old shell) may expose a partial
+      // visualViewport; a missing number is "no keyboard", never a crash.
+      const height = typeof vv.height === "number" && Number.isFinite(vv.height) ? vv.height : window.innerHeight;
+      const offset = typeof vv.offsetTop === "number" && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+      const inset = Math.max(0, window.innerHeight - height - offset);
       root.style.setProperty("--keyboard-inset", `${String(Math.round(inset))}px`);
     };
     const onKeyboard = (event: Event): void => {
@@ -1007,6 +1011,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
               });
           }}
         />
+        {snapshot.ask !== null ? (
+          <AskCard
+            question={snapshot.ask.question}
+            options={snapshot.ask.options}
+            onAnswer={(answer) => void client.answerUser(snapshot.ask?.id ?? "", answer)}
+          />
+        ) : null}
         <QueueBar
           queued={snapshot.queued !== null && snapshot.queued.session === activeSession ? snapshot.queued.items : []}
           onRemove={(index) => void client.removeQueued(index)}
@@ -1645,6 +1656,58 @@ function AppearancePage({
         ))}
       </ul>
       {status !== null ? <p className="panel__sub">{status}</p> : null}
+    </section>
+  );
+}
+
+/**
+ * A question from the agent, answered in the app. It sits where the composer
+ * would be, so the turn waits on a real screen instead of guessing.
+ */
+function AskCard({
+  question,
+  options,
+  onAnswer,
+}: {
+  question: string;
+  options: readonly string[];
+  onAnswer: (answer: string) => void;
+}): ReactElement {
+  const [answer, setAnswer] = useState("");
+  return (
+    <section className="panel ask" aria-label="A question from Roan">
+      <p className="ask__question">{question}</p>
+      {options.length > 0 ? (
+        <div className="ask__options">
+          {options.map((option) => (
+            <button key={option} type="button" className="panel__secondary" onClick={() => onAnswer(option)}>
+              {option}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <form
+        className="ask__form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onAnswer(answer.trim());
+        }}
+      >
+        <input
+          className="onboarding__input"
+          value={answer}
+          aria-label="Your answer"
+          placeholder="Type an answer"
+          onChange={(event) => setAnswer(event.target.value)}
+          spellCheck={false}
+        />
+        <button type="submit" className="panel__secondary">
+          Answer
+        </button>
+        <button type="button" className="panel__secondary" onClick={() => onAnswer("")}>
+          Skip
+        </button>
+      </form>
     </section>
   );
 }

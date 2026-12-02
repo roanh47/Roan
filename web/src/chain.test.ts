@@ -120,3 +120,15 @@ describe("queue frames", () => {
     expect(parseFrame(JSON.stringify({ t: "queue", session: "s1", items: ["ok", 3] }))).toBeNull();
   });
 });
+
+describe("ask_user frames", () => {
+  test("a question parses with its id and options", () => {
+    expect(
+      parseFrame(JSON.stringify({ t: "ask_user", id: "a1", question: "Which one?", options: ["x", "y"] })),
+    ).toEqual({ t: "ask_user", id: "a1", question: "Which one?", options: ["x", "y"] });
+  });
+
+  test("a question without text is refused", () => {
+    expect(parseFrame(JSON.stringify({ t: "ask_user", id: "a1", question: " " }))).toBeNull();
+  });
+});

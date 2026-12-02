@@ -143,7 +143,16 @@ export type ServerFrame =
   | NewSessionFrame
   | StreamFrame
   | QueueFrame
+  | AskUserFrame
   | ReplyFrame;
+
+/** A question the agent is waiting on; the owner answers it in the app. */
+export interface AskUserFrame {
+  t: "ask_user";
+  id: string;
+  question: string;
+  options: readonly string[];
+}
 
 /** Messages waiting for the running turn to end, pushed when the queue changes. */
 export interface QueueFrame {
@@ -243,6 +252,12 @@ export interface ChainSnapshot {
     test?: SyncTestReport;
     peers?: readonly SyncPeerLink[];
   };
+  /** A question the agent is waiting on, shown above the composer. */
+  ask: {
+    id: string;
+    question: string;
+    options: readonly string[];
+  } | null;
   /** Messages queued while a turn runs, for the strip above the composer. */
   queued: {
     session: string;
@@ -383,6 +398,15 @@ export function parseFrame(raw: unknown): ServerFrame | null {
   if (value.t === "append") {
     if (!isChainEvent(value.event)) return null;
     return { t: "append", event: value.event };
+  }
+
+  if (value.t === "ask_user") {
+    if (typeof value.id !== "string" || value.id.length === 0) return null;
+    if (typeof value.question !== "string" || value.question.trim() === "") return null;
+    const options = Array.isArray(value.options)
+      ? value.options.filter((option): option is string => typeof option === "string")
+      : [];
+    return { t: "ask_user", id: value.id, question: value.question, options };
   }
 
   if (value.t === "queue") {
@@ -700,6 +724,7 @@ export class ChainClient {
       peers: [],
       nodes: [],
       activeSession: null,
+      ask: null,
       queued: null,
       stream: null,
       theme: "system",
@@ -786,6 +811,12 @@ export class ChainClient {
   /** Starts a conversation without touching the one you were in. */
   newSession(title?: string, ephemeral = false): void {
     this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
+  }
+
+  /** Answers the agent's pending question; an empty answer means skip. */
+  answerUser(id: string, answer: string): Promise<unknown> {
+    this.update({ ask: null });
+    return this.request("user_answer", { id, answer });
   }
 
   /** Takes one waiting message back out of the queue by its position. */
@@ -1011,6 +1042,11 @@ export class ChainClient {
           ? { activeSession: frame.data.activeSession }
           : {}),
       });
+      return;
+    }
+
+    if (frame.t === "ask_user") {
+      this.update({ ask: { id: frame.id, question: frame.question, options: frame.options } });
       return;
     }
 

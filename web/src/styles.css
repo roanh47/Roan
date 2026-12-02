@@ -2509,3 +2509,35 @@ pre {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A question from the agent, above the composer. */
+.ask {
+  margin: 0 12px 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 12px;
+}
+
+.ask__question {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.ask__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ask__form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ask__form .onboarding__input {
+  flex: 1 1 auto;
+}
