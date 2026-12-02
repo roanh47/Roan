@@ -51,7 +51,8 @@ export type EventType =
   | "command"
   | "reasoning"
   | "device_grant"
-  | "device_result";
+  | "device_result"
+  | "probe";
 
 export interface Event {
   v: 1;
@@ -119,6 +120,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "reasoning",
   "device_grant",
   "device_result",
+  "probe",
 ]);
 
 const DEFAULT_LIMIT = 1000;

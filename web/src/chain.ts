@@ -88,6 +88,18 @@ export interface DaemonStateFrame {
     sync?: {
       targetHead: number | null;
       upToDate: boolean;
+      test?: {
+        probe: { id: string; seq: number; at: number; by: string };
+        nodes: readonly {
+          node: string;
+          head: number | null;
+          confirmed: boolean;
+          lastSeen: number | null;
+          connected: boolean;
+        }[];
+        pending: readonly string[];
+        ok: boolean;
+      };
       peers?: readonly {
         node: string;
         endpoint: string;
@@ -217,6 +229,7 @@ export interface ChainSnapshot {
   sync?: {
     targetHead: number | null;
     upToDate: boolean;
+    test?: SyncTestReport;
     peers?: readonly SyncPeerLink[];
   };
   /** Text a turn is streaming right now; null between turns. */
@@ -234,6 +247,20 @@ export interface NodeSummary {
   readonly port: number;
   /** The daemon says this node is alive (self, or a peer with a fresh sign of life). */
   readonly live?: boolean;
+}
+
+/** The newest sync self-test, as the daemon reports it. */
+export interface SyncTestReport {
+  probe: { id: string; seq: number; at: number; by: string };
+  nodes: readonly {
+    node: string;
+    head: number | null;
+    confirmed: boolean;
+    lastSeen: number | null;
+    connected: boolean;
+  }[];
+  pending: readonly string[];
+  ok: boolean;
 }
 
 /** One peer link as the daemon reports it, for the Sync screen. */
@@ -429,6 +456,20 @@ export function parseFrame(raw: unknown): ServerFrame | null {
             status: typeof entry["status"] === "string" ? entry["status"] : "unknown",
           }))
       : undefined;
+    const rawTest = (rawSync as { test?: unknown } | null)?.test;
+    const test =
+      typeof rawTest === "object" && rawTest !== null
+        ? {
+            probe: (rawTest as { probe?: unknown }).probe as SyncTestReport["probe"],
+            nodes: Array.isArray((rawTest as { nodes?: unknown }).nodes)
+              ? ((rawTest as { nodes: unknown[] }).nodes as SyncTestReport["nodes"])
+              : [],
+            pending: Array.isArray((rawTest as { pending?: unknown }).pending)
+              ? ((rawTest as { pending: string[] }).pending)
+              : [],
+            ok: (rawTest as { ok?: unknown }).ok === true,
+          }
+        : undefined;
     const sync =
       typeof rawSync === "object" && rawSync !== null
         ? {
@@ -437,6 +478,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
                 ? ((rawSync as { targetHead: number }).targetHead)
                 : null,
             upToDate: (rawSync as { upToDate?: unknown }).upToDate === true,
+            ...(test === undefined ? {} : { test }),
             ...(syncPeers === undefined ? {} : { peers: syncPeers }),
           }
         : undefined;
@@ -717,6 +759,11 @@ export class ChainClient {
   /** Starts a conversation without touching the one you were in. */
   newSession(title?: string, ephemeral = false): void {
     this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
+  }
+
+  /** Runs the sync self-test: one probe on the chain and a reconnect of every link. */
+  syncTest(): Promise<unknown> {
+    return this.request("sync_test");
   }
 
   /** Hides a conversation from the drawer; the events stay in the chain. */

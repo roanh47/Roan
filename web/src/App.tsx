@@ -1043,6 +1043,38 @@ function DevicesPage({
           })}
         </ul>
       )}
+      <h3 className="panel__label">Self-test</h3>
+      <button type="button" className="panel__secondary" onClick={() => void client.syncTest()}>
+        Test sync
+      </button>
+      {snapshot.sync?.test === undefined ? (
+        <p className="panel__hint">
+          A test writes one probe event and reconnects every link, then checks each device&apos;s head.
+        </p>
+      ) : (
+        <div>
+          <p className="panel__sub">
+            Probe #{String(snapshot.sync.test.probe.seq)}:{" "}
+            {snapshot.sync.test.ok
+              ? "every device confirmed."
+              : `${String(snapshot.sync.test.pending.length)} waiting: ${snapshot.sync.test.pending.join(", ")}`}
+          </p>
+          <ul className="panel__list">
+            {snapshot.sync.test.nodes.map((node) => (
+              <li key={node.node} className="panel__item">
+                <span className="panel__path">{node.node}</span>
+                <span className="panel__src">
+                  {node.confirmed
+                    ? "confirmed"
+                    : node.connected
+                      ? "connected, not caught up yet"
+                      : "not connected"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <p className="panel__hint">A rename rides the chain: every device shows the same roster.</p>
       <button
         type="button"

@@ -52,6 +52,19 @@ export interface DaemonState {
   readonly sync?: {
     readonly targetHead: number | null;
     readonly upToDate: boolean;
+    /** The newest self-test, when one is recent: per node, whether it caught up. */
+    readonly test?: {
+      readonly probe: { readonly id: string; readonly seq: number; readonly at: number; readonly by: string };
+      readonly nodes: readonly {
+        readonly node: string;
+        readonly head: number | null;
+        readonly confirmed: boolean;
+        readonly lastSeen: number | null;
+        readonly connected: boolean;
+      }[];
+      readonly pending: readonly string[];
+      readonly ok: boolean;
+    };
     /** Every peer link, both directions: what the Sync screen shows per device. */
     readonly peers?: readonly {
       readonly node: string;

@@ -14,7 +14,8 @@ import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { ChainNodeStore } from "./peer-store.js";
-import { addPeer, peerLinks, peers as peerList, PEER_PATH, startPeers, stopPeers } from "./peers.js";
+import { addPeer, peerLinks, peers as peerList, PEER_PATH, reconnectPeers, startPeers, stopPeers } from "./peers.js";
+import { testReport } from "./sync-test.js";
 import { probe, startDiscovery, tailscaleHosts } from "./discovery.js";
 import { foldNodeRoster, nodesFromEvents, readNodes } from "../chain/nodes.js";
 import os from "node:os";
@@ -412,6 +413,12 @@ async function main(): Promise<void> {
               upToDate:
                 syncTargetHead === null || session.store.head(session.identity.chainId) >= syncTargetHead,
               peers: peerLinks(),
+              ...(() => {
+                const events = session.store.read(session.identity.chainId, 1, 100_000);
+                const roster = nodesFromEvents(events).map((node) => node.node);
+                const report = testReport(events, session.identity.nodeId, roster, peerLinks());
+                return report === null ? {} : { test: report };
+              })(),
             },
       nodes:
         session === null
@@ -496,7 +503,8 @@ async function main(): Promise<void> {
         chainEvent.type === "session" ||
         chainEvent.type === "session_title" ||
         chainEvent.type === "node" ||
-        chainEvent.type === "node_remove"
+        chainEvent.type === "node_remove" ||
+        chainEvent.type === "probe"
       ) {
         control?.sendState();
       }
@@ -2496,6 +2504,28 @@ async function main(): Promise<void> {
             }).catch(() => undefined);
           }
           reply({ ok: true, model: saved.model, baseUrl: saved.baseUrl });
+          return;
+        }
+        if (kind === "sync_test") {
+          // A probe on the chain plus a reconnect of every link: each peer's
+          // next hello is its own statement of how far it is.
+          const current = session;
+          if (current === null) {
+            reply({ ok: false, error: "no chain to test" });
+            return;
+          }
+          const probeId = uuid();
+          const at = Date.now();
+          const probe = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: "probe",
+            data: { id: probeId, at, by: current.identity.nodeId },
+          });
+          control?.broadcast({ t: "append", event: probe });
+          const reconnected = reconnectPeers();
+          control?.sendState();
+          reply({ ok: true, probe: { id: probeId, seq: probe.seq, at }, reconnected });
           return;
         }
         if (kind === "doctor" || kind === "health") {

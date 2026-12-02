@@ -62,7 +62,9 @@ export type EventType =
   /** One node may ask another for allowlisted commands: { node, enabled }. */
   | "device_grant"
   /** The outcome of one device request: { node, command, accepted, ... }. */
-  | "device_result";
+  | "device_result"
+  /** A sync self-test: { id, at, by }. Answers come from peer hello heads, not acks. */
+  | "probe";
 
 /**
  * One entry in the append-only chain.

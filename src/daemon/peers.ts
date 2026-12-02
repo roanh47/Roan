@@ -81,6 +81,8 @@ export interface PeersOptions {
   readonly onConflict?: (report: ConflictReport) => void;
   /** Protocol errors that are not about content (bad frame, wrong chain). */
   readonly onError?: (error: Error) => void;
+  /** A link connected or went away; the app's Sync screen reads this live. */
+  readonly onLinksChanged?: () => void;
 }
 
 interface LinkHooks {
@@ -193,9 +195,15 @@ interface PeersState {
   readonly unmount: (() => void) | null;
   readonly onConflict?: (report: ConflictReport) => void;
   readonly onError?: (error: Error) => void;
+  readonly onLinksChanged?: () => void;
 }
 
 let state: PeersState | null = null;
+
+/** Tell the daemon a link came or went, so the Sync screen can refresh. */
+function notifyLinks(): void {
+  state?.onLinksChanged?.();
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -265,6 +273,7 @@ export async function startPeers(options: PeersOptions): Promise<void> {
   const outbound = new Map<string, OutboundLink>();
   const onConflict = options.onConflict;
   const onError = options.onError;
+  const linksChanged = (): void => notifyLinks();
 
   const server = await startPeerServer({
     node: store.nodeId,
@@ -311,6 +320,7 @@ export async function startPeers(options: PeersOptions): Promise<void> {
         lastSeen: Date.now(),
       });
       logger.info("peer joined", { peer: hello.node, haveSeq: hello.haveSeq });
+      notifyLinks();
       // The server consumed the wire hello; replication gets the same statement
       // locally so it can answer with the events the peer is missing.
       transport.deliver(JSON.stringify(hello));
@@ -330,6 +340,7 @@ export async function startPeers(options: PeersOptions): Promise<void> {
       if (link === undefined) return;
       inbound.delete(peerId);
       logger.info("peer left", { peer: link.node });
+      notifyLinks();
       link.transport.remoteClosed("peer left");
     },
   });
@@ -347,6 +358,7 @@ export async function startPeers(options: PeersOptions): Promise<void> {
     unmount,
     onConflict: options.onConflict,
     onError: options.onError,
+    onLinksChanged: options.onLinksChanged,
   };
 }
 
@@ -411,7 +423,10 @@ export function addPeer(target: PeerAddress): void {
 function watchOutbound(link: OutboundLink): void {
   if (link.transport.isClosed) return;
   if (!link.client.connected) {
-    link.connected = false;
+    if (link.connected) {
+      link.connected = false;
+      notifyLinks();
+    }
     return;
   }
   if (link.connected) return;
@@ -419,6 +434,7 @@ function watchOutbound(link: OutboundLink): void {
   link.lastSeen = Date.now();
   link.remoteHead = Math.max(link.remoteHead, link.client.peerHead ?? 0);
   seedOutbound(link);
+  notifyLinks();
 }
 
 /**
@@ -453,6 +469,25 @@ async function pumpOutbound(link: OutboundLink): Promise<void> {
   } finally {
     link.transport.remoteClosed("outbound link closed");
   }
+}
+
+/**
+ * Drop every link so each side says hello again: the sync self-test's move.
+ * The inbound side closes the peer; the outbound side asks its client to
+ * reconnect. Both reconnect automatically, with the backoff they already have.
+ */
+export function reconnectPeers(): number {
+  const current = state;
+  if (current === null) return 0;
+  let count = 0;
+  for (const link of current.inbound.values()) {
+    link.peer.close(1012, "sync self-test");
+    count += 1;
+  }
+  for (const link of current.outbound.values()) {
+    if (link.client.reconnectNow()) count += 1;
+  }
+  return count;
 }
 
 /** One live-or-recent peer link, for the Sync screen. */

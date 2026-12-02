@@ -171,6 +171,17 @@ export class PeerClient {
     return this.queue;
   }
 
+  /**
+   * Drop the live session so the loop reconnects now. Used by the sync
+   * self-test: a hello after the reconnect is the peer's own statement of
+   * where it is, which is exactly the evidence the test wants.
+   */
+  reconnectNow(): boolean {
+    if (this.session === null) return false;
+    this.session.close(1012, "sync self-test");
+    return true;
+  }
+
   async close(): Promise<void> {
     if (this.closePromise !== null) return this.closePromise;
     this.closing = true;
