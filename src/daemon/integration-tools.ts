@@ -1,0 +1,129 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import type { Tool, ToolContext } from "../types.js";
+import { runResearch } from "../research/run.js";
+import { runGeneration } from "../generate/runtime.js";
+import { isGeneratedBytes, type GenerationConfig, type GenerationKind } from "../generate/types.js";
+import { runExtract, runSearch } from "../web/runtime.js";
+
+/**
+ * The integration tools: things the model can do that are not files, shell or
+ * the web directly. Each one wraps a module that was written and tested with
+ * no caller; the wrapper is the doorway, the module stays the engine.
+ *
+ * - `research` plans sub-queries, searches, reads the pages and writes a
+ *   report whose citations only point at pages that were actually fetched.
+ * - `generate_image` makes one image through the configured provider and saves
+ *   it into the turn's working directory, because a url alone is not a file.
+ *
+ * The model call is injected: the daemon owns the provider configuration.
+ */
+
+export type ModelCall = (prompt: string) => Promise<string>;
+
+/** Where generated artifacts land, relative to the working directory. */
+export const GENERATED_DIR = "generated";
+
+function required(args: Record<string, unknown>, field: string): string {
+  const value = args[field];
+  if (typeof value !== "string" || value.trim() === "") throw new Error(`${field} is required`);
+  return value.trim();
+}
+
+function optionalString(args: Record<string, unknown>, field: string): string | undefined {
+  const value = args[field];
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+}
+
+/** Deep research as one tool call: the report comes back as markdown. */
+export function createResearchTool(model: ModelCall): Tool {
+  return {
+    name: "research",
+    description:
+      "Research a question on the web and write a short report with sources. It plans a few searches, " +
+      "reads the pages it found and cites only what it actually read. Takes up to a minute.",
+    parameters: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "What to find out; one clear question works best" },
+      },
+      required: ["question"],
+    },
+    async run(args, ctx: ToolContext) {
+      const question = required(args, "question");
+      const result = await runResearch(
+        question,
+        {
+          search: (query) => runSearch(query, 3),
+          extract: (url) => runExtract(url),
+          model,
+        },
+        ctx.signal === undefined ? {} : { now: () => Date.now() },
+      );
+      const sources = result.sources.length;
+      const footer =
+        result.stopReason === "complete"
+          ? `(${String(sources)} sources read)`
+          : `(stopped: ${result.stopReason}; ${String(sources)} sources read)`;
+      return `${result.report.markdown}\n\n${footer}`;
+    },
+  };
+}
+
+function extensionFor(mime: string): string {
+  if (mime === "image/png") return "png";
+  if (mime === "image/jpeg") return "jpg";
+  if (mime === "image/webp") return "webp";
+  if (mime === "image/gif") return "gif";
+  if (mime === "video/mp4") return "mp4";
+  if (mime === "audio/mpeg") return "mp3";
+  return "bin";
+}
+
+/**
+ * Generation as one tool: bytes land in `<cwd>/generated` and the model gets
+ * the path back; a provider that only returns a link gets the link.
+ */
+export function createGenerationTool(
+  kind: GenerationKind,
+  loadConfig: () => Promise<GenerationConfig>,
+): Tool {
+  const name = kind === "image" ? "generate_image" : kind === "video" ? "generate_video" : "generate_music";
+  return {
+    name,
+    description:
+      kind === "image"
+        ? "Generate one image from a prompt and save it in the working directory. Needs a configured image provider."
+        : `Generate one ${kind} from a prompt and save it in the working directory.`,
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "What to make" },
+        size: { type: "string", description: 'Optional size, e.g. "1024x1024"' },
+        negative_prompt: { type: "string", description: "What to avoid, when the provider understands it" },
+      },
+      required: ["prompt"],
+    },
+    async run(args, ctx: ToolContext) {
+      const prompt = required(args, "prompt");
+      const size = optionalString(args, "size");
+      const negative = optionalString(args, "negative_prompt");
+      const config = await loadConfig();
+      const result = await runGeneration(
+        kind,
+        {
+          prompt,
+          ...(size === undefined ? {} : { size }),
+          ...(negative === undefined ? {} : { negativePrompt: negative }),
+        },
+        config,
+      );
+      if (!isGeneratedBytes(result)) return `made a ${kind}: ${result.url}`;
+      const dir = path.join(ctx.cwd, GENERATED_DIR);
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, `${String(Date.now())}.${extensionFor(result.mime)}`);
+      await fs.writeFile(file, result.bytes);
+      return `saved ${kind} to ${path.relative(ctx.cwd, file)} (${String(result.bytes.byteLength)} bytes, ${result.mime})`;
+    },
+  };
+}

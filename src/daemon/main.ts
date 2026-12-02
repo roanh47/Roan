@@ -22,6 +22,10 @@ import { createHash } from "node:crypto";
 import type { Logger } from "../sync/types.js";
 import { Presence } from "../sync/presence.js";
 import { runTurn } from "./turn-runner.js";
+import { createGenerationTool, createResearchTool } from "./integration-tools.js";
+import { loadBundledGenerationPlugins } from "../generate/bundled.js";
+import { generationRegistry } from "../generate/runtime.js";
+import { loadGenerateConfig, setGenerateConfigSource } from "../generate/config.js";
 import { allTools } from "../tools.js";
 import { loadWebConfig, setWebConfigSource } from "../web/config.js";
 import { loadPlugins } from "../plugins/index.js";
@@ -220,6 +224,10 @@ async function main(): Promise<void> {
   // Bundled plugins now, home plugins (<home>/plugins/<id>/plugin.json) after.
   // A broken plugin is reported and skipped; boot never depends on one.
   await loadPlugins(paths.home);
+  // Image/video/music providers are plugins too; the tool reads the config of
+  // this machine at call time, so a change applies without a restart.
+  loadBundledGenerationPlugins(generationRegistry);
+  setGenerateConfigSource(() => loadGenerateConfig(paths.home, settings.apiKey));
   const stateSplit = await migrateStateSplit(paths);
   if (stateSplit === "moved") log("home: chain database moved to state/");
   const bootstrapped = await ensureBootstrapFiles(paths);
@@ -960,6 +968,21 @@ async function main(): Promise<void> {
   /** Summaries of the older part of long conversations, by where they were cut. */
   const sessionDigests = new Map<string, string>();
   const todoLists = new Map<string, TodoStore>();
+  /**
+   * One non-streaming model call for the tools that need prose in and prose
+   * out (research planning and the report). The main provider is used; a
+   * failure is the tool's failure, not the turn's.
+   */
+  const askModel = async (prompt: string): Promise<string> => {
+    const answer = await buildAdapter({
+      baseUrl: settings.baseUrl,
+      apiKey: settings.apiKey,
+      model: settings.model,
+      providerId: settings.provider,
+    }).send([{ role: "user", content: prompt }], { maxTokens: 1500 });
+    return typeof answer.message.content === "string" ? answer.message.content : "";
+  };
+
   const toolsForTurn = (
     hooks: HookConfig | null = null,
     hookEnv: Record<string, string> = {},
@@ -1040,6 +1063,9 @@ async function main(): Promise<void> {
         }),
         { ask: false, askPermission, ...around },
       ),
+      // Deep research and image generation: modules that existed with no door.
+      createResearchTool(askModel),
+      createGenerationTool("image", () => loadGenerateConfig(paths.home, settings.apiKey)),
       // Recall: the agent looks up what was said and learned before, itself.
       createMemorySearchTool((query, limit) => {
         if (session === null) return [];
