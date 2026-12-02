@@ -8,6 +8,7 @@ import { defaultPolicy, pathAccessViolation } from "./tools/policy.js";
 import { createFileTools } from "./tools/file-tools.js";
 import { createGitTools } from "./tools/git-tools.js";
 import { runShell as runHardenedShell } from "./tools/exec.js";
+import { detectSandbox, wrapShellCommand } from "./safety/sandbox.js";
 
 /**
  * Resolve a tool path against the working directory and let the policy decide.
@@ -24,6 +25,9 @@ function resolveInside(cwd: string, target: unknown, write = false): string {
   if (violation !== null) throw new Error(violation);
   return full;
 }
+
+/** Sandbox detection is a disk lookup twice; one answer per process is enough. */
+let sandboxDetection: ReturnType<typeof detectSandbox> | null = null;
 
 /** Set by the daemon from settings.access.fullDisk; read once per process. */
 let fullDiskAccess = false;
@@ -104,8 +108,20 @@ export const runShell: Tool = {
     const command = String(args["command"] ?? "").trim();
     if (!command) throw new Error("empty command");
     const timeoutSeconds = Math.min(Math.max(Number(args["timeout_seconds"]) || 60, 1), 600);
+    // ROAN_SANDBOX=1 is the opt-in: every shell call runs inside the detected
+    // sandbox, and an unsupported host says so instead of silently running free.
+    let argv: readonly string[] | undefined;
+    if (process.env["ROAN_SANDBOX"] === "1") {
+      sandboxDetection ??= detectSandbox();
+      const wrapped = wrapShellCommand(command, sandboxDetection, { workspace: ctx.cwd });
+      if (!wrapped.sandboxed) {
+        throw new Error(`sandbox requested (ROAN_SANDBOX=1) but unavailable: ${wrapped.reason}`);
+      }
+      argv = wrapped.argv;
+    }
     const result = await runHardenedShell({
       command,
+      ...(argv === undefined ? {} : { argv }),
       workspace: ctx.cwd,
       cwd: ctx.cwd,
       timeoutMs: timeoutSeconds * 1000,

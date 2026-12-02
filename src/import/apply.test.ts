@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import type { EnvEntry } from "../env/types.js";
-import { applyImport, planImport } from "./apply.js";
+import { applyImport, planImport, writeImportedEntries } from "./apply.js";
 
 function entry(path: string, content: string): EnvEntry {
   return {
@@ -118,5 +121,24 @@ describe("applyImport", () => {
     assert.ok(first !== undefined);
     first.content = "changed";
     assert.equal(plan.adds[0]?.content, "a");
+  });
+});
+
+describe("writeImportedEntries", () => {
+  it("writes the plan's files under the home, and nothing without a confirmation", async () => {
+    const home = await mkdtemp(join(tmpdir(), "roan-import-"));
+    try {
+      const plan = planImport([], [entry("imported/AGENTS.md", "rules\n"), entry("imported/notes/SOUL.md", "soul\n")]);
+
+      assert.deepEqual(await writeImportedEntries(home, plan, false), []);
+      await assert.rejects(() => stat(join(home, "imported", "AGENTS.md")));
+
+      const written = await writeImportedEntries(home, plan, true);
+      assert.deepEqual(written, ["imported/AGENTS.md", "imported/notes/SOUL.md"]);
+      assert.equal(await readFile(join(home, "imported", "AGENTS.md"), "utf8"), "rules\n");
+      assert.equal(await readFile(join(home, "imported", "notes", "SOUL.md"), "utf8"), "soul\n");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });

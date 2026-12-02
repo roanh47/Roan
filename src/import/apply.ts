@@ -6,7 +6,11 @@
  * happens with an explicit `confirm === true`; a plan alone writes nothing.
  */
 
+import { promises as fs } from "node:fs";
+import path from "node:path";
 import type { EnvEntry } from "../env/types.js";
+import { absoluteEnvPath } from "../env/types.js";
+import { decodeEnvEntry } from "../env/snapshot.js";
 
 export type ImportConflictReason = "exists" | "duplicate";
 
@@ -74,4 +78,27 @@ export function planImport(
 export function applyImport(plan: ImportPlan, confirm: boolean): EnvEntry[] {
   if (confirm !== true) return [];
   return plan.adds.map((entry) => ({ ...entry }));
+}
+
+/**
+ * Write the plan's entries into `home`, or nothing without a confirmation.
+ * Returns the paths written, relative to the home. This is the last step of an
+ * import: the plan decides what is safe, this function only puts bytes down.
+ */
+export async function writeImportedEntries(
+  home: string,
+  plan: ImportPlan,
+  confirm: boolean,
+): Promise<string[]> {
+  const entries = applyImport(plan, confirm);
+  for (const entry of entries) {
+    const target = absoluteEnvPath(home, entry.path);
+    if (entry.kind === "dir") {
+      await fs.mkdir(target, { recursive: true });
+      continue;
+    }
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, decodeEnvEntry(entry));
+  }
+  return entries.map((entry) => entry.path);
 }

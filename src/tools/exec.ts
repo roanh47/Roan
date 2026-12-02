@@ -18,7 +18,7 @@
  * `cwd` outside the workspace, a missing directory) and for a spawn failure.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -27,6 +27,11 @@ import { isInsideWorkspace } from "./policy.js";
 export interface RunShellOptions {
   /** The command line, passed verbatim to the shell's `-c` argument. */
   command: string;
+  /**
+   * Run an argv directly instead of through a shell. Used by the sandbox: a
+   * wrapper like `bwrap` is a program with arguments, not a shell line.
+   */
+  argv?: readonly string[];
   /** The workspace root; `cwd` is resolved against it and may not escape it. */
   workspace: string;
   /** Working directory for the child, absolute or relative to `workspace`. */
@@ -160,7 +165,22 @@ function resolveCwd(workspace: string, cwd: string | undefined): string {
  * cannot be spawned. A non-zero exit code is reported, not thrown.
  */
 export function runShell(options: RunShellOptions): Promise<RunShellResult> {
-  const command = typeof options.command === "string" ? options.command.trim() : "";
+  const direct = options.argv;
+  if (direct !== undefined) {
+    if (
+      !Array.isArray(direct) ||
+      direct.length === 0 ||
+      direct.some((part) => typeof part !== "string" || part.length === 0)
+    ) {
+      throw new Error("argv must be a non-empty list of non-empty strings");
+    }
+  }
+  const command =
+    direct === undefined
+      ? typeof options.command === "string"
+        ? options.command.trim()
+        : ""
+      : direct.join(" ");
   if (command === "") {
     throw new Error("command must be a non-empty string");
   }
@@ -221,7 +241,7 @@ export function runShell(options: RunShellOptions): Promise<RunShellResult> {
       budget = 0;
     };
 
-    const child = spawn(shellPath(), shellArgs(command), {
+    const spawnOptions: SpawnOptions = {
       cwd,
       // stdin is closed so a command that reads from it fails fast instead of
       // waiting for input that will never come.
@@ -229,7 +249,11 @@ export function runShell(options: RunShellOptions): Promise<RunShellResult> {
       // A dedicated process group lets a timeout kill grandchildren too.
       detached: !IS_WINDOWS,
       windowsHide: true,
-    });
+    };
+    const child =
+      direct === undefined
+        ? spawn(shellPath(), shellArgs(command), spawnOptions)
+        : spawn(direct[0] as string, direct.slice(1), spawnOptions);
 
     const cleanup = (): void => {
       if (killTimer !== undefined) clearTimeout(killTimer);

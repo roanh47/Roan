@@ -61,7 +61,7 @@ import { createSteerInbox, type SteerInbox } from "../turn/index.js";
 import { chat } from "../provider.js";
 import { discoverInstructionFiles } from "../import/discover.js";
 import { toSnapshotEntries } from "../import/parse.js";
-import { planImport } from "../import/apply.js";
+import { planImport, writeImportedEntries } from "../import/apply.js";
 import { collectEnvEntries } from "../env/pack.js";
 import { listWorkspace, readWorkspaceFile } from "../workspace/library.js";
 import { renderConversationHtml } from "../chain/export-html.js";
@@ -2645,7 +2645,7 @@ async function main(): Promise<void> {
           reply({ checkpoints: list.reverse() });
           return;
         }
-        if (kind === "import_discover" || kind === "import_plan") {
+        if (kind === "import_discover" || kind === "import_plan" || kind === "import_apply") {
           const current = session;
           if (current === null) {
             reply({ ok: false, error: "no chain" });
@@ -2662,7 +2662,32 @@ async function main(): Promise<void> {
           const entries = await toSnapshotEntries(found);
           const existing = await collectEnvEntries({ home: paths.home });
           const plan = planImport(existing.map((entry: { path: string }) => entry.path), entries);
-          reply({ ok: true, plan });
+          if (kind === "import_plan") {
+            reply({ ok: true, plan });
+            return;
+          }
+          // Applying needs an explicit confirmation from the owner's screen,
+          // and it writes into the home only the plan's non-conflicting adds.
+          if (data["confirm"] !== true) {
+            reply({ ok: false, error: "import needs confirm: true", plan });
+            return;
+          }
+          const written = await writeImportedEntries(paths.home, plan, true);
+          // The chain carries the env; publishing now makes the import visible
+          // on every other device without waiting for the next env loop.
+          if (written.length > 0) {
+            await publishEnv({
+              store: current.store,
+              chain: current.identity.chainId,
+              node: current.identity.nodeId,
+              home: paths.home,
+            }).catch((error: unknown) => log("import: env publish failed: " + String(error)));
+          }
+          reply({
+            ok: true,
+            written,
+            conflicts: plan.conflicts.map((conflict) => ({ path: conflict.path, reason: conflict.reason })),
+          });
           return;
         }
         if (kind === "steer") {

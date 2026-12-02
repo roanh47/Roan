@@ -297,7 +297,8 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 | registry built from a policy | `src/tools/registry.ts` | nothing |
 | redaction, home collapse | `src/protocol/redact.ts` | `connectors/github.ts`, `daemon/logging.ts` — both unwired |
 | secrets scanner | `src/tools/secrets-scan.ts` | its own test |
-| sandbox, untrusted blocks, elevation, audit log | `src/safety/{sandbox,untrusted,elevation,audit-log}.ts` | nothing |
+| sandbox | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell` call in the detected sandbox (bwrap/landlock/sandbox-exec); an unsupported host refuses the call with the reason instead of running free |
+| untrusted blocks, elevation, audit log | `src/safety/{untrusted,elevation,audit-log}.ts` | nothing |
 | signed webhooks in and out | `src/webhooks/dispatch.ts`, `src/webhooks/sign.ts` | nothing — no HTTP route in the daemon, no trigger kind |
 | GitHub connector | `src/connectors/github.ts` | nothing — no route and no tool; the token is read from `secrets/` |
 | device control | `src/sync/device-control.ts` | nothing — no `device_req` frame |
