@@ -38,6 +38,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # Every tracked path under src/, web/src/ and src-tauri/ must belong to
+      # exactly one seam (docs/manager/ownership.md). A new directory without
+      # an owner fails here instead of drifting into two streams.
+      - name: Ownership map
+        run: npm run ownership
+
       # The tests run from dist/, so the build comes first.
       - name: Build
         run: npm run build
