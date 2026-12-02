@@ -1,7 +1,7 @@
 # To do
 
 This file is superseded. The single status list is
-[`docs/manager/truth.md`](manager/truth.md): one row per claim, every row with a
+[`docs/manager/truth.md`](docs/manager/truth.md): one row per claim, every row with a
 file, test, workflow job or device proof, checked against the tree rather than
 against an older document.
 

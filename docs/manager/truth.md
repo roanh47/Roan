@@ -38,7 +38,7 @@ Rules of this list:
 | id | route | verdict | evidence | proof still missing |
 |---|---|---|---|---|
 | C08 | ask_user: turn blocks, owner answers, turn resumes | UNPROVEN | `src/tools/ask-user.ts:28`; wired `src/daemon/main.ts:1236`; card `web/src/App.tsx:1204`; `src/tools/ask-user.test.ts:7` | no turn-level test that waits for `user_answer` and continues |
-| C12 | archive / unarchive from the drawer | UNPROVEN | `web/src/App.tsx:1069-1145`; `src/daemon/main.ts:3081`; fold `src/chain/sessions.test.ts:115` | no frame/UI test of the action |
+| C12 | archive / unarchive from the drawer | UNPROVEN | `web/src/App.tsx:1069-1145`; `src/daemon/main.ts:3081`; fold `src/chain/sessions.test.ts:86,99` | no frame/UI test of the action |
 | C13 | delete a conversation | UNPROVEN | `web/src/App.tsx:1086`; `src/daemon/main.ts:3081` | no frame/UI test |
 | C14 | temporary chats | UNPROVEN | `web/src/App.tsx:966`; `src/daemon/main.ts:1398`; `src/daemon/session-open.test.ts:292` | no socket/UI test |
 | C15 | side questions (`/btw`) | UNPROVEN | `src/side/side-question.test.ts:35`; `src/daemon/main.ts:2805`; `web/src/App.tsx:1189` | no frame test; live test done once, not in CI |
@@ -64,7 +64,7 @@ Rules of this list:
 | T11 | read_file / write_file / list_dir execute | UNPROVEN | `src/tools.ts:139-141`; registration checked `src/daemon/plan.test.ts:90` | no test runs the three |
 | T12 | run_shell wrapper + abort path | UNPROVEN | `src/tools.ts:122`; `src/tools/exec.ts:162`; `src/tools/exec.test.ts:9` | no turn-level shell test |
 | T13 | sandbox actually wraps a shell call | UNPROVEN | `src/tools.ts:111-121` (`ROAN_SANDBOX=1`) | no test of that branch; no screen |
-| T21 | owner policy.json enforced in a daemon turn | UNPROVEN | `src/tools/policy.ts:349`; `src/tools/guard.ts:79`; merge `src/daemon/main.ts:1166` | no daemon test with a policy file |
+| T21 | owner policy.json enforced in a daemon turn | UNPROVEN | `src/tools/policy.ts:349`; `src/tools/guard.ts:79`; merge `src/daemon/main.ts:1167` | no daemon test with a policy file |
 | T30 | background process tool in a turn | PROVEN | `tests/turn-process.test.ts:38` | — |
 | T32 | browser automation (CDP) | UNPROVEN | `src/browser/provider.test.ts:45` (fake CDP) | real browser never exercised |
 | T34 | computer-use tool | UNPROVEN | `src/computer/tool.test.ts:49` (fake driver) | no real display/driver proof |
@@ -91,7 +91,7 @@ Rules of this list:
 | A40 | grant made on A takes effect on B | UNPROVEN | `src/computer/synced-grants.test.ts` | no cross-device test |
 | S01 | desktop installers | UNPROVEN | `release.yml` jobs; v0.1.9 assets | never launched on real Windows/macOS |
 | S06 | in-app update check/download | UNPROVEN | `web/src/panels/UpdateCard.tsx:40`; `src/packaging/*.test.ts` | latest == current, no live path walked |
-| S13 | Android service owns the daemon | PROVEN | `AndroidManifest.xml` `:node`; soak `local/evidence/soak-3-final-0.1.1.log` | emulator only |
+| S13 | Android service owns the daemon | PROVEN | `src-tauri/android/RoanService.kt`, `src-tauri/android/RoanNode.kt`; soak `local/evidence/soak-3-final-0.1.1.log` | emulator only |
 | S14 | turn-done notification | UNPROVEN | `src-tauri/android/RoanService.kt:70` | no test; old screenshot only |
 | S17 | Android insets/bars | PROVEN | `MainActivity.kt`; `local/evidence/android-*.png` | emulator only; real phone open |
 | S18 | share-sheet intake | UNPROVEN | `MainActivity.kt`; `src/daemon/main.ts` take_shared | no emulator/device proof |
@@ -111,7 +111,7 @@ Rules of this list:
 
 | id | module | evidence | decision needed |
 |---|---|---|---|
-| T26 | dry-run preview of destructive calls | `src/tools/dry-run.ts:380`; no importer | wire before mutating tools, or delete |
+| T26 | dry-run preview of destructive calls | `src/tools/dry-run.ts:376`; no importer | wire before mutating tools, or delete |
 | T27 | elevated execution (`run_elevated`) | `src/tools/elevated.ts:101`; `src/safety/elevation.ts`; no caller | owner decision: ship a sudo flow or remove |
 | T28 | secrets scanner | `src/tools/secrets-scan.ts`; test only | pre-write scan or delete |
 | T29 | untrusted-content guard / structured audit log / rate limit | `src/safety/untrusted.ts:54`, `audit-log.ts:36`, `rate-limit.ts` | wire into guard + screen, or delete |
@@ -129,7 +129,7 @@ Rules of this list:
 | A25 | secrets scan | `src/tools/secrets-scan.ts` | wire or delete |
 | A26 | dry-run | same as T26 | — |
 | A27 | elevated execution | same as T27 | — |
-| C17 | TTS | `src/voice/tts.ts`; no importer | wire a read-aloud button or delete |
+| C17 | TTS | `src/voice/tts.ts`; no live caller (only other `src/voice/` modules import it) | wire a read-aloud button or delete |
 | C18 | dictation / capture | `web/src/components/Composer.tsx:467` (mic disabled); `src/stt/registry.ts` | wire mic→STT (device permission proof) or delete |
 | C19 | voice loop | `src/voice/loop.ts:51`; no caller | out of scope; delete or freeze |
 | S04 | desktop autostart/supervisor | `src/daemon/autostart.ts`; no importer | wire into desktop shell or delete |
@@ -142,7 +142,7 @@ Rules of this list:
 | id | feature | evidence | next step |
 |---|---|---|---|
 | C01 | edit a sent message and branch from it | `web/src/components/Transcript.tsx:417` only prefills the composer; no branch frame | build: edit → branch session at that point |
-| C03 | session tabs / simultaneous conversations | single active session (`web/src/App.tsx:1003`) | decide against (matches one-screen rule) or build |
+| C03 | session tabs / simultaneous conversations | single active session (no tab strip in `web/src/App.tsx`) | decide against (matches one-screen rule) or build |
 | C04 | conversation tree view | `branchOf` stored `src/chain/sessions.ts:123`; never drawn | render the tree or drop the field |
 | C05, S56 | read-only share links (hosted, revocable) | no code | deliberate? not in the exclusion list; decide |
 | C06 | session recaps | no code | later |
@@ -178,7 +178,7 @@ Rules of this list:
 | T46 | video/music generation | `src/generate/types.ts:12`; only image registered | decide |
 | T49 | inbound webhook triggers | outbound tool only | later |
 | T53 | git branch/PR/review/worktree | deliberately read-only `src/tools/git.ts:1` | out of scope this pass |
-| T64 | hooks trust gate | `hooks.json` synced and runs unapproved `src/env/types.ts:27`; `src/daemon/main.ts:886` | require per-device approval |
+| T64 | hooks trust gate | `hooks.json` synced and runs unapproved `src/env/types.ts:28`; `src/daemon/main.ts:886` | require per-device approval |
 | T65 | plugins page | none | build screen |
 | T66 | plugin host isolation | in-process `src/plugins/loader.ts` | decide risk |
 | T70 | task board/kanban | none | later |
@@ -198,7 +198,7 @@ Rules of this list:
 | S07 | in-app update install/apply | download only `web/src/panels/UpdateCard.tsx:83` | build platform installers |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
 | S10 | installable CLI | no `bin` in `package.json` | later |
-| S12 | libnode for x86_64/armv7 | arm64 only `build.gradle.kts:36` | decide device support |
+| S12 | libnode for x86_64/armv7 | arm64 only: `scripts/android-daemon.sh arm64-v8a` in `.github/workflows/release.yml` (CI), `src-tauri/android/` ships only arm64 libnode | decide device support |
 | S15/S16 | push/quiet hours | none | later |
 | S20 | OS deep-link scheme | no plugin/manifest filter | build scheme registration |
 | S26 | TUI | none | deliberate? terminal-first excluded |
@@ -215,7 +215,7 @@ Multiple agents/agent teams · remote steering (phone as a remote) · teams/orgs
 
 ### 1.5 Documents that contradict the code (fix with the next behaviour change)
 
-The documentation audit found ~90 false or obsolete statements. The rule: docs change in the same commit as behaviour. These are the ones that matter; the full list is the auditor table in PR #29's description.
+The documentation audit found ~90 false or obsolete statements. The rule: docs change in the same commit as behaviour. These are the ones that matter; the full auditor tables are in the review comment on PR #28 (the PR history keeps them).
 
 | doc | claim | reality (code) |
 |---|---|---|
@@ -227,12 +227,10 @@ The documentation audit found ~90 false or obsolete statements. The rule: docs c
 | PLAN.md:34,69,160,245,276,323 | window-close survival, git-synced folder, age/keychain secrets, Syncthing, Docker/bun packaging | same code evidence; rewrite §ops/§secrets |
 | PLAN.md:55 | phone borrows a model from an online node | no borrow path; provider from local settings (`src/daemon/settings.ts:30`) |
 | PLAN.md:147 | "a key does not belong in the chain" | rule 7 reversed; `src/env/types.ts:24` |
-| AGENTS.md:91-94 | layout lists `provider.ts`, `config.ts` as live sources | `src/provider.ts:1` re-export; prompt in `src/context/prompt.ts:20` |
-| AGENTS.md:111 | `npm test` runs two-node scenarios | it runs dist only; `tests/` via tsx, per CI |
 | AGENTS.md:33 | rule 5 describes the current state | only `run_on_node` addresses a machine (`src/daemon/relay.ts:180`) |
 | AGENTS.md:63 | rule 9 says exactly two things are not synced | `secrets/` and `state/` are also local (`src/daemon/paths.ts:26`) |
 | docs/architecture.md:33,84,112,115 | 5 AgentEvents; distributed half unwired; short env list; no env publisher | `src/types.ts:54`; `src/daemon/relay.ts:180`, `peers.ts:278`; `src/env/types.ts:24`; `src/daemon/env-sync.ts:62` |
-| docs/chain.md:32,138 | short type list; no export caller | 31 types `src/chain/store.ts:96`; export served `src/daemon/main.ts:2221` |
+| docs/chain.md:32,138 | short type list; no export caller | 31 types `src/chain/store.ts:96`; export served `src/daemon/main.ts:2524` |
 | docs/protocol.md:21,44 | eight event names; `env` never written | 31 types; `src/daemon/env-sync.ts:81` |
 | docs/storage.md:41,75; docs/security.md:63 | `workspace/chain.db` | `state/chain.db` (`src/daemon/paths.ts:32`) |
 | docs/security.md:150,290 | `decide()`/sandbox/webhooks unwired | `src/tools/guard.ts:3,79`; `src/tools.ts:115`; `src/daemon/main.ts:1255` |
@@ -245,7 +243,6 @@ The documentation audit found ~90 false or obsolete statements. The rule: docs c
 | docs/ops/updates.md:59,86,105 | Windows .exe/NSIS | `.msi` + `msiexec` `src/packaging/github-releases.ts:264,593` |
 | docs/app/gui.md:14,37 | four panes; no sidebar | 21 panels imported; rail rendered `web/src/App.tsx:774` |
 | docs/app/mobile.md:61,70 | foreground service not implemented; daemon never ran on phone | `RoanService.kt`; emulator soak evidence |
-| docs/feature-gaps.md §5 rows | edit/grep, shell, import, themes, jobs, clarify, todo | all fixed and registered |
 | docs/status.md:3,12,18 | commit, release, counts | regenerated at writing time in §Where the line is |
 | docs/history/* matrices, docs/app/app-features.md | per-concept DONE/BUILD | superseded by this list |
 

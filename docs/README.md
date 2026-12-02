@@ -54,5 +54,5 @@ is not listed here does not belong here.
 ## History
 
 `history/` contains closed plans and old feature overviews. They are not
-current; they are there because they explain decisions. `TODO.md` in the root is the
-only living task list.
+current; they are there because they explain decisions. The living list is
+`manager/truth.md`; `TODO.md` in the root is only a pointer to it.
