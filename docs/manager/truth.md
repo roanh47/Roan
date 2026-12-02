@@ -31,6 +31,34 @@ Rules of this list:
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
 
+## 0. Owner-directed work (recorded 2026-12-02 23:50)
+
+The owner reviewed the shipped app and rejected several placement decisions.
+These are not "nice to have" items; they are corrections to where features live
+and what scope they have. **Rule from this point: no feature is added because it
+is on a comparison list. First research where it belongs — session, device,
+workspace or chain — and which screen owns it, then build it for the function
+the owner asked for.** A feature in the wrong place is a bug.
+
+Findings to verify against the tree and fix (owner's words, paraphrased only
+where needed for the list):
+
+| id | finding | required direction |
+|---|---|---|
+| O1 | Subagents are exposed as global settings. | Subagents are **per session**. Research the current Mini Roan/delegate state, move the control into the session it belongs to, remove the global setting. |
+| O2 | The task list is global per session. | Verify the todo scope; the owner expects one list **per conversation**, not a device/chain-global list that follows the app. Fix the state and the screen. |
+| O3 | The model cannot be selected in model settings any more. | Restore model selection in Settings → Models; a user must be able to pick the model where models are configured. |
+| O4 | There is one huge model list, not a live list per provider. | Bring back a **per-provider** live model list (select provider, then its live models), not one flat catalogue. |
+| O5 | Git is in Settings. | Git is a workspace/development function, not a setting. Move it out of Settings to where work happens; keep Settings for configuration. |
+| O6 | Temporary chats sit in the normal chat list with no countdown. | A temporary chat must not linger by default: show a countdown for how long it is kept and **remove it when leaving by default** unless the owner pins it. |
+| O7 | Feature placement was not researched; features were added because a list said so. | Tomorrow: one research pass per feature — session vs device vs workspace vs chain, which screen, what default, what happens on leave — producing `docs/manager/placement.md`; nothing new is built until its placement is written down and agreed. |
+
+Scope of the correction: this is placement and state design, not a rewrite. Each
+row is done only when the state lives at the right scope, the screen that owns
+it shows it, a test proves the scope, and the old global/incorrect entry is
+gone.
+
+
 ## 1. Open work, by blocker
 
 ### 1.1 Needs a walking test (the code is reachable; nothing walks the route)
