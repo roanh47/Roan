@@ -1,7 +1,7 @@
 # Feature inventories — sourced
 
 Every row in these files carries an official documentation URL. They are the raw
-material for `docs/feature-parity.md`, which holds the Roan verdict per feature.
+material for the truth list (`docs/manager/truth.md`), which holds the Roan verdict per feature with code evidence.
 
 | Inventory | Features | File |
 |---|---|---|

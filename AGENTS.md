@@ -6,8 +6,8 @@ code. The design rationale lives in `PLAN.md`; this file is the rulebook.
 ## What this is
 
 Roan is one agent spread over several machines. The core loop, the chain, remote
-tools, the daemon and the apps all exist; `README.md` has the status table and
-`docs/feature-parity.md` says per feature what works and what is only a module.
+tools, the daemon and the apps all exist; `docs/manager/truth.md` is the single status list: one row per claim,
+every row with a file, test or device proof.
 `PLAN.md` holds the design and the reasons behind it.
 
 The interface is an app you open: a desktop app on your machines, the same app on
@@ -89,9 +89,9 @@ even if the tests pass.
 ```
 src/types.ts       AgentEvent union, ChatMessage, Tool, ToolContext
 src/tools.ts       read_file, write_file, list_dir, run_shell + path guard
-src/provider.ts    OpenAI-compatible streaming client (SSE + tool calls)
+src/provider.ts    provider adapter re-export (real adapters live in src/providers/)
 src/agent.ts       the loop: model → tool → model, emits AgentEvent
-src/config.ts      environment variables and the system prompt
+src/context/prompt.ts  system prompt; src/daemon/settings.ts  settings
 src/daemon/main.ts started by the app; no user-facing command
 ```
 
@@ -108,7 +108,7 @@ changes, both change in the same commit.
 ```bash
 npm run typecheck   # tsc --noEmit, must be clean
 npm run build       # tsc -p tsconfig.json → dist/
-npm test            # node --test, unit + two-node scenarios
+npm test            # node --test over dist/** (unit); tests/ need --import tsx
 ```
 
 These are developer tools, not a product interface: nothing here is a command the
