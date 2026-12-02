@@ -1504,7 +1504,16 @@ async function main(): Promise<void> {
     const systemPrompt = [orders, basePrompt].filter((part) => part.length > 0).join("\n\n");
     // A background job that ended while nobody was looking is told once, in
     // the turn's own message, so the prompt above stays untouched.
-    const finished = finishedJobsNote(processes.takeFinished());
+    const endedJobs = processes.takeFinished();
+    const finished = finishedJobsNote(endedJobs);
+    if (endedJobs.length > 0) {
+      // The owner should learn it too, not only the model: a job ending while
+      // a screen is open becomes a notice there.
+      control?.broadcast({
+        t: "jobs_finished",
+        jobs: endedJobs.map((job) => ({ id: job.id, command: job.command, status: job.status })),
+      });
+    }
     const hooks = await loadHooks();
     const started = await runHooks(hooks, "turn_start", {
       cwd: paths.syncedWorkspace,

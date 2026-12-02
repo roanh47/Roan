@@ -447,6 +447,22 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return { text: typeof text === "string" ? text : "", done: true };
   }, [side, snapshot.events]);
 
+  // A background job that ended is news for the owner too, not only for the
+  // next turn's prompt: the daemon pushes the same list it tells the model.
+  const jobsNotice = useRef<number>(0);
+  useEffect(() => {
+    const finished = snapshot.jobsFinished;
+    if (finished === null || finished.at === jobsNotice.current) return;
+    jobsNotice.current = finished.at;
+    if (finished.jobs.length === 0) return;
+    const first = finished.jobs[0];
+    const summary =
+      finished.jobs.length === 1 && first !== undefined
+        ? `Background job ${String(first.id)} ${first.status === "failed" ? "failed" : "finished"}: ${first.command}`
+        : `${String(finished.jobs.length)} background jobs finished`;
+    setNotice(summary);
+  }, [snapshot.jobsFinished]);
+
   // How long the running turn has been silent. Reported, not judged: a
   // reasoning model may think for minutes, so the number is shown and the
   // Stop button stays the only verdict.

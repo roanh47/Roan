@@ -132,3 +132,15 @@ describe("ask_user frames", () => {
     expect(parseFrame(JSON.stringify({ t: "ask_user", id: "a1", question: " " }))).toBeNull();
   });
 });
+
+describe("jobs_finished frames", () => {
+  test("a job that ended parses with its command and status", () => {
+    expect(
+      parseFrame(JSON.stringify({ t: "jobs_finished", jobs: [{ id: 3, command: "npm run dev", status: "exited" }] })),
+    ).toEqual({ t: "jobs_finished", jobs: [{ id: 3, command: "npm run dev", status: "exited" }] });
+  });
+
+  test("a frame with a broken job row is refused", () => {
+    expect(parseFrame(JSON.stringify({ t: "jobs_finished", jobs: [{ id: "3" }] }))).toBeNull();
+  });
+});

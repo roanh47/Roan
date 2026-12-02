@@ -121,6 +121,11 @@ export type ControlPush =
       readonly id: string;
       readonly question: string;
       readonly options: readonly string[];
+    }
+  | {
+      /** Background jobs that ended since the last turn; the owner sees a notice. */
+      readonly t: "jobs_finished";
+      readonly jobs: readonly { id: number; command: string; status: string }[];
     };
 
 /** A polite refusal on a socket that was about to become a WebSocket. */

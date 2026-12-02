@@ -148,6 +148,7 @@ export type ServerFrame =
   | StreamFrame
   | QueueFrame
   | AskUserFrame
+  | JobsFinishedFrame
   | ReplyFrame;
 
 /** A question the agent is waiting on; the owner answers it in the app. */
@@ -156,6 +157,12 @@ export interface AskUserFrame {
   id: string;
   question: string;
   options: readonly string[];
+}
+
+/** Background jobs that ended since the last turn, pushed with the turn's note. */
+export interface JobsFinishedFrame {
+  t: "jobs_finished";
+  jobs: readonly { id: number; command: string; status: string }[];
 }
 
 /** Messages waiting for the running turn to end, pushed when the queue changes. */
@@ -262,6 +269,11 @@ export interface ChainSnapshot {
     id: string;
     question: string;
     options: readonly string[];
+  } | null;
+  /** Background jobs that ended since the last turn, for the owner's notice. */
+  jobsFinished: {
+    jobs: readonly { id: number; command: string; status: string }[];
+    at: number;
   } | null;
   /** Messages queued while a turn runs, for the strip above the composer. */
   queued: {
@@ -412,6 +424,23 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       ? value.options.filter((option): option is string => typeof option === "string")
       : [];
     return { t: "ask_user", id: value.id, question: value.question, options };
+  }
+
+  if (value.t === "jobs_finished") {
+    if (!Array.isArray(value.jobs)) return null;
+    const jobs = value.jobs
+      .filter(
+        (job): job is { id: number; command: string; status: string } =>
+          typeof job === "object" &&
+          job !== null &&
+          typeof (job as { id?: unknown }).id === "number" &&
+          typeof (job as { command?: unknown }).command === "string" &&
+          typeof (job as { status?: unknown }).status === "string",
+      )
+      .map((job) => ({ id: job.id, command: job.command, status: job.status }));
+    // A push with nothing valid to say is a broken frame, not an empty notice.
+    if (jobs.length === 0) return null;
+    return { t: "jobs_finished", jobs };
   }
 
   if (value.t === "queue") {
@@ -743,6 +772,7 @@ export class ChainClient {
       nodes: [],
       activeSession: null,
       ask: null,
+      jobsFinished: null,
       queued: null,
       stream: null,
       theme: "system",
@@ -1080,6 +1110,11 @@ export class ChainClient {
 
     if (frame.t === "ask_user") {
       this.update({ ask: { id: frame.id, question: frame.question, options: frame.options } });
+      return;
+    }
+
+    if (frame.t === "jobs_finished") {
+      this.update({ jobsFinished: { jobs: frame.jobs, at: Date.now() } });
       return;
     }
 
