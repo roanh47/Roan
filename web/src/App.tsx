@@ -44,6 +44,7 @@ import { DevicesPage } from "./screens/DevicesPage.js";
 import { GitPage } from "./screens/GitPage.js";
 import { ImportPage } from "./screens/ImportPage.js";
 import { StorageWindowPage } from "./screens/StorageWindowPage.js";
+import { OnboardingScreen } from "./screens/OnboardingScreen.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { NODE, SOCKET_URL } from "./host.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
@@ -293,6 +294,24 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     client.connect();
   }
 
+  // The two onboarding actions: create a chain here, or adopt one by code.
+  // A refused frame is a notice on the same screen, never a crash.
+  function createChain(): void {
+    try {
+      client.createChain();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "could not create a chain");
+    }
+  }
+
+  function joinChain(): void {
+    try {
+      client.joinChain(joinCode);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "could not join");
+    }
+  }
+
   // The choice is a preference, not a per-window whim: it survives a reload.
   function toggleRail(): void {
     const next = !railExpanded;
@@ -540,102 +559,21 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   if (!onboarded) {
     return (
-      <div className="app app--onboarding">
-        <header className="titlebar" data-tauri-drag-region>
-          <div className="titlebar__brand" data-tauri-drag-region>
-            <span className="titlebar__mark" aria-hidden="true" data-tauri-drag-region />
-            <span className="titlebar__name" data-tauri-drag-region>
-              Roan
-            </span>
-          </div>
-        </header>
-
-        <ConnectionBanner status={snapshot.status} reason={snapshot.error} onRetry={retryConnection} />
-      <CommandPalette actions={paletteActions} onRun={runPalette} />
-      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-
-        <main className="onboarding">
-          <h1 className="onboarding__title">Start on this device</h1>
-          <p className="onboarding__slogan">One agent, everywhere</p>
-          <p className="onboarding__text">
-            A chain is the conversation and everything around it. Create one here,
-            or join one that already exists — joining takes the chain's history as
-            your own.
-          </p>
-
-          <button
-            type="button"
-            className="onboarding__primary"
-            disabled={false}
-            onClick={() => {
-              try {
-                client.createChain();
-              } catch (error) {
-                setNotice(error instanceof Error ? error.message : "could not create a chain");
-              }
-            }}
-          >
-            Create a new chain
-          </button>
-
-          <div className="onboarding__sep" aria-hidden="true">
-            or
-          </div>
-
-          <label className="onboarding__label" htmlFor="join-code">
-            Join an existing chain
-          </label>
-          <div className="onboarding__row">
-            <input
-              id="join-code"
-              className="onboarding__input"
-              value={joinCode}
-              placeholder="code from the other device"
-              onChange={(event) => setJoinCode(event.target.value)}
-              spellCheck={false}
-              autoComplete="off"
-            />
-            <button
-              type="button"
-              className="onboarding__secondary"
-              disabled={joinCode.trim().length === 0}
-              onClick={() => {
-                try {
-                  client.joinChain(joinCode);
-                } catch (error) {
-                  setNotice(error instanceof Error ? error.message : "could not join");
-                }
-              }}
-            >
-              Join
-            </button>
-          </div>
-
-          {snapshot.invite !== null ? (
-            <div className="onboarding__invite">
-              <span className="onboarding__label">Code for the next device</span>
-              <code className="onboarding__code">{snapshot.invite}</code>
-            </div>
-          ) : null}
-
-          {snapshot.error !== null ? <p className="onboarding__error">{snapshot.error}</p> : null}
-          {notice !== null ? <p className="onboarding__error">{notice}</p> : null}
-
-          <p className="onboarding__hint">
-            {snapshot.status === "open"
-              ? "The daemon is running on this device."
-              : "Create a chain to start, or join one with a code."}
-          </p>
-
-          <details className="onboarding__daemon">
-            <summary className="onboarding__label">Daemon log</summary>
-            <button type="button" className="onboarding__secondary" onClick={() => void loadLog()}>
-              Load log
-            </button>
-            {logText !== null ? <pre className="onboarding__code onboarding__log">{logText}</pre> : null}
-          </details>
-        </main>
-      </div>
+      <OnboardingScreen
+        snapshot={snapshot}
+        notice={notice}
+        joinCode={joinCode}
+        onJoinCodeChange={setJoinCode}
+        onCreate={createChain}
+        onJoin={joinChain}
+        onRetry={retryConnection}
+        paletteActions={paletteActions}
+        onRunPalette={runPalette}
+        shortcutsOpen={shortcutsOpen}
+        onCloseShortcuts={() => setShortcutsOpen(false)}
+        logText={logText}
+        onLoadLog={() => void loadLog()}
+      />
     );
   }
 
