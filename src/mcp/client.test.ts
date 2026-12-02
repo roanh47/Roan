@@ -7,13 +7,13 @@ import type { McpServerConfig } from "../chain/gates.js";
 
 test("flatten turns MCP content blocks into one readable text", () => {
   assert.equal(flattenMcpContent([{ type: "text", text: "a" }, { type: "text", text: "b" }]), "a\nb");
-  assert.equal(flattenMcpContent("kale string"), "kale string");
+  assert.equal(flattenMcpContent("bare string"), "bare string");
   assert.equal(flattenMcpContent([{ type: "image", data: "x" }]), "");
 });
 
 test("parseRpcBody answers plain JSON and SSE streams alike", () => {
   assert.deepEqual(parseRpcBody('{"result":{"tools":[]}}'), { ok: true, result: { tools: [] } });
-  assert.equal(parseRpcBody('{"error":{"message":"neen"}}').ok, false);
+  assert.equal(parseRpcBody('{"error":{"message":"no"}}').ok, false);
   const sse = 'event: message\r\ndata: {"result":{"ok":true}}\r\n\r\n';
   assert.deepEqual(parseRpcBody(sse), { ok: true, result: { ok: true } });
 });
@@ -21,15 +21,15 @@ test("parseRpcBody answers plain JSON and SSE streams alike", () => {
 test("asToolDefs keeps named tools and drops broken ones", () => {
   const defs = asToolDefs({
     tools: [
-      { name: "bewijs_tool", description: "doet iets", inputSchema: { type: "object", properties: {} } },
-      { description: "geen naam" },
-      "geen object",
+      { name: "evidence_tool", description: "does something", inputSchema: { type: "object", properties: {} } },
+      { description: "no name" },
+      "not an object",
     ],
   });
   assert.equal(defs.length, 1);
-  assert.equal(defs[0]?.name, "bewijs_tool");
+  assert.equal(defs[0]?.name, "evidence_tool");
   assert.deepEqual(asToolDefs({}), []);
-  assert.deepEqual(asToolDefs("geen"), []);
+  assert.deepEqual(asToolDefs("none"), []);
 });
 
 test("a real http handshake lists tools and a call flattens its result", async () => {

@@ -29,11 +29,11 @@ test("an edit based on what was on disk replaces it", async () => {
   const root = await mkdtemp(join(tmpdir(), "roan-ws-"));
   try {
     await mkdir(root, { recursive: true });
-    await writeFile(join(root, "a.txt"), "een\n");
+    await writeFile(join(root, "a.txt"), "one\n");
     const changed = "twee\n";
     const outcome = await applyWorkspaceEvent(
       root,
-      ws(3, { op: "put", path: "a.txt", content: changed, hash: hashContent(changed), base: hashContent("een\n") }),
+      ws(3, { op: "put", path: "a.txt", content: changed, hash: hashContent(changed), base: hashContent("one\n") }),
     );
     assert.equal(outcome.kind, "written");
     assert.equal(await readFile(join(root, "a.txt"), "utf8"), changed);
@@ -45,14 +45,14 @@ test("an edit based on what was on disk replaces it", async () => {
 test("two edits to the same base keep both versions", async () => {
   const root = await mkdtemp(join(tmpdir(), "roan-ws-"));
   try {
-    await writeFile(join(root, "a.txt"), "mijn versie\n");
-    const theirs = "hun versie\n";
+    await writeFile(join(root, "a.txt"), "my version\n");
+    const theirs = "their version\n";
     const outcome = await applyWorkspaceEvent(
       root,
       ws(9, { op: "put", path: "a.txt", content: theirs, hash: hashContent(theirs), base: hashContent("basis\n") }, "node-b"),
     );
     assert.equal(outcome.kind, "conflict");
-    assert.equal(await readFile(join(root, "a.txt"), "utf8"), "mijn versie\n");
+    assert.equal(await readFile(join(root, "a.txt"), "utf8"), "my version\n");
     const kept = await readFile(join(root, "a.txt.conflict-node-b-9"), "utf8");
     assert.equal(kept, theirs);
   } finally {
@@ -77,7 +77,7 @@ test("a delete only removes a file nobody touched since", async () => {
 test("paths cannot escape the workspace", async () => {
   const root = await mkdtemp(join(tmpdir(), "roan-ws-"));
   try {
-    const outcome = await applyWorkspaceEvent(root, ws(6, { op: "put", path: "../escape.txt", content: "nee", hash: hashContent("nee") }));
+    const outcome = await applyWorkspaceEvent(root, ws(6, { op: "put", path: "../escape.txt", content: "no", hash: hashContent("no") }));
     assert.equal(outcome.kind, "refused");
   } finally {
     await rm(root, { recursive: true, force: true });

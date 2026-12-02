@@ -12,11 +12,11 @@ import { WorkspaceHost, WorkspacePanel, WorkspacePanelView, type WorkspaceEntryV
 const FILES: WorkspaceEntryView[] = [
   { path: "notulen", bytes: 0, kind: "dir" },
   { path: "notulen/2026-11.md", bytes: 2048, kind: "file" },
-  { path: "omzet.csv", bytes: 120, kind: "file" },
+  { path: "sales.csv", bytes: 120, kind: "file" },
 ];
 
 const PREVIEW: WorkspacePreview = {
-  path: "omzet.csv",
+  path: "sales.csv",
   text: "maand,bedrag\njan,3\n",
   mime: "text/csv",
 };
@@ -38,14 +38,14 @@ describe("WorkspacePanelView", () => {
   it("lists files with a human size and folders as folders", () => {
     const html = render();
 
-    expect(html).toContain("omzet.csv");
+    expect(html).toContain("sales.csv");
     expect(html).toContain("notulen/2026-11.md");
     expect(html).toContain("2 kB");
     expect(html).toContain("120 B");
     expect(html).toContain("folder");
     // A folder is not a button: clicking it would have nowhere to go.
     expect(html.match(/aria-label="Open /g)?.length).toBe(2);
-    expect(html).toContain('aria-label="Open omzet.csv"');
+    expect(html).toContain('aria-label="Open sales.csv"');
   });
 
   it("previews text read-only when the parent offers no save", () => {
@@ -62,15 +62,15 @@ describe("WorkspacePanelView", () => {
     const html = render({ selected: PREVIEW });
 
     expect(html).toContain("<a class=\"panel__link\"");
-    expect(html).toContain(`href="${download("omzet.csv").replace(/&/gu, "&amp;")}"`);
-    expect(html).toContain('download="omzet.csv"');
-    expect(html).toContain("Download omzet.csv");
+    expect(html).toContain(`href="${download("sales.csv").replace(/&/gu, "&amp;")}"`);
+    expect(html).toContain('download="sales.csv"');
+    expect(html).toContain("Download sales.csv");
   });
 
   it("renders no link when the parent has no target for the file", () => {
     const html = render({ selected: PREVIEW, downloadHref: () => null });
 
-    expect(html).not.toContain("Download omzet.csv");
+    expect(html).not.toContain("Download sales.csv");
     expect(html).not.toContain("panel__link");
   });
 
@@ -78,12 +78,12 @@ describe("WorkspacePanelView", () => {
     const html = render({ selected: PREVIEW, onSave: () => {} });
 
     expect(html).toContain("<textarea");
-    expect(html).toContain('aria-label="Edit omzet.csv"');
+    expect(html).toContain('aria-label="Edit sales.csv"');
     expect(html).toContain(">Save<");
   });
 
   it("says a binary file is binary instead of printing mojibake", () => {
-    const html = render({ selected: { path: "plaat.png", text: "\u0000PNG", mime: "image/png", binary: true } });
+    const html = render({ selected: { path: "image.png", text: "\u0000PNG", mime: "image/png", binary: true } });
 
     expect(html).toContain("Binary file — download it to open.");
     expect(html).not.toContain("<pre");
@@ -114,7 +114,7 @@ describe("WorkspaceHost", () => {
         node: "pc",
         name: "pc",
         folders: [
-          { root: "workspace" as const, entries: [{ path: "lokaal.md", kind: "file" as const, bytes: 4, status: "local" as const }] },
+          { root: "workspace" as const, entries: [{ path: "local.md", kind: "file" as const, bytes: 4, status: "local" as const }] },
           {
             root: "synced" as const,
             entries: [
@@ -143,6 +143,6 @@ describe("WorkspaceHost", () => {
     const html = renderToStaticMarkup(<WorkspacePanel files={FILES} onSelect={() => {}} />);
 
     expect(html).toContain("Search files");
-    expect(html).toContain("omzet.csv");
+    expect(html).toContain("sales.csv");
   });
 });

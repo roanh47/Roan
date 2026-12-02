@@ -71,15 +71,15 @@ describe("readMany", () => {
     await withTempDir(async (dir) => {
       const text = path.join(dir, "tekst.txt");
       const binary = path.join(dir, "beeld.bin");
-      await fs.writeFile(text, "gewoon tekst", "utf8");
+      await fs.writeFile(text, "plain text", "utf8");
       await fs.writeFile(binary, Buffer.from([0x50, 0x4e, 0x47, 0x00, 0xff, 0x01]));
 
       const result = await readMany([text, binary]);
 
       assert.deepEqual(result.results[0], { path: binary, ok: false, error: `binary file: ${binary}` });
-      assert.deepEqual(result.results[1], { path: text, ok: true, text: "gewoon tekst" });
+      assert.deepEqual(result.results[1], { path: text, ok: true, text: "plain text" });
       assert.equal(result.truncated, false);
-      assert.equal(result.totalChars, "gewoon tekst".length);
+      assert.equal(result.totalChars, "plain text".length);
     });
   });
 

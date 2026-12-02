@@ -1,57 +1,58 @@
 # docs/
 
-Eén plek per onderwerp. `docs/README.md` (dit bestand) is de index; een bestand
-dat hier niet in staat, hoort er niet te zijn.
+One place per topic. `docs/README.md` (this file) is the index; a file that
+is not listed here does not belong here.
 
-## Wat Roan is en hoe het werkt
+## What Roan is and how it works
 
-| Bestand | Waar het over gaat |
+| File | What it covers |
 |---|---|
-| `architecture.md` | het geheel: daemon per device, keten, app als frontend |
-| `chain.md` | de keten: events, volgorde, tombstones, sync |
-| `protocol.md` | de frames tussen app en daemon |
-| `daemon.md` | de daemon: poort, env-variabelen, levensloop |
-| `storage.md` | waar state staat (`~/.Roan`, workspace, chain.db) |
-| `security.md` | rechten, goedkeuringen, secrets, sudo |
-| `providers.md` | modellen, providers, sleutels |
-| `api.md` | het HTTP/WS-oppervlak |
-| `a2a.md` | device-naar-device (peer-link) |
+| `architecture.md` | the whole: daemon per device, chain, app as frontend |
+| `chain.md` | the chain: events, order, tombstones, sync |
+| `protocol.md` | the frames between app and daemon |
+| `daemon.md` | the daemon: port, environment variables, lifecycle |
+| `storage.md` | where state lives (`~/.Roan`, workspace, chain.db) |
+| `security.md` | permissions, approvals, secrets, sudo |
+| `providers.md` | models, providers, keys |
+| `api.md` | the HTTP/WS surface |
+| `a2a.md` | device-to-device (peer link) |
 
-## De app
+## The app
 
-| Bestand | Waar het over gaat |
+| File | What it covers |
 |---|---|
-| `app/app-features.md` | wat je in de app kunt doen, naast Hermes |
-| `app/gui.md` | opbouw van de UI |
-| `app/webui.md` | de webversie |
-| `app/mobile.md` | Android-specifiek |
-| `app/mobile-app-patterns.md` | ontwerpkeuzes die van mobiel komen |
-| `app/turn-lifecycle.md` | wat er gebeurt tijdens één beurt |
+| `app/app-features.md` | what you can do in the app, alongside Hermes |
+| `app/gui.md` | structure of the UI |
+| `app/webui.md` | the web version |
+| `app/mobile.md` | Android-specific |
+| `app/mobile-app-patterns.md` | design choices that came from mobile |
+| `app/turn-lifecycle.md` | what happens during one turn |
 
-## Bouwen en uitbrengen
+## Building and shipping
 
-| Bestand | Waar het over gaat |
+| File | What it covers |
 |---|---|
-| `ops/install.md` | installeren op een schone machine |
-| `ops/run-it-locally.md` | lokaal draaien zonder release |
-| `ops/packaging.md` | wat er in een pakket zit |
-| `ops/release.md` | de release-flow |
-| `ops/updates.md` | de updater |
-| `ops/testing.md` | hoe de tests draaien |
-| `ops/invite-flow.md` | een tweede device aan de keten hangen |
+| `ops/install.md` | installing on a clean machine |
+| `ops/run-it-locally.md` | running locally without a release |
+| `ops/packaging.md` | what is in a package |
+| `ops/release.md` | the release flow |
+| `ops/updates.md` | the updater |
+| `ops/testing.md` | how the tests run |
+| `ops/invite-flow.md` | attaching a second device to the chain |
 
-## Onderzoek en vergelijking
+## Research and comparison
 
-| Bestand | Waar het over gaat |
+| File | What it covers |
 |---|---|
-| `research/how-agents-are-built.md` | de literatuur: hoe een agent hoort te werken, met bronnen |
-| `research/hermes-findings.md` | wat Hermes' broncode doet en Roan niet |
-| `research/ideas.md` | functies die alleen deze architectuur kan hebben |
-| `research/reference-apps-apk-analysis.md` | hoe andere apps hun apk opbouwen |
-| `feature-parity.md` | de vergelijking met mainstream agents (66 rijen) |
+| `research/how-agents-are-built.md` | the literature: how an agent should work, with sources |
+| `research/hermes-findings.md` | what Hermes' source code does and Roan does not |
+| `research/ideas.md` | features only this architecture can have |
+| `research/reference-apps-apk-analysis.md` | how other apps build their apk |
+| `feature-parity.md` | the comparison with mainstream agents, per-feature reasoning |
+| `feature-gaps.md` | the verified missing-feature registry: what Roan does not have, code-checked |
 
-## Geschiedenis
+## History
 
-`history/` bevat afgesloten plannen en oude feature-overzichten. Ze zijn niet
-actueel; ze staan er omdat ze beslissingen uitleggen. `TODO.md` in de root is de
-enige levende takenlijst.
+`history/` contains closed plans and old feature overviews. They are not
+current; they are there because they explain decisions. `TODO.md` in the root is the
+only living task list.

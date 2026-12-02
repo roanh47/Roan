@@ -170,7 +170,7 @@ export function ToolsPanel({ client }: ToolsPanelProps): ReactElement {
         <form className="panel__form" onSubmit={addServer}>
           <label>
             Label
-            <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Bewijsserver" />
+            <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Example server" />
           </label>
           <label>
             URL

@@ -1,103 +1,102 @@
-# Ideeën die alleen Roan kan maken
+# Ideas only Roan can build
 
-Deze lijst gaat niet over wat Hermes heeft. Hij gaat over wat *deze* architectuur
-mogelijk maakt en niemand anders heeft: een eigen daemon per device, een keten die
-van nature alles vastlegt, en apparaten die elkaars rechten en bestanden kunnen
-gebruiken. Bij elke functie staat waarom hij alleen hier kan bestaan.
+This list is not about what Hermes has. It is about what *this* architecture
+makes possible and nobody else has: a daemon of its own per device, a chain that
+records everything by nature, and devices that can use each other's permissions
+and files. Every feature says why it can only exist here.
 
-## De drie die ik als eerste zou bouwen
+## The three I would build first
 
-### 1. Bewijs-klikbare antwoorden
-Elke bewering in een antwoord hangt aan het event dat hem opleverde: de tool-call,
-de uitvoer, de bestandshash. Klik op de zin "je server luistert op 6769" en je ziet
-de `ss`-uitvoer, het moment, en welk device het draaide.
-**Waarom alleen hier:** chat-apps hebben geen keten; hun antwoord is proza. Roan
-heeft per bewering een onveranderlijk record. Dit maakt hallucinatie *zichtbaar*
-in plaats van onvermijdelijk.
-**Scope:** een `citation`-veld op assistant-delen, een klikbare chip in het
-transcript, en een sprong naar het event. Geen nieuwe machinerie.
+### 1. Proof-clickable answers
+Every claim in an answer hangs on the event that produced it: the tool-call, the
+output, the file hash. Click the sentence "your server is listening on 6769" and
+you see the `ss` output, the moment, and which device ran it.
+**Why only here:** chat apps have no chain; their answer is prose. Roan has an
+immutable record per claim. This makes hallucination *visible* instead of
+unavoidable.
+**Scope:** a `citation` field on assistant parts, a clickable chip in the
+transcript, and a jump to the event. No new machinery.
 
 ### 2. Device-aware routing
-De agent kiest het device dat het werk kán doen: "open dat bestand" gaat naar de
-laptop die het heeft, "start de daemon" naar de server, "maak een foto" naar de
-telefoon. In het transcript staat welke node het deed, en waarom.
-**Waarom alleen hier:** Hermes draait op één machine; de tools zien alleen daar.
-Roan heeft per device een daemon met eigen rechten, bestanden en hardware.
-**Scope:** een router boven `run_on_node` die per tool kijkt naar pad-bezit,
-`access.fullDisk`, en hardware (camera, microfoon), met een eerlijke weigering als
-geen enkele node kan.
+The agent chooses the device that actually can do the work: "open that file" goes
+to the laptop that has it, "start the daemon" to the server, "take a photo" to the
+phone. The transcript says which node did it, and why.
+**Why only here:** Hermes runs on one machine; the tools only see there.
+Roan has a daemon per device with its own permissions, files and hardware.
+**Scope:** a router above `run_on_node` that looks per tool at path ownership,
+`access.fullDisk`, and hardware (camera, microphone), with an honest refusal if
+no single node can.
 
-### 3. Terugspoelen van de machine, niet alleen het gesprek
-Een checkpoint is nu een gesprekspunt. Maak er een *systeempunt* van: de keten, de
-workspace en de tool-uitkomsten op dat moment. "Zet mijn computer terug naar 14:02"
-is dan een echte dry-run met een diff die je eerst ziet.
-**Waarom alleen hier:** git bewaart code, geen agent-acties; chat-apps bewaren
-alleen tekst. Roan heeft de volgorde van álles.
-**Scope:** checkpoint markeert seq + workspace-hash; rewind toont eerst een diff
-van bestanden en events, en past pas toe na goedkeuring.
+### 3. Rewinding the machine, not just the conversation
+A checkpoint is now a conversation point. Make it a *system point*: the chain, the
+workspace and the tool results at that moment. "Set my computer back to 14:02"
+is then a real dry-run with a diff you see first.
+**Why only here:** git stores code, not agent actions; chat apps store only
+text. Roan has the order of everything.
+**Scope:** checkpoint marks seq + workspace hash; rewind first shows a diff
+of files and events, and only applies after approval.
 
-## De rest, in volgorde van hoe graag ik ze zou zien
+## The rest, in order of how much I would like to see them
 
-### 4. Vraag het je eigen verleden
-"Wanneer heb ik die service voor het laatst herstart, en wat zei de log?" — een
-vraag over je eigen keten, beantwoord met events en tijdstippen als bron. Geen
-embeddings-truc: de keten is al gestructureerd, dus dit is een query met een
-taalmodel ervoor.
-**Waarom alleen hier:** niemand anders heeft jouw handelingen als database.
+### 4. Ask your own past
+"When did I last restart that service, and what did the log say?" — a question
+about your own chain, answered with events and timestamps as the source. No
+embeddings trick: the chain is already structured, so this is a query with a
+language model in front of it.
+**Why only here:** nobody else has your actions as a database.
 
-### 5. Een beurt overgeven tussen devices
-Begin een taak op de telefoon, loop naar je pc, en pak hem daar over — dezelfde
-beurt, dezelfde context, dezelfde rechten, zonder iets te herhalen. Het eigendom
-van de lopende beurt verschuift in de keten.
-**Waarom alleen hier:** de beurt is een event, niet een websocket-verbinding.
+### 5. Handing a turn over between devices
+Start a task on the phone, walk to your PC, and take it over there — the same
+turn, the same context, the same permissions, without repeating anything.
+Ownership of the running turn shifts in the chain.
+**Why only here:** the turn is an event, not a websocket connection.
 
-### 6. Een sleutel uitlenen zonder hem te geven
-Een taak die op de server loopt heeft jouw provider-key nodig? Laat de server de
-*aanroep* doen via de telefoon, die de sleutel heeft. De sleutel reist niet; alleen
-het antwoord komt terug.
-**Waarom alleen hier:** de daemon op het andere device is een echte uitvoerder met
-zijn eigen secrets. Dit is een secrets-broker zonder kluis.
+### 6. Lending a key without giving it
+A task running on the server needs your provider key? Let the server make the
+*call* through the phone, which has the key. The key does not travel; only the
+answer comes back.
+**Why only here:** the daemon on the other device is a real executor with
+its own secrets. This is a secrets broker without a vault.
 
-### 7. Budget per taak, hard
-"Deze taak mag €0,50 en 10 minuten kosten." De agent stopt zelf, ook als de taak
-over drie devices loopt, en toont waar het budget heen ging.
-**Waarom alleen hier:** kosten worden nu per beurt gemeten; de keten kan ze per
-taak optellen, over nodes heen.
+### 7. Budget per task, hard
+"This task may cost €0.50 and take 10 minutes." The agent stops on its own, even
+if the task runs across three devices, and shows where the budget went.
+**Why only here:** costs are now measured per turn; the chain can add them up per
+task, across nodes.
 
-### 8. Een sessie als tijdlijn afspelen
-Als een debugger door een gesprek: stap voor stap, met per stap de tool, de
-uitvoer, de diff en de duur. Handig om te zien waaróm iets misging, en om een
-geslaagde run als recept te bewaren.
-**Waarom alleen hier:** de keten is al een log met volgorde en hashes.
+### 8. Playing a session back as a timeline
+Like a debugger through a conversation: step by step, with the tool, the output,
+the diff and the duration per step. Handy for seeing why something went wrong,
+and for keeping a successful run as a recipe.
+**Why only here:** the chain is already a log with order and hashes.
 
-### 9. Regels met een audittrail
-Een policy is nu een instelling. Maak hem een *event*: wie heeft wat toegestaan,
-wanneer, en welke tool gebruikte dat mandaat. Elk device kan terugkijken en
-intrekken.
-**Waarom alleen hier:** toestemming is nu lokaal; in een keten is het deelbaar en
-herleidbaar.
+### 9. Rules with an audit trail
+A policy is now a setting. Make it an *event*: who allowed what, when, and which
+tool used that mandate. Every device can look back and revoke.
+**Why only here:** permission is now local; in a chain it is shareable and
+traceable.
 
-### 10. De nachtploeg
-Een geplande ronde die 's nachts je dag samenvat, verouderde herinneringen
-voorstelt te wissen, openstaande beloftes uit gesprekken haalt, en 's ochtends één
-briefing klaarzet — uitgevoerd op de node die dan wakker is.
-**Waarom alleen hier:** cron bestaat overal, maar een agent die zijn eigen
-geheugen onderhoudt op de machine die aan staat, is nieuw.
+### 10. The night shift
+A scheduled round that summarizes your day at night, proposes outdated memories
+for deletion, pulls open promises out of conversations, and has one briefing
+ready in the morning — run on the node that is awake then.
+**Why only here:** cron exists everywhere, but an agent that maintains its own
+memory on the machine that is switched on is new.
 
-### 11. Telefoon als zintuig
-De camera, microfoon en locatie van je telefoon als tools voor de agent die op je
-server werkt: "kijk wat er op dit formulier staat" of "neem op wat er gezegd
-wordt" — het device doet de meting, de agent doet het denkwerk.
-**Waarom alleen hier:** de daemon staat al op de telefoon met toestemming per
-actie.
+### 11. Phone as a sense organ
+The camera, microphone and location of your phone as tools for the agent that
+works on your server: "look at what is on this form" or "record what is being
+said" — the device does the measurement, the agent does the thinking.
+**Why only here:** the daemon already runs on the phone with permission per
+action.
 
-### 12. Werk samen in dezelfde beurt
-Twee devices kijken live mee met dezelfde beurt: jij typt op de pc, je ziet het
-op de telefoon, en de ander kan bijsturen zonder een tweede gesprek te starten.
-**Waarom alleen hier:** de beurt is gedeelde staat, geen privé-stream.
+### 12. Work together in the same turn
+Two devices watch the same turn live: you type on the PC, you see it on the
+phone, and the other can steer without starting a second conversation.
+**Why only here:** the turn is shared state, not a private stream.
 
-## Wat ik hiervan vind
+## What I think of it
 
-1, 2 en 3 zijn geen "features erbij" maar de reden om Roan te gebruiken in plaats
-van een chat-app: **je kunt zien waar een antwoord vandaan komt, het juiste device
-laat het werk doen, en je kunt terug.** De rest is goud, maar volgt.
+1, 2 and 3 are not "extra features" but the reason to use Roan instead of a chat
+app: **you can see where an answer comes from, let the right device do the work,
+and go back.** The rest is gold, but follows.

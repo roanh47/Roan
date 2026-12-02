@@ -78,7 +78,7 @@ directories, wraps each in the `NodeStore` interface replication speaks, and lin
 them with a synchronous in-memory duplex transport driven by the real `replicate()`.
 
 - `withTwoNodes(async (a, b) => { ... })` creates both stores and removes the
-  directories afterwards, also on throw. `TEST_CHAIN` is `"gesprek"`.
+  directories afterwards, also on throw. `TEST_CHAIN` is `"conversation"`.
 - `a.append(type, data)` catches up from the peer, then writes at `head() + 1`. The
   gate makes `Promise.all([a.append(...), b.append(...)])` safe: concurrent calls,
   serial writes. A hard conflict is never resolved by picking a winner, so two first

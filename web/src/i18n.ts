@@ -1,14 +1,7 @@
 /**
- * Shell copy for the Roan app. Pure data plus pure functions: no react, no
- * fetch, nothing that runs at import time. Dutch is the default because this
- * builds for the Netherlands.
+ * Shell copy for the Roan app. Pure data plus a pure lookup: no react, no
+ * fetch, nothing that runs at import time. The app has one language: English.
  */
-
-export type Locale = "en" | "nl";
-
-export const defaultLocale: Locale = "en";
-
-export const locales: readonly Locale[] = ["en", "nl"];
 
 /** Dotted paths, one per string, mirrored by the flat `Strings` shape below. */
 export type StringKey =
@@ -92,47 +85,6 @@ const en: Strings = {
   "common.loading": "Loading",
 };
 
-const nl: Strings = {
-  "onboarding.heading": "Start een keten",
-  "onboarding.create": "Start een nieuwe keten",
-  "onboarding.join": "Sluit aan bij een bestaande keten",
-  "onboarding.joinHint": "Vraagt de andere keten om zijn gegevens en neemt ze over",
-  "pickers.providerLabel": "Aanbieder",
-  "pickers.modelLabel": "Model",
-  "pickers.searchPlaceholder": "Zoek een model",
-  "pickers.emptyResult": "Geen modellen gevonden",
-  "invite.heading": "Nodig een apparaat uit",
-  "invite.copy": "Deel deze link met je andere apparaat",
-  "invite.copied": "Gekopieerd",
-  "invite.sendHint": "Werkt één keer, op het apparaat dat hem opent",
-  "settings.heading": "Instellingen",
-  "settings.workspace": "Werkmap",
-  "settings.provider": "Aanbieder",
-  "settings.model": "Model",
-  "settings.save": "Opslaan",
-  "toolCard.running": "Bezig",
-  "toolCard.done": "Klaar",
-  "toolCard.failed": "Mislukt",
-  "toolCard.showOutput": "Toon uitvoer",
-  "toolCard.hideOutput": "Verberg uitvoer",
-  "errors.dismiss": "Sluiten",
-  "errors.connectionLost": "Verbinding verbroken",
-  "errors.turnFailed": "Beurt mislukt",
-  "peers.heading": "Apparaten",
-  "peers.empty": "Nog geen apparaten",
-  "shortcuts.heading": "Sneltoetsen",
-  "shortcuts.close": "Sluiten",
-  "common.cancel": "Annuleren",
-  "common.retry": "Opnieuw proberen",
-  "common.loading": "Laden",
-};
-
-export const strings: Record<Locale, Strings> = { en, nl };
-
-export function t(locale: Locale, key: StringKey): string {
-  return strings[locale][key];
-}
-
-export function isLocale(value: unknown): value is Locale {
-  return value === "en" || value === "nl";
+export function t(key: StringKey): string {
+  return en[key];
 }

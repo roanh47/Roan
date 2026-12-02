@@ -84,7 +84,7 @@ describe("the openai-compatible tts provider", () => {
         const audio = await speakWith(
           openAiCompat,
           "  hallo wereld  ",
-          config(baseUrl, { apiKey: "geheim-lokaal", voice: "nova", format: "wav" }),
+          config(baseUrl, { apiKey: "local-secret", voice: "nova", format: "wav" }),
         );
         assert.equal(audio.mime, "audio/mpeg");
         assert.deepEqual(audio.bytes, AUDIO_BYTES);
@@ -94,7 +94,7 @@ describe("the openai-compatible tts provider", () => {
         assert.equal(request.method, "POST");
         assert.equal(request.url, "/v1/audio/speech");
         assert.match(request.headers["content-type"] ?? "", /^application\/json/);
-        assert.equal(request.headers["authorization"], "Bearer geheim-lokaal");
+        assert.equal(request.headers["authorization"], "Bearer local-secret");
 
         const body = JSON.parse(request.body) as Record<string, unknown>;
         assert.deepEqual(body, {
@@ -111,7 +111,7 @@ describe("the openai-compatible tts provider", () => {
     await withServer(
       () => ({ status: 200, body: AUDIO_BYTES }),
       async (baseUrl, seen) => {
-        await speakWith(openAiCompat, "hoi", config(baseUrl));
+        await speakWith(openAiCompat, "hi", config(baseUrl));
         const request = seen[0];
         assert.ok(request !== undefined);
         const body = JSON.parse(request.body) as Record<string, unknown>;
@@ -131,7 +131,7 @@ describe("the openai-compatible tts provider", () => {
     await withServer(
       () => ({ status: 200, body: AUDIO_BYTES }),
       async (baseUrl, seen) => {
-        await speakWith(openAiCompat, "hoi", config(`${baseUrl}/v1/`));
+        await speakWith(openAiCompat, "hi", config(`${baseUrl}/v1/`));
         assert.equal(seen[0]?.url, "/v1/audio/speech");
       },
     );
@@ -141,7 +141,7 @@ describe("the openai-compatible tts provider", () => {
     await withServer(
       () => ({ status: 200, body: AUDIO_BYTES, type: "application/octet-stream" }),
       async (baseUrl) => {
-        const audio = await speakWith(openAiCompat, "hoi", config(baseUrl, { format: "wav" }));
+        const audio = await speakWith(openAiCompat, "hi", config(baseUrl, { format: "wav" }));
         assert.equal(audio.mime, "audio/wav");
       },
     );
@@ -152,11 +152,11 @@ describe("the openai-compatible tts provider", () => {
       () => ({ status: 401, body: JSON.stringify({ error: { message: "invalid token" } }), type: "application/json" }),
       async (baseUrl) => {
         await assert.rejects(
-          speakWith(openAiCompat, "hoi", config(baseUrl, { apiKey: "geheim-lokaal" })),
+          speakWith(openAiCompat, "hi", config(baseUrl, { apiKey: "local-secret" })),
           (error: unknown) => {
             assert.ok(error instanceof Error);
             assert.match(error.message, /rejected the api key \(HTTP 401\)/);
-            assert.ok(!error.message.includes("geheim-lokaal"), "the key must never appear in an error");
+            assert.ok(!error.message.includes("local-secret"), "the key must never appear in an error");
             return true;
           },
         );
@@ -168,20 +168,20 @@ describe("the openai-compatible tts provider", () => {
     await withServer(
       () => ({ status: 404, body: "not found", type: "text/plain" }),
       async (baseUrl) => {
-        await assert.rejects(speakWith(openAiCompat, "hoi", config(baseUrl)), /HTTP 404\) — check the base url/);
+        await assert.rejects(speakWith(openAiCompat, "hi", config(baseUrl)), /HTTP 404\) — check the base url/);
       },
     );
     await withServer(
       () => ({ status: 413, body: "too long", type: "text/plain" }),
       async (baseUrl) => {
-        await assert.rejects(speakWith(openAiCompat, "hoi", config(baseUrl)), /too long for the server \(HTTP 413\)/);
+        await assert.rejects(speakWith(openAiCompat, "hi", config(baseUrl)), /too long for the server \(HTTP 413\)/);
       },
     );
     await withServer(
       () => ({ status: 500, body: "model tts-1 not loaded", type: "text/plain" }),
       async (baseUrl) => {
         await assert.rejects(
-          speakWith(openAiCompat, "hoi", config(baseUrl)),
+          speakWith(openAiCompat, "hi", config(baseUrl)),
           /the speech server failed \(HTTP 500\): model tts-1 not loaded/,
         );
       },
@@ -192,7 +192,7 @@ describe("the openai-compatible tts provider", () => {
     await withServer(
       () => ({ status: 200, body: JSON.stringify({ error: "no such voice" }), type: "application/json" }),
       async (baseUrl) => {
-        await assert.rejects(speakWith(openAiCompat, "hoi", config(baseUrl)), /instead of audio/);
+        await assert.rejects(speakWith(openAiCompat, "hi", config(baseUrl)), /instead of audio/);
       },
     );
   });
@@ -201,7 +201,7 @@ describe("the openai-compatible tts provider", () => {
     await withServer(
       () => ({ status: 200, body: new Uint8Array(0) }),
       async (baseUrl) => {
-        await assert.rejects(speakWith(openAiCompat, "hoi", config(baseUrl)), /returned an empty audio body \(0 bytes\)/);
+        await assert.rejects(speakWith(openAiCompat, "hi", config(baseUrl)), /returned an empty audio body \(0 bytes\)/);
       },
     );
   });
@@ -228,7 +228,7 @@ describe("the openai-compatible tts provider", () => {
       }),
       async (baseUrl) => {
         await assert.rejects(
-          speakWith(openAiCompat, "hoi", config(baseUrl)),
+          speakWith(openAiCompat, "hi", config(baseUrl)),
           /announced 25\.0 MB of audio; the limit is 25\.0 MB/,
         );
       },
@@ -243,7 +243,7 @@ describe("the openai-compatible tts provider", () => {
     await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));
 
     const baseUrl = `http://127.0.0.1:${String(address.port)}`;
-    await assert.rejects(speakWith(openAiCompat, "hoi", config(baseUrl)), (error: unknown) => {
+    await assert.rejects(speakWith(openAiCompat, "hi", config(baseUrl)), (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, /cannot reach http:\/\/127\.0\.0\.1:\d+\/v1\/audio\/speech/);
       assert.match(error.message, /is the speech server running\?/);

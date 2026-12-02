@@ -79,7 +79,7 @@ describe("the openai-compatible stt provider", () => {
     await withServer(
       () => ({ status: 200, body: JSON.stringify({ text: "hallo wereld" }) }),
       async (baseUrl, seen) => {
-        const text = await transcribeWith(openAiCompat, clip(), config(baseUrl, { apiKey: "geheim-lokaal" }));
+        const text = await transcribeWith(openAiCompat, clip(), config(baseUrl, { apiKey: "local-secret" }));
         assert.equal(text, "hallo wereld");
 
         const request = seen[0];
@@ -87,7 +87,7 @@ describe("the openai-compatible stt provider", () => {
         assert.equal(request.method, "POST");
         assert.equal(request.url, "/v1/audio/transcriptions");
         assert.match(request.headers["content-type"] ?? "", /^multipart\/form-data; boundary=/);
-        assert.equal(request.headers["authorization"], "Bearer geheim-lokaal");
+        assert.equal(request.headers["authorization"], "Bearer local-secret");
         // The field names and the file part are the OpenAI contract itself.
         assert.match(request.body, /name="file"; filename="clip\.webm"/);
         assert.match(request.body, /content-type: audio\/webm/i);
@@ -100,9 +100,9 @@ describe("the openai-compatible stt provider", () => {
 
   it("does not double /v1 and sends no auth header without a key", async () => {
     await withServer(
-      () => ({ status: 200, body: JSON.stringify({ text: "zonder sleutel" }) }),
+      () => ({ status: 200, body: JSON.stringify({ text: "without key" }) }),
       async (baseUrl, seen) => {
-        assert.equal(await transcribeWith(openAiCompat, clip(), config(`${baseUrl}/v1/`)), "zonder sleutel");
+        assert.equal(await transcribeWith(openAiCompat, clip(), config(`${baseUrl}/v1/`)), "without key");
         const request = seen[0];
         assert.ok(request !== undefined);
         assert.equal(request.url, "/v1/audio/transcriptions");
@@ -129,11 +129,11 @@ describe("the openai-compatible stt provider", () => {
       () => ({ status: 401, body: JSON.stringify({ error: { message: "invalid token" } }) }),
       async (baseUrl) => {
         await assert.rejects(
-          transcribeWith(openAiCompat, clip(), config(baseUrl, { apiKey: "geheim-lokaal" })),
+          transcribeWith(openAiCompat, clip(), config(baseUrl, { apiKey: "local-secret" })),
           (error: unknown) => {
             assert.ok(error instanceof Error);
             assert.match(error.message, /rejected the api key \(HTTP 401\)/);
-            assert.ok(!error.message.includes("geheim-lokaal"), "the key must never appear in an error");
+            assert.ok(!error.message.includes("local-secret"), "the key must never appear in an error");
             return true;
           },
         );
@@ -207,7 +207,7 @@ describe("the openai-compatible stt provider", () => {
 
   it("honours the upload cap before building a request", async () => {
     await withServer(
-      () => ({ status: 200, body: JSON.stringify({ text: "nooit" }) }),
+      () => ({ status: 200, body: JSON.stringify({ text: "never" }) }),
       async (baseUrl, seen) => {
         await assert.rejects(
           transcribeWith(openAiCompat, clip(new Uint8Array(MAX_AUDIO_BYTES + 1)), config(baseUrl)),

@@ -82,9 +82,9 @@ describe("summarize", () => {
 
   it("picks the largest payload, even when it is not the last event", () => {
     const summary = summarize([
-      makeEvent(1, "message", { text: "kort" }),
+      makeEvent(1, "message", { text: "short" }),
       makeEvent(2, "tool_result", { text: "x".repeat(500), n: 42 }),
-      makeEvent(3, "message", { text: "ook kort" }),
+      makeEvent(3, "message", { text: "also short" }),
     ]);
 
     assert.ok(summary.largest, "expected a largest payload");

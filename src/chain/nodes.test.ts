@@ -42,18 +42,18 @@ test("the newest announcement per node wins", () => {
 test("a rename arrives as the newest fact, keeping the address", () => {
   const roster = readNodes([
     nodeEvent(1, { node: "node-a", name: "localhost", host: "100.64.0.9", port: 7412 }),
-    nodeEvent(2, { node: "node-a", name: "Roans telefoon", host: "100.64.0.9", port: 7412 }),
+    nodeEvent(2, { node: "node-a", name: "Roan's phone", host: "100.64.0.9", port: 7412 }),
   ]);
   assert.equal(roster.length, 1);
-  assert.equal(roster[0]?.name, "Roans telefoon");
+  assert.equal(roster[0]?.name, "Roan's phone");
   assert.equal(roster[0]?.host, "100.64.0.9");
 });
 
 test("an announcement without its own node id falls back to the writer", () => {
-  const roster = readNodes([nodeEvent(1, { name: "Writer zelf", host: "1.2.3.4", port: 7412 })]);
+  const roster = readNodes([nodeEvent(1, { name: "Writer itself", host: "1.2.3.4", port: 7412 })]);
   assert.equal(roster.length, 1);
   assert.equal(roster[0]?.node, "writer");
-  assert.equal(roster[0]?.name, "Writer zelf");
+  assert.equal(roster[0]?.name, "Writer itself");
 });
 
 test("an announcement that is not an object is skipped, not fatal", () => {

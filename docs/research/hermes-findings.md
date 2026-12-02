@@ -1,11 +1,11 @@
-# Wat Hermes' broncode doet en Roan niet
+# What Hermes' source code does and Roan does not
 
-Gelezen in `/home/roan/.hermes/hermes-agent`, niet uit het hoofd. Per punt: wat
-Hermes doet (met de module), wat Roan heeft, en wat er dus mist.
+Read in `/home/roan/.hermes/hermes-agent`, not from memory. Per point: what
+Hermes does (with the module), what Roan has, and what is therefore missing.
 
-## 1. De beurt is een machine van twintig fasen, niet een lus
+## 1. The turn is a twenty-phase machine, not a loop
 
-`agent/conversation_loop.py` roept per iteratie een reeks fasen aan:
+`agent/conversation_loop.py` calls a series of phases per iteration:
 `turn_preflight`, `turn_iteration_prep`, `turn_request_assembly`, `turn_api_call`,
 `turn_api_error`, `turn_response_intake`, `turn_response_check`,
 `turn_empty_response`, `turn_tool_round`, `turn_tool_validation`,
@@ -13,143 +13,144 @@ Hermes doet (met de module), wat Roan heeft, en wat er dus mist.
 `turn_recovery_autorecover`, `turn_retry_state`, `turn_stop_gates`,
 `turn_liveness`, `turn_usage`, `turn_final_response`, `turn_finalizer`.
 
-Wat daar in zit en bij Roan ontbreekt:
-- **Iteratiebudget** (`iteration_budget.remaining`) plus één `grace_call` als het
-  budget op is — een beurt stopt gecontroleerd in plaats van oneindig of hard.
-- **Overflow- en truncatie-afhandeling** als het contextvenster vol is: eerst
-  comprimeren, dan pas doorgaan.
-- **Leeg antwoord** (`turn_empty_response`) als aparte faalvorm met een eigen
-  herstelpoging.
-- **Herstel-ladder** (`turn_recovery_autorecover`): na uitputting wachten en
-  opnieuw proberen volgens een schema.
-- **Liveness-watchdog**: een beurt die stil valt wordt gedetecteerd, niet eindeloos
-  "denkt nog".
-- **Stop-gates**: interrupt, goedkeuring en budget als drie aparte poorten.
+What is in there and missing in Roan:
+- **Iteration budget** (`iteration_budget.remaining`) plus one `grace_call` when
+  the budget is spent — a turn stops in a controlled way instead of running
+  forever or hard.
+- **Overflow and truncation handling** when the context window is full:
+  compress first, and only then continue.
+- **Empty response** (`turn_empty_response`) as a separate failure mode with its
+  own recovery attempt.
+- **Recovery ladder** (`turn_recovery_autorecover`): after exhaustion, wait and
+  retry on a schedule.
+- **Liveness watchdog**: a turn that goes quiet is detected, not endlessly
+  "still thinking".
+- **Stop gates**: interrupt, approval and budget as three separate gates.
 
-Roan: `src/daemon/turn-runner.ts` doet een tool-lus met een maximum en thats it.
-Geen budget, geen overflow, geen leeg-antwoord-pad, geen watchdog.
+Roan: `src/daemon/turn-runner.ts` does a tool loop with a maximum and thats it.
+No budget, no overflow, no empty-response path, no watchdog.
 
-## 2. Compressie in twee lagen, met een aux-model
+## 2. Compression in two layers, with an aux model
 
 `agent/compression_facade.py` + `conversation_compression.py` +
 `turn_context_compaction.py`:
-- laag 1: sessiehygiëne op **85%** van het venster;
-- laag 2: `ContextCompressor` op **50%**, met **per-model overschrijvingen**;
-- eerst worden **oude tool-resultaten gepruned** (géén LLM-call), dán pas een
-  grens gekozen, dán een **gestructureerde samenvatting** door het
-  `auxiliary.compression`-model;
-- mislukt de samenvatting, dan is er een **deterministische fallback-samenvatting**;
-- compressie is de **enige** toegestane cache-breuk; daarom is de systeemprompt
-  byte-stabiel en gaat alles wat later binnenkomt via een user- of tool-bericht.
+- layer 1: session hygiene at **85%** of the window;
+- layer 2: `ContextCompressor` at **50%**, with **per-model overrides**;
+- first, **old tool results are pruned** (no LLM call), then a limit is chosen,
+  then a **structured summary** by the `auxiliary.compression` model;
+- if the summary fails, there is a **deterministic fallback summary**;
+- compression is the **only** permitted cache break; that is why the system
+  prompt is byte-stable and everything that arrives later comes in through a
+  user or tool message.
 
-Roan: `compactMessages` vouwt alles boven 40 berichten tot een digest. Geen
-percentages, geen prune-eerst, geen aux-model, geen fallback, geen
-cache-discipline.
+Roan: `compactMessages` folds everything above 40 messages into a digest. No
+percentages, no prune-first, no aux model, no fallback, no cache discipline.
 
-## 3. Zijtaken hebben hun eigen model, sleutel en herstel
+## 3. Side tasks have their own model, key and recovery
 
 `agent/auxiliary_client.py` (`_resolve_auto_route`), `auxiliary_health.py`,
 `auxiliary_fallback_recovery.py`, `auxiliary_key_rotation.py`,
 `auxiliary_rate_limit_backoff.py`:
-- elke zijtaak (titel maken, compressie, vision, curator, session_search) kan
-  **eigen provider/model/base_url/reasoning_effort** hebben;
-- **fallback_chain** per taak, met een **cooldown** na een provider-overflow;
-- **sleutelrotatie** over een pool, en **rate-limit backoff**;
-- health-probe per provider.
+- every side task (making a title, compression, vision, curator, session_search)
+  can have its **own provider/model/base_url/reasoning_effort**;
+- **fallback_chain** per task, with a **cooldown** after a provider overflow;
+- **key rotation** over a pool, and **rate-limit backoff**;
+- health probe per provider.
 
-Roan: één `settings.model` en één sleutel voor alles, ook voor titels en
-samenvattingen. Als de provider hikt, valt de hele beurt om.
+Roan: one `settings.model` and one key for everything, including titles and
+summaries. If the provider hiccups, the whole turn falls over.
 
-## 4. Redenering is een eersteklas berichtveld
+## 4. Reasoning is a first-class message field
 
-`assistant_msg["reasoning"]`, plus `anthropic_thinking_policy.py` en
-`anthropic_thinking_replay.py`: thinking-blokken worden bewaard, per provider
-vertaald, en bij replay opnieuw meegestuurd.
+`assistant_msg["reasoning"]`, plus `anthropic_thinking_policy.py` and
+`anthropic_thinking_replay.py`: thinking blocks are kept, translated per
+provider, and sent along again on replay.
 
-Roan: slaat geen reasoning op. Daarom bestaat het `Thought`-blok niet.
+Roan: stores no reasoning. That is why the `Thought` block does not exist.
 
-## 5. Prompt-caching is een invariant, geen hoop
+## 5. Prompt caching is an invariant, not a hope
 
-De systeemprompt is **byte-stabiel** voor de hele sessie; toolsetwijzigingen,
-memory-herlading en skill-injectie mogen hem niet aanraken. Een skill-slash-commando
-gaat als **user-bericht** mee (`agent/skill_commands.py`), submap-`AGENTS.md`-hints
-worden aan het **tool-resultaat** geplakt (`agent/subdirectory_hints.py`), met een
-plafond van 32.000 tekens.
+The system prompt is **byte-stable** for the whole session; toolset changes,
+memory reloads and skill injection may not touch it. A skill slash command goes
+along as a **user message** (`agent/skill_commands.py`), subdirectory
+`AGENTS.md` hints are appended to the **tool result**
+(`agent/subdirectory_hints.py`), with a ceiling of 32,000 characters.
 
-Roan: bouwt de prompt elke beurt opnieuw op uit settings en memory, dus elke beurt
-is een cache-miss.
+Roan: builds the prompt anew every turn from settings and memory, so every turn
+is a cache miss.
 
-## 6. Tools zijn gegated op bereikbaarheid, niet op aanwezigheid
+## 6. Tools are gated on reachability, not on presence
 
-`tools/registry.py`: elke tool heeft een `check_fn` die antwoordt of hij *bereikbaar*
-is (sleutel aanwezig, service up), TTL-gecachet **per home**. Toolsets per platform
-bepalen wat een sessie ziet; GUI-tools zitten in een eigen toolset die alleen een
-GUI-sessie inlaadt.
+`tools/registry.py`: every tool has a `check_fn` that answers whether it is
+*reachable* (key present, service up), TTL-cached **per home**. Toolsets per
+platform determine what a session sees; GUI tools sit in a toolset of their own
+that only a GUI session loads.
 
-Roan: registreert alles wat er is en filtert met een policy; een tool zonder
-sleutel faalt pas bij de aanroep.
+Roan: registers everything that exists and filters with a policy; a tool without
+a key only fails at the call.
 
-## 7. Delegatie heeft rollen, units, hartslagen en overdracht
+## 7. Delegation has roles, units, heartbeats and handoff
 
-`tools/delegate_tool.py`: rollen `leaf`/`orchestrator`, achtergrond-units met
-eigen levensduur, `heartbeat`-events, `output_schema` met één correctie-ronde,
-kern-isolatie per kind, en `process_manage(action="handoff")` om een
-achtergrondproces van kind naar ouder over te dragen.
+`tools/delegate_tool.py`: roles `leaf`/`orchestrator`, background units with
+their own lifetime, `heartbeat` events, `output_schema` with one correction
+round, core isolation per child, and `process_manage(action="handoff")` to hand
+a background process over from child to parent.
 
-Roan: `delegate` met eigen context en een samenvatting terug. Geen rollen, geen
-achtergrond, geen schema, geen overdracht.
+Roan: `delegate` with its own context and a summary back. No roles, no
+background, no schema, no handoff.
 
-## 8. Achtergrondprocessen zijn een register, niet een spawn
+## 8. Background processes are a registry, not a spawn
 
-`tools/process*.py` + `process_registry*.py`: processen met id, eigenaar, notificaties
-bij afronden, hartslagen, en een teardown die eerst de ouder SIGTERMt en dan de
-kinderen.
+`tools/process*.py` + `process_registry*.py`: processes with an id, an owner,
+notifications on completion, heartbeats, and a teardown that SIGTERMs the parent
+first and then the children.
 
-Roan: geen achtergrondproces-tool. Een lang commando blokkeert de beurt.
+Roan: no background process tool. A long command blocks the turn.
 
-## 9. Terminal is een backend, niet `exec`
+## 9. Terminal is a backend, not `exec`
 
-`tools/environments/`: `local`, `docker`, `ssh`, `modal`, `daytona`, elk met eigen
-mount- en omgevingsregels.
+`tools/environments/`: `local`, `docker`, `ssh`, `modal`, `daytona`, each with
+its own mount and environment rules.
 
-Roan: `exec` op de lokale machine.
+Roan: `exec` on the local machine.
 
-## 10. Browsersessies hebben een levenscyclus
+## 10. Browser sessions have a lifecycle
 
-`browser_session.py` + `browser_launcher.py`: één browser per cache-sleutel, een
-CDP-endpoint dat uit vier bronnen kan komen, een reaper die een gecrashte eigenaar
-opruimt, en een expliciete toestemming voor een echt profiel.
+`browser_session.py` + `browser_launcher.py`: one browser per cache key, a CDP
+endpoint that can come from four sources, a reaper that cleans up a crashed
+owner, and an explicit consent for a real profile.
 
-Roan: een CDP-client, geen sessiebeheer.
+Roan: a CDP client, no session management.
 
-## 11. MCP is een client met vertrouwen per omgeving
+## 11. MCP is a client with trust per environment
 
-`tools/mcp_tool_*.py`: config, discovery, transport, registratie, content, fouten,
-en een **trust-record per home** zodat een tweede omgeving nooit het vertrouwen van
-de eerste erft.
+`tools/mcp_tool_*.py`: config, discovery, transport, registration, content,
+errors, and a **trust record per home** so that a second environment never
+inherits the trust of the first.
 
-Roan: een client met een vaste config, geen discovery en geen trust-model.
+Roan: a client with a fixed config, no discovery and no trust model.
 
-## 12. Geheimen zijn scoped en falen dicht
+## 12. Secrets are scoped and fail closed
 
-`agent/secret_scope.py`: `get_secret` weigert (`UnscopedSecretError`) zodra er meer
-dan één omgeving in het proces draait, in plaats van stil `os.environ` te lezen.
+`agent/secret_scope.py`: `get_secret` refuses (`UnscopedSecretError`) as soon as
+more than one environment runs in the process, instead of silently reading
+`os.environ`.
 
-Roan: één home, één `.env`-achtige map. Geen scoping, en dus ook geen vangnet als
-er ooit twee omgevingen in één proces komen.
+Roan: one home, one `.env`-like directory. No scoping, and therefore no safety
+net either if two environments ever end up in one process.
 
-## 13. Er is een curator, een insights-laag en een skills-hub
+## 13. There is a curator, an insights layer and a skills hub
 
-`agent/curator.py` + `curator_backup.py` (skills opruimen, verouderde voorstellen),
-`hermes_cli/sessions_insights.py` (gebruik en kosten), `tools/skills_hub_*.py`
-(bladeren/installeren).
+`agent/curator.py` + `curator_backup.py` (cleaning up skills, outdated
+proposals), `hermes_cli/sessions_insights.py` (usage and cost),
+`tools/skills_hub_*.py` (browsing/installing).
 
-Roan: geen van drie.
+Roan: none of the three.
 
-## Wat dit betekent
+## What this means
 
-De afstand zit niet in schermen maar in de **motor**: een beurt die tegen een
-vol venster, een leeg antwoord en een hangende provider kan, een geheugen dat
-zichzelf opruimt, zijtaken met eigen modellen, en een prompt die niet elke beurt
-opnieuw wordt gebouwd. Dat is precies waarom Hermes dagen achter elkaar kan
-draaien en Roan na een paar beurten vastloopt.
+The gap is not in screens but in the **engine**: a turn that can cope with a
+full window, an empty response and a hanging provider, a memory that cleans
+itself up, side tasks with their own models, and a prompt that is not rebuilt
+every turn. That is exactly why Hermes can run for days on end and Roan gets
+stuck after a few turns.

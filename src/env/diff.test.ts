@@ -8,23 +8,23 @@ function diff(local: EnvValues, chain: EnvValues) {
 
 describe("diffEnv", () => {
   it("adopts what the chain has and is missing locally", () => {
-    const result = diff({}, { SOUL: "keten", MEMORY: "keten" });
+    const result = diff({}, { SOUL: "chain", MEMORY: "chain" });
     assert.deepEqual(result.adopted, ["MEMORY", "SOUL"]);
     assert.deepEqual(result.dropped, []);
     assert.deepEqual(result.unchanged, []);
   });
 
   it("adopts the chain value when the local value differs", () => {
-    const result = diff({ config: "lokaal" }, { config: "keten" });
+    const result = diff({ config: "local" }, { config: "chain" });
     assert.deepEqual(result.adopted, ["config"]);
     assert.deepEqual(result.dropped, []);
     assert.deepEqual(result.unchanged, []);
   });
 
   it("parks local keys the chain does not know", () => {
-    const result = diff({ "skills/eigen": "lokaal", SOUL: "zelfde" }, { SOUL: "zelfde" });
+    const result = diff({ "skills/own": "local", SOUL: "same" }, { SOUL: "same" });
     assert.deepEqual(result.adopted, []);
-    assert.deepEqual(result.dropped, ["skills/eigen"]);
+    assert.deepEqual(result.dropped, ["skills/own"]);
     assert.deepEqual(result.unchanged, ["SOUL"]);
   });
 
@@ -36,8 +36,8 @@ describe("diffEnv", () => {
   });
 
   it("sorts all three lists, regardless of input order", () => {
-    const local = { zeta: "lokaal", mu: "zelfde", alfa: "lokaal" };
-    const chain = { zeta: "keten", mu: "zelfde", alfa: "lokaal", beta: "keten" };
+    const local = { zeta: "local", mu: "same", alfa: "local" };
+    const chain = { zeta: "chain", mu: "same", alfa: "local", beta: "chain" };
     const result = diff(local, chain);
     assert.deepEqual(result.adopted, ["beta", "zeta"]);
     assert.deepEqual(result.dropped, []);
@@ -71,7 +71,7 @@ describe("diffEnv", () => {
 
   it("throws on a non-object and names the argument", () => {
     assert.throws(() => diff(null as unknown as EnvValues, {}), /local/);
-    assert.throws(() => diff({}, "keten" as unknown as EnvValues), /chain/);
+    assert.throws(() => diff({}, "chain" as unknown as EnvValues), /chain/);
     assert.throws(() => diff({}, 42 as unknown as EnvValues), /chain/);
     assert.throws(() => diff(undefined as unknown as EnvValues, {}), /local/);
   });
@@ -82,7 +82,7 @@ describe("diffEnv", () => {
   });
 
   it("names only the key on a bad value, never the value", () => {
-    const local = { SOUL: "super-geheim" } as unknown as EnvValues;
+    const local = { SOUL: "super-secret" } as unknown as EnvValues;
     assert.throws(
       () => diff(local, { SOUL: 1 } as unknown as EnvValues),
       (err: unknown) => {

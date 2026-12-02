@@ -32,7 +32,7 @@ test("reads the addresses from tailscale status and skips this device", async ()
     Peer: {
       pc: { TailscaleIPs: ["100.64.0.2"], Online: true },
       mac: { TailscaleIPs: ["100.64.0.3"], Online: true },
-      uit: { TailscaleIPs: ["100.64.0.4"], Online: false },
+      offline: { TailscaleIPs: ["100.64.0.4"], Online: false },
     },
   });
   const { self, hosts } = await tailscaleHosts();
@@ -60,7 +60,7 @@ test("discovery offers every found address once", async () => {
   const server = await listening();
   process.env["ROAN_TAILSCALE_BIN"] = fakeTailscale({
     Self: { TailscaleIPs: ["100.64.0.1"] },
-    Peer: { deze: { TailscaleIPs: ["127.0.0.1"], Online: true } },
+    Peer: { thisDevice: { TailscaleIPs: ["127.0.0.1"], Online: true } },
   });
 
   const seen: string[] = [];

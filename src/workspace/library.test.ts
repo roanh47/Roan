@@ -29,7 +29,7 @@ test("the listing is sorted, typed and carries real sizes", async () => {
         ["notes", "dir"],
         ["notes/b.md", "file"],
         ["notes/diep", "dir"],
-        ["notes/diep/c.csv", "file"],
+        ["notes/deep/c.csv", "file"],
       ],
     );
     assert.equal(entries[0]?.bytes, "hallo\n".length);
@@ -79,7 +79,7 @@ test("a symbolic link is not followed, so the listing stays inside the root", as
   const root = await world();
   const outside = await mkdtemp(join(tmpdir(), "roan-outside-"));
   try {
-    await writeFile(join(outside, "geheim.txt"), "nee\n");
+    await writeFile(join(outside, "secret.txt"), "no\n");
     await symlink(outside, join(root, "link"));
     const paths = (await listWorkspace(root)).map((entry) => entry.path);
     assert.ok(!paths.includes("link"));
@@ -92,12 +92,12 @@ test("a symbolic link is not followed, so the listing stays inside the root", as
 test("reading answers bytes and a mime type", async () => {
   const root = await world();
   try {
-    const file = await readWorkspaceFile(root, "notes/diep/c.csv");
+    const file = await readWorkspaceFile(root, "notes/deep/c.csv");
     assert.equal(file.bytes.toString("utf8"), "x,y\n1,2\n");
     assert.equal(file.mime, "text/csv");
-    assert.equal(file.path, "notes/diep/c.csv");
+    assert.equal(file.path, "notes/deep/c.csv");
     assert.equal(mimeFor("a/b/x.TS"), "text/plain");
-    assert.equal(mimeFor("maakbestand"), "application/octet-stream");
+    assert.equal(mimeFor("makefile"), "application/octet-stream");
     assert.equal(mimeFor(".env"), "application/octet-stream");
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -108,11 +108,11 @@ test("a path that escapes the workspace is refused, however it is spelled", asyn
   const root = await world();
   const outside = await mkdtemp(join(tmpdir(), "roan-outside-"));
   try {
-    await writeFile(join(outside, "geheim.txt"), "nee\n");
+    await writeFile(join(outside, "secret.txt"), "no\n");
     await assert.rejects(readWorkspaceFile(root, "../geheim.txt"), /escapes the workspace/);
-    await assert.rejects(readWorkspaceFile(root, join(outside, "geheim.txt")), /escapes the workspace/);
-    await symlink(join(outside, "geheim.txt"), join(root, "lok.txt"));
-    await assert.rejects(readWorkspaceFile(root, "lok.txt"), /escapes the workspace/);
+    await assert.rejects(readWorkspaceFile(root, join(outside, "secret.txt")), /escapes the workspace/);
+    await symlink(join(outside, "secret.txt"), join(root, "lure.txt"));
+    await assert.rejects(readWorkspaceFile(root, "lure.txt"), /escapes the workspace/);
     await assert.rejects(readWorkspaceFile(root, ""), /no path/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -123,9 +123,9 @@ test("a path that escapes the workspace is refused, however it is spelled", asyn
 test("a file over the byte cap is refused with its real size, not truncated", async () => {
   const root = await world();
   try {
-    await writeFile(join(root, "groot.txt"), "x".repeat(2048));
-    await assert.rejects(readWorkspaceFile(root, "groot.txt", 1024), /2048 bytes, over the 1024 byte preview cap/);
-    const fits = await readWorkspaceFile(root, "groot.txt", 2048);
+    await writeFile(join(root, "large.txt"), "x".repeat(2048));
+    await assert.rejects(readWorkspaceFile(root, "large.txt", 1024), /2048 bytes, over the 1024 byte preview cap/);
+    const fits = await readWorkspaceFile(root, "large.txt", 2048);
     assert.equal(fits.bytes.length, 2048);
     await assert.rejects(readWorkspaceFile(root, "notes"), /is a directory/);
     await assert.rejects(readWorkspaceFile(root, "erisniet.txt"), /does not exist/);

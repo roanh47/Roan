@@ -56,7 +56,7 @@ describe("scanForSecrets", () => {
 
   it("returns nothing for a clean file", async () => {
     await withTempDir(async (dir) => {
-      await write(dir, "notes.md", "# Notities\n\nGeen geheimen hier, alleen tekst.\n");
+      await write(dir, "notes.md", "# Notes\n\nNo secrets here, just text.\n");
 
       const result = await scanForSecrets(dir);
 
@@ -105,10 +105,10 @@ describe("scanForSecrets", () => {
         dir,
         ".env",
         [
-          "# API_KEY=genegeerdincommentaar",
+          "# API_KEY=ignoredincomment",
           "API_KEY=abcdef1234567890ghij",
           'DB_PASSWORD="correcthorsebattery"',
-          "PUBLIC_BASE=zichtbaar",
+          "PUBLIC_BASE=visible",
         ].join("\n") + "\n",
       );
       await write(dir, "config.yaml", "client_secret: s3cr3tValue98765432\n");
@@ -160,8 +160,8 @@ describe("scanForSecrets", () => {
 
   it("cuts off at maxFiles and sets truncated", async () => {
     await withTempDir(async (dir) => {
-      await write(dir, "a.txt", "gewoon tekst\n");
-      await write(dir, "b.txt", "ook gewoon tekst\n");
+      await write(dir, "a.txt", "plain text\n");
+      await write(dir, "b.txt", "also plain text\n");
 
       const result = await scanForSecrets(dir, { maxFiles: 1 });
 

@@ -9,12 +9,12 @@ function event(seq: number, type: Event["type"], data: unknown): Event {
 }
 
 const chain: Event[] = [
-  event(1, "session", { id: "s1", title: "Eerste" }),
-  event(2, "message", { text: "hoi" }),
+  event(1, "session", { id: "s1", title: "First" }),
+  event(2, "message", { text: "hi" }),
   event(3, "assistant", { text: "hey" }),
-  event(4, "session", { id: "s2", title: "Tweede" }),
-  event(5, "message", { text: "nieuw" }),
-  event(6, "assistant", { text: "ja" }),
+  event(4, "session", { id: "s2", title: "Second" }),
+  event(5, "message", { text: "new" }),
+  event(6, "assistant", { text: "yes" }),
 ];
 
 test("every session is kept, oldest first", () => {
@@ -31,53 +31,53 @@ test("messages count per session, not in total", () => {
 
 test("the engine only sees the session it is asked about", () => {
   assert.deepEqual(sessionMessages(chain, "s1"), [
-    { role: "user", text: "hoi" },
+    { role: "user", text: "hi" },
     { role: "assistant", text: "hey" },
   ]);
   assert.deepEqual(sessionMessages(chain, "s2"), [
-    { role: "user", text: "nieuw" },
-    { role: "assistant", text: "ja" },
+    { role: "user", text: "new" },
+    { role: "assistant", text: "yes" },
   ]);
 });
 
 test("a message that names its session lands there even without a session event", () => {
-  const events = [...chain, event(7, "message", { text: "los", session: "s1" })];
-  assert.equal(sessionMessages(events, "s1").at(-1)?.text, "los");
+  const events = [...chain, event(7, "message", { text: "loose", session: "s1" })];
+  assert.equal(sessionMessages(events, "s1").at(-1)?.text, "loose");
 });
 
 test("a branch remembers where it started", () => {
-  const events = [...chain, event(7, "session", { id: "s3", title: "Tak", branchOf: { session: "s1", seq: 3 } })];
+  const events = [...chain, event(7, "session", { id: "s3", title: "Branch", branchOf: { session: "s1", seq: 3 } })];
   const branch = readSessions(events).sessions.at(-1);
   assert.deepEqual(branch?.branchOf, { session: "s1", seq: 3 });
 });
 
 /** A rename is an event after the facts, never a rewrite of history. */
 test("a session_title event renames the session it names", () => {
-  const events = [...chain, event(7, "session_title", { session: "s1", title: "Hernoemd" })];
+  const events = [...chain, event(7, "session_title", { session: "s1", title: "Renamed" })];
   const index = readSessions(events);
-  assert.equal(index.sessions[0]?.title, "Hernoemd");
-  assert.equal(index.sessions[1]?.title, "Tweede");
+  assert.equal(index.sessions[0]?.title, "Renamed");
+  assert.equal(index.sessions[1]?.title, "Second");
   // The rename itself is not a message.
   assert.equal(index.sessions[0]?.messages, 1);
   assert.deepEqual(sessionMessages(events, "s1"), [
-    { role: "user", text: "hoi" },
+    { role: "user", text: "hi" },
     { role: "assistant", text: "hey" },
   ]);
 });
 
 test("a rename for an unknown session is ignored, not fatal", () => {
-  const events = [...chain, event(7, "session_title", { session: "zz", title: "Nergens" })];
+  const events = [...chain, event(7, "session_title", { session: "zz", title: "Nowhere" })];
   const index = readSessions(events);
   assert.equal(index.sessions.length, 2);
-  assert.equal(index.sessions[0]?.title, "Eerste");
+  assert.equal(index.sessions[0]?.title, "First");
 });
 
 test("the first message names a default-titled conversation after itself", () => {
-  assert.equal(autoTitleFor("New chat", "wat doet poort 7412 eigenlijk?"), "wat doet poort 7412 eigenlijk?");
-  assert.equal(autoTitleFor("Conversation 3", "hoeveel kost een tarief van 8 uur"), "hoeveel kost een tarief van 8 uur");
+  assert.equal(autoTitleFor("New chat", "what does port 7412 actually do?"), "what does port 7412 actually do?");
+  assert.equal(autoTitleFor("Conversation 3", "how much does an 8 hour rate cost"), "how much does an 8 hour rate cost");
   // A real name stays: the owner named it, the first turn does not overrule.
-  assert.equal(autoTitleFor("Poortvraag", "wat doet poort 7412?"), null);
-  assert.equal(autoTitleFor("Rewind to #4", "nog een vraag"), null);
+  assert.equal(autoTitleFor("Port question", "what does port 7412 do?"), null);
+  assert.equal(autoTitleFor("Rewind to #4", "another question"), null);
   // No text, no rename.
   assert.equal(autoTitleFor("New chat", "   "), null);
 });
@@ -92,7 +92,7 @@ test("archiving hides a session from the list, not from the chain", () => {
   // Readable, counted and findable by id — the list is the only thing shorter.
   assert.equal(index.archived[0]?.messages, 1);
   assert.deepEqual(index.all.map((s) => s.id), ["s1", "s2"]);
-  assert.deepEqual(sessionMessages(events, "s1").map((m) => m.text), ["hoi", "hey"]);
+  assert.deepEqual(sessionMessages(events, "s1").map((m) => m.text), ["hi", "hey"]);
   assert.equal(events.length, 7);
 });
 
@@ -119,7 +119,7 @@ test("a delete tombstone hides the session and keeps every event", () => {
   assert.deepEqual(index.archived, []);
   assert.deepEqual(index.all.map((s) => s.id), ["s2"]);
   // Append-only: nothing was erased, the session is only not listed.
-  assert.deepEqual(sessionMessages(events, "s1").map((m) => m.text), ["hoi", "hey"]);
+  assert.deepEqual(sessionMessages(events, "s1").map((m) => m.text), ["hi", "hey"]);
   assert.equal(events.filter((e) => e.type === "message" || e.type === "assistant").length, 4);
 });
 
@@ -127,8 +127,8 @@ test("a tombstone is final: nothing later turns a deleted session back on", () =
   const events = [
     ...chain,
     event(7, "session", { id: "s1", deleted: true }),
-    event(8, "session", { id: "s1", deleted: false, archived: false, title: "Toch" }),
-    event(9, "session_title", { session: "s1", title: "Weer" }),
+    event(8, "session", { id: "s1", deleted: false, archived: false, title: "Still" }),
+    event(9, "session_title", { session: "s1", title: "Again" }),
   ];
   const index = readSessions(events);
   assert.deepEqual(index.sessions.map((s) => s.id), ["s2"]);
@@ -140,8 +140,8 @@ test("a later rename of an archived session still folds", () => {
   const events = [
     ...chain,
     event(7, "session", { id: "s1", archived: true }),
-    event(8, "session_title", { session: "s1", title: "Bewaard" }),
-    event(9, "message", { text: "en toch", session: "s1" }),
+    event(8, "session_title", { session: "s1", title: "Kept" }),
+    event(9, "message", { text: "and still", session: "s1" }),
   ];
   const index = readSessions(events);
   // The rename does not resurrect it in the default list…
@@ -149,7 +149,7 @@ test("a later rename of an archived session still folds", () => {
   // …but the archived entry carries the new name and the new message.
   const row = index.archived[0];
   assert.equal(row?.id, "s1");
-  assert.equal(row?.title, "Bewaard");
+  assert.equal(row?.title, "Kept");
   assert.equal(row?.archived, true);
   assert.equal(row?.messages, 2);
 });
@@ -158,12 +158,12 @@ test("an archive event does not move unnamed messages to the archived session", 
   const events = [
     ...chain,
     event(7, "session", { id: "s1", archived: true }),
-    event(8, "message", { text: "nog hier" }),
+    event(8, "message", { text: "still here" }),
   ];
   const index = readSessions(events);
   const s2 = index.sessions.find((s) => s.id === "s2");
   assert.equal(s2?.messages, 2);
-  assert.deepEqual(sessionMessages(events, "s1").map((m) => m.text), ["hoi", "hey"]);
+  assert.deepEqual(sessionMessages(events, "s1").map((m) => m.text), ["hi", "hey"]);
 });
 
 test("a tombstone for a session that never started adds nothing", () => {
@@ -176,7 +176,7 @@ test("a tombstone for a session that never started adds nothing", () => {
 
 /** A temporary chat is a conversation you are in, not one you keep. */
 test("a temporary chat is listed while it is the one you are in", () => {
-  const events = [...chain, event(7, "session", { id: "t1", title: "Tijdelijk", ephemeral: true })];
+  const events = [...chain, event(7, "session", { id: "t1", title: "Temporary", ephemeral: true })];
   const index = readSessions(events);
   assert.deepEqual(index.sessions.map((s) => s.id), ["s1", "s2", "t1"]);
   assert.equal(index.sessions[2]?.ephemeral, true);
@@ -186,11 +186,11 @@ test("a temporary chat is listed while it is the one you are in", () => {
 test("a temporary chat leaves the history when it ends, its events stay in the chain", () => {
   const events = [
     ...chain,
-    event(7, "session", { id: "t1", title: "Tijdelijk", ephemeral: true }),
-    event(8, "message", { text: "geheim" }),
+    event(7, "session", { id: "t1", title: "Temporary", ephemeral: true }),
+    event(8, "message", { text: "secret" }),
     event(9, "assistant", { text: "ok" }),
-    event(10, "session", { id: "s3", title: "Daarna" }),
-    event(11, "message", { text: "verder" }),
+    event(10, "session", { id: "s3", title: "Afterwards" }),
+    event(11, "message", { text: "onward" }),
   ];
   const index = readSessions(events);
   assert.deepEqual(index.sessions.map((s) => s.id), ["s1", "s2", "s3"]);
@@ -200,5 +200,5 @@ test("a temporary chat leaves the history when it ends, its events stay in the c
   // Its messages are counted nowhere in the listing any more.
   assert.equal(index.sessions.reduce((sum, s) => sum + s.messages, 0), 3);
   // And it is still in the chain, question and answer intact.
-  assert.deepEqual(sessionMessages(events, "t1").map((m) => m.text), ["geheim", "ok"]);
+  assert.deepEqual(sessionMessages(events, "t1").map((m) => m.text), ["secret", "ok"]);
 });

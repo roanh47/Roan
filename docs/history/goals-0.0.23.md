@@ -1,431 +1,431 @@
-# Goals voor 0.0.23 — de complete clone in één dag
+# Goals for 0.0.23 — the complete clone in one day
 
-Elke goal is plak-klaar. Je plakt goal 1; aan het eind van die run geeft de agent
-goal 2 letterlijk terug (hij staat hieronder al klaar — de agent hoeft hem niet te
-verzinnen, alleen te herhalen). Zo blijft de lus dicht zonder dat jij iets hoeft
-te bedenken.
+Every goal is paste-ready. You paste goal 1; at the end of that run the agent
+gives goal 2 back verbatim (it is already ready below — the agent does not need to
+invent it, only repeat it). That keeps the loop closed without you having to
+come up with anything.
 
-## Vaste regels (gelden in elke goal, staan ook in elke goal)
+## Fixed rules (apply to every goal, are also in every goal)
 
-- Repo: `/home/roan/Roan`. Branch `main`. **Geen push, geen tag** — pushen start
-  de release-build.
-- Groen bewijs per goal: `npx tsc -p tsconfig.json --noEmit`, `npm run build`,
+- Repo: `/home/roan/Roan`. Branch `main`. **No push, no tag** — pushing starts
+  the release build.
+- Green proof per goal: `npx tsc -p tsconfig.json --noEmit`, `npm run build`,
   `node --test $(find dist -name "*.test.js")`, `npx tsx --test tests/*.test.ts`,
   `cd web && npx tsc -p tsconfig.json --noEmit && npx vitest run`.
-- Alles Engels in code, comments, logs, testnamen. UI Engels; de agent mag
-  Nederlands antwoorden als de gebruiker dat doet.
-- Commit lokaal per goal (`git add -A && git commit`), nooit pushen.
-- Geen emulator, geen apk, geen telefoon werk — behalve in goal 33.
-- De agent werkt zelfstandig, vraagt niets, meldt alleen echte blokkades.
-- Slot van elke run: 3 regels (wat werkt / wat niet / wat je moet weten) +
-  het volgende /goal letterlijk uit dit bestand.
+- Everything English in code, comments, logs, test names. UI English; the agent
+  may answer in Dutch if the user does.
+- Commit locally per goal (`git add -A && git commit`), never push.
+- No emulator, no apk, no phone work — except in goal 33.
+- The agent works independently, asks nothing, reports only real blockers.
+- End of every run: 3 lines (what works / what does not / what you should know) +
+  the next /goal verbatim from this file.
 
 ---
 
-## Goal 1 — sync-terugstroom en presence
+## Goal 1 — sync backflow and presence
 
 ```
-Roan goal 1/34: de sync ademt beide kanten op. Repo /home/roan/Roan, geen push, geen tag, geen emulator.
+Roan goal 1/34: sync breathes in both directions. Repo /home/roan/Roan, no push, no tag, no emulator.
 
-Hoofdzaak: lokaal geappende events na een join bereiken de joiner niet (join-time sync werkt, inkomende events landen, de push vanaf de ontvangende kant blijft stil). Zoek de oorzaak in de uitgaande sessies (store-subscribe versus het store-incident dat de control-kant gebruikt, en de lastSentSeq-boekhouding) en dicht het. Bewijs met drie wegwerp-daemons: B en C schrijven tegelijk, alle drie de nodes zien elkaars tak in hun eigen state (keten-DB bevat beide teksten), en de mirror-order blijft kloppen (elke node houdt zijn eigen tak eerst). Schrijf een script dat dit bewijst en laat het PASS geven. Daarna: de presence-bug — de eigen node toont "offline" in het Sync-paneel terwijl de daemon draait; liveness mag niet alleen van peer-heartbeats afhangen. Unit-test dat bij.
+Main issue: locally appended events after a join do not reach the joiner (join-time sync works, incoming events land, the push from the receiving side stays silent). Find the cause in the outgoing sessions (store subscribe versus the store event the control side uses, and the lastSentSeq bookkeeping) and close it. Prove it with three throwaway daemons: B and C write at the same time, all three nodes see each other's branch in their own state (chain DB contains both texts), and the mirror order stays correct (every node keeps its own branch first). Write a script that proves this and make it PASS. Then: the presence bug — the own node shows "offline" in the Sync panel while the daemon runs; liveness may not depend on peer heartbeats alone. Add a unit test for that.
 
-Bewijs: root- en tests-suite groen, beide typechecks schoon, het drie-daemons-script PASS in beide richtingen.
+Proof: root and tests suite green, both typechecks clean, the three-daemons script PASS in both directions.
 
-AAN HET EINDE: 3 regels status + het volgende /goal letterlijk uit docs/goals-0.0.23.md (goal 2/34), niet herschrijven.
+AT THE END: 3 lines of status + the next /goal verbatim from docs/goals-0.0.23.md (goal 2/34), do not rewrite it.
 ```
 
-## Goal 2 — seq-hergroepering bij meer dan twee nodes
+## Goal 2 — seq regrouping with more than two nodes
 
 ```
-Roan goal 2/34: seq-hergroepering. Repo /home/roan/Roan, geen push, geen tag, geen emulator.
+Roan goal 2/34: seq regrouping. Repo /home/roan/Roan, no push, no tag, no emulator.
 
-Bij drie of meer nodes die tegelijk schrijven ontstaan takken die nu per paar samenvoegen; ontwerp en bouw één hergroepering die voor N nodes convergeert: een deterministische volgorde (bijv. (ts, nodeId, id)) zodat elke node dezelfde uiteindelijke keten krijgt, met tests die drie en vier schrijvers tegelijk simuleren en bewijzen dat alle nodes na replay identiek zijn. Documenteer de regel in docs/chain.md.
+When three or more nodes write at the same time, branches arise that are currently merged pairwise; design and build one regrouping that converges for N nodes: a deterministic order (e.g. (ts, nodeId, id)) so that every node gets the same final chain, with tests that simulate three and four writers at once and prove that all nodes are identical after replay. Document the rule in docs/chain.md.
 
-Bewijs: nieuwe tests (3 en 4 schrijvers) groen, volle suites groen, typechecks schoon.
+Proof: new tests (3 and 4 writers) green, full suites green, typechecks clean.
 
-AAN HET EINDE: 3 regels status + goal 3/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 3/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 3 — updater echt, met feed
+## Goal 3 — updater for real, with feed
 
 ```
-Roan goal 3/34: de updater werkt aantoonbaar. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 3/34: the updater demonstrably works. Repo /home/roan/Roan, no push, no tag.
 
-Bouw de update-feed lokaal: een latest.json met een tweede versie (0.0.24-test) en een updatebundel, geserveerd vanaf de machine. Test de updater tegen die feed op Linux: app ziet versie, downloadt, installeert, herstart. Schrijf een test die de feed-parse en de versievergelijking afdekt (nieuwer/ouder/gelijk), en laat de UI de feed-status eerlijk tonen als hij onbereikbaar is. Geen GitHub-release.
+Build the update feed locally: a latest.json with a second version (0.0.24-test) and an update bundle, served from the machine. Test the updater against that feed on Linux: app sees version, downloads, installs, restarts. Write a test that covers the feed parse and the version comparison (newer/older/equal), and have the UI show the feed status honestly when it is unreachable. No GitHub release.
 
-Bewijs: feed-parse-tests groen, handmatige run beschreven met echte output, suites groen.
+Proof: feed parse tests green, manual run described with real output, suites green.
 
-AAN HET EINDE: 3 regels status + goal 4/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 4/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 4 — installers en signing-voorbereiding
+## Goal 4 — installers and signing preparation
 
 ```
-Roan goal 4/34: elke installer start. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 4/34: every installer starts. Repo /home/roan/Roan, no push, no tag.
 
-Start de Linux AppImage lokaal (echt, niet alleen bouwen) en leg vast wat er gebeurt. Bereid signing voor: een script dat een release-keystore voor Android aanmaakt en in CI-secrets documenteert (zonder secrets te loggen), en een checklist voor Windows (SmartScreen) en macOS (Gatekeeper/notarisatie) in docs/release.md. Geen release publiceren.
+Start the Linux AppImage locally (for real, not just build) and record what happens. Prepare signing: a script that creates a release keystore for Android and documents it in CI secrets (without logging secrets), and a checklist for Windows (SmartScreen) and macOS (Gatekeeper/notarization) in docs/release.md. Do not publish a release.
 
-Bewijs: AppImage gestart (output/versie), checklist in docs, suites groen.
+Proof: AppImage started (output/version), checklist in docs, suites green.
 
-AAN HET EINDE: 3 regels status + goal 5/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 5/34 verbatim from docs/goals-0.0.23.md.
 ```
 
 ## Goal 5 — plan mode
 
 ```
-Roan goal 5/34: plan mode. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 5/34: plan mode. Repo /home/roan/Roan, no push, no tag.
 
-Een read-only plan-modus: de agent onderzoekt en schrijft een plan, voert niets uit tot de gebruiker het plan goedkeurt. Ketenevent `plan` (append-only), UI-toggle in de composer, en de turn-runner weigert schrijvende tools zolang de modus actief is (allowlist: read/zoek-tools mogen). Tests: plan-modus blokkeert write/exec, goedkeuren heft op, events vouwen over de keten.
+A read-only plan mode: the agent investigates and writes a plan, executes nothing until the user approves the plan. Chain event `plan` (append-only), UI toggle in the composer, and the turn runner refuses writing tools while the mode is active (allowlist: read/search tools are allowed). Tests: plan mode blocks write/exec, approving lifts it, events fold over the chain.
 
-Bewijs: tests groen (blokkeren + opheffen), suites groen, typechecks schoon.
+Proof: tests green (blocking + lifting), suites green, typechecks clean.
 
-AAN HET EINDE: 3 regels status + goal 6/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 6/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 6 — auto-memory die destilleert
+## Goal 6 — auto-memory that distills
 
 ```
-Roan goal 6/34: geheugen dat zichzelf bijhoudt. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 6/34: memory that maintains itself. Repo /home/roan/Roan, no push, no tag.
 
-Na een sessie-einde destilleert de daemon (met het auxiliary-model) maximaal drie durable feiten uit het gesprek en schrijft ze als `memory`-event naar de keten (append-only, met dedupe tegen bestaande). MEMORY.md in de home vouwt uit die events. UI: geheugen-rij in Settings met verwijderen. Tests: distillatie-prompt parse, dedupe, vouwen.
+After a session end the daemon (with the auxiliary model) distills at most three durable facts from the conversation and writes them as a `memory` event to the chain (append-only, with dedupe against existing ones). MEMORY.md in the home folds from those events. UI: memory row in Settings with delete. Tests: distillation prompt parse, dedupe, fold.
 
-Bewijs: tests groen, suites groen, typechecks schoon.
+Proof: tests green, suites green, typechecks clean.
 
-AAN HET EINDE: 3 regels status + goal 7/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 7/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 7 — goals en standing orders
+## Goal 7 — goals and standing orders
 
 ```
-Roan goal 7/34: goals. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 7/34: goals. Repo /home/roan/Roan, no push, no tag.
 
-Een `goal`-event en een Goals-paneel: een staande opdracht met status, die de daemon bij een nieuwe sessie als eerste context meegeeft en waarvan de voortgang als `goal_update`-events wordt bijgehouden. Sluit-knop. Tests: goal vouwt over de keten, nieuwe sessie krijgt hem, afsluiten werkt.
+A `goal` event and a Goals panel: a standing instruction with status, which the daemon passes as first context on a new session and whose progress is tracked as `goal_update` events. Close button. Tests: goal folds over the chain, new session gets it, closing works.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 8/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 8/34 verbatim from docs/goals-0.0.23.md.
 ```
 
 ## Goal 8 — thinking/effort levels
 
 ```
-Roan goal 8/34: denkniveau. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 8/34: thinking level. Repo /home/roan/Roan, no push, no tag.
 
-Een `effort`-instelling per gesprek (laag/normaal/hoog) die naar de provider gaat waar die het ondersteunt (reasoning effort / thinking budget) en zichtbaar is in de composer. Onbekende providers negeren het zonder fout. Tests: mapping per provider, onbekend = geen parameter.
+An `effort` setting per conversation (low/normal/high) that goes to the provider where it supports it (reasoning effort / thinking budget) and is visible in the composer. Unknown providers ignore it without error. Tests: mapping per provider, unknown = no parameter.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 9/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 9/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 9 — kosten en tokens per beurt
+## Goal 9 — cost and tokens per turn
 
 ```
-Roan goal 9/34: kosten zichtbaar. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 9/34: cost visible. Repo /home/roan/Roan, no push, no tag.
 
-Providers rapporteren usage al; bewaar het per beurt (prompt/completion tokens) in het `turn_end`-event en toon het onder het antwoord (Tokens: in/out, en kosten als de provider prijzen heeft). Een sessie-totaal in de drawer. Tests: usage-vouwen, onbekende usage = geen regel.
+Providers already report usage; store it per turn (prompt/completion tokens) in the `turn_end` event and show it under the answer (Tokens: in/out, and cost if the provider has prices). A session total in the drawer. Tests: usage fold, unknown usage = no line.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 10/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 10/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 10 — achtergrondtaken
+## Goal 10 — background tasks
 
 ```
-Roan goal 10/34: achtergrondtaken. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 10/34: background tasks. Repo /home/roan/Roan, no push, no tag.
 
-De bestaande cron-module aansluiten: een taak met schema (elke N uur / dagtijd), een Background-paneel om taken te maken en te stoppen, en een run die als aparte sessie in de keten verschijnt. Notificatie bij klaar via de bestaande foreground-service-tick. Tests: schema-parse, run maakt sessie, stoppen werkt.
+Wire up the existing cron module: a task with a schedule (every N hours / time of day), a Background panel to create and stop tasks, and a run that appears as a separate session in the chain. Notification when done via the existing foreground service tick. Tests: schedule parse, run creates session, stopping works.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 11/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 11/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 11 — spraak invoer
+## Goal 11 — voice input
 
 ```
-Roan goal 11/34: spraak naar tekst. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 11/34: speech to text. Repo /home/roan/Roan, no push, no tag.
 
-Mic-knop in de composer (alleen als de runtime het toestaat), opname naar een lokale STT-provider (whisper.cpp of een geconfigureerde OpenAI-compat endpoint; geen cloud-key vereist als lokaal beschikbaar), transcript in de composer als concept. Provider-keuze via dezelfde pluginvorm als web (ABC + registry). Tests: provider-selectie, mislukte opname = eerlijke fout.
+Mic button in the composer (only if the runtime allows it), recording to a local STT provider (whisper.cpp or a configured OpenAI-compat endpoint; no cloud key required if locally available), transcript in the composer as a draft. Provider choice via the same plugin shape as web (ABC + registry). Tests: provider selection, failed recording = honest error.
 
-Bewijs: tests groen, suites groen, typechecks schoon.
+Proof: tests green, suites green, typechecks clean.
 
-AAN HET EINDE: 3 regels status + goal 12/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 12/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 12 — import uit andere agents
+## Goal 12 — import from other agents
 
 ```
-Roan goal 12/34: importeren. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 12/34: importing. Repo /home/roan/Roan, no push, no tag.
 
-Importeer bestaande workspace-bestanden van andere agents (AGENTS.md, CLAUDE.md, .cursorrules, OpenClaw/SOUL-bestanden) in de eigen home: een importscherm dat kiest wat meegenomen wordt, schrijft als env-snapshot de keten op, en nooit een bestaand bestand overschrijft zonder bevestiging. Tests: parser per formaat, geen overschrijven, snapshot meereist.
+Import existing workspace files from other agents (AGENTS.md, CLAUDE.md, .cursorrules, OpenClaw/SOUL files) into the own home: an import screen that chooses what is included, writes to the chain as an env snapshot, and never overwrites an existing file without confirmation. Tests: parser per format, no overwrite, snapshot travels along.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 13/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 13/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 13 — sturen tijdens een beurt
+## Goal 13 — steering during a turn
 
 ```
-Roan goal 13/34: bijsturen midden in een beurt. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 13/34: steering mid-turn. Repo /home/roan/Roan, no push, no tag.
 
-Naast Stop: een "steer"-pad dat een bericht aan een lopende beurt toevoegt als user-bericht ná de laatste tool-call (assistant(tool_calls) → tool → user), zonder de beurt te breken. UI: tweede knop naast Stop zolang de beurt loopt. Tests: steer komt aan, volgorde blijft geldig, geen tweede user-bericht achter elkaar.
+Next to Stop: a "steer" path that adds a message to a running turn as a user message after the last tool call (assistant(tool_calls) → tool → user), without breaking the turn. UI: second button next to Stop while the turn runs. Tests: steer arrives, order stays valid, no second user message in a row.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 14/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 14/34 verbatim from docs/goals-0.0.23.md.
 ```
 
 ## Goal 14 — deep research
 
 ```
-Roan goal 14/34: deep research. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 14/34: deep research. Repo /home/roan/Roan, no push, no tag.
 
-Een research-modus die met de web-plugin werkt: meerdere zoekopdrachten, pagina's lezen met web_fetch, bronnenlijst met citaten, en een rapport dat als artifact in de sessie komt. Begrensd (max N zoekopdrachten, max tijd) en eerlijk over wat het niet vond. Tests: planner-lus met een stub-provider, bronnen-dedupe.
+A research mode that works with the web plugin: multiple search queries, reading pages with web_fetch, a source list with citations, and a report that arrives in the session as an artifact. Bounded (max N searches, max time) and honest about what it did not find. Tests: planner loop with a stub provider, source dedupe.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 15/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 15/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 15 — device control tussen eigen nodes
+## Goal 15 — device control between own nodes
 
 ```
-Roan goal 15/34: eigen nodes besturen. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 15/34: controlling own nodes. Repo /home/roan/Roan, no push, no tag.
 
-Een node mag een commando op een andere eigen node uitvoeren via de bestaande peer-verbinding (allowlist van commando's, altijd met goedkeuring, resultaat als ketenevent). Geen remote-control van vreemde machines, alleen eigen keten. Tests: allowlist, goedkeuring vereist, resultaat landt.
+A node may execute a command on another own node via the existing peer connection (allowlist of commands, always with approval, result as a chain event). No remote control of foreign machines, only the own chain. Tests: allowlist, approval required, result lands.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 16/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 16/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 16 — zijvragen en message queueing
+## Goal 16 — side questions and message queueing
 
 ```
-Roan goal 16/34: chat-flow. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 16/34: chat flow. Repo /home/roan/Roan, no push, no tag.
 
-Zijvragen: een vraag stellen zonder de hoofdcontext te vervuilen (aparte tijdelijke sessie, antwoord terug in de chat als citaat). Message queueing: berichten die je typt terwijl de agent werkt gaan in een wachtrij en worden na de beurt verstuurd, zichtbaar in de composer. Tests: queue-volgorde, zijvraag raakt hoofdcontext niet.
+Side questions: ask a question without polluting the main context (separate temporary session, answer back in the chat as a quote). Message queueing: messages you type while the agent works go into a queue and are sent after the turn, visible in the composer. Tests: queue order, side question does not touch the main context.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 17/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 17/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 17 — delen en exporteren
+## Goal 17 — sharing and exporting
 
 ```
-Roan goal 17/34: delen. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 17/34: sharing. Repo /home/roan/Roan, no push, no tag.
 
-Read-only deel-link voor een gesprek: een export die als zelfstandige HTML naast de keten gezet kan worden (lokaal bestand, geen upload), plus de bestaande markdown-export uitgebreid met een kop (datum, model, aantal beurten). Geen server, geen upload. Tests: HTML-export bevat alleen het gesprek, geen secrets.
+Read-only share link for a conversation: an export that can be placed next to the chain as standalone HTML (local file, no upload), plus the existing markdown export extended with a header (date, model, number of turns). No server, no upload. Tests: HTML export contains only the conversation, no secrets.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 18/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 18/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 18 — archief en tijdelijke chats
+## Goal 18 — archive and temporary chats
 
 ```
-Roan goal 18/34: opruimen. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 18/34: cleaning up. Repo /home/roan/Roan, no push, no tag.
 
-Archief (verbergen zonder wissen), verwijderen (tombstone-event, nooit hard delete), en tijdelijke chats die niet in de historie blijven (ephemeral vlag; events worden niet gepubliceerd). UI in de drawer. Tests: archief vouwt, tombstone verbergt, ephemeral publiceert niets.
+Archive (hide without erasing), delete (tombstone event, never hard delete), and temporary chats that do not stay in the history (ephemeral flag; events are not published). UI in the drawer. Tests: archive folds, tombstone hides, ephemeral publishes nothing.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 19/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 19/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 19 — veiligheid
+## Goal 19 — safety
 
 ```
-Roan goal 19/34: veiligheid. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 19/34: safety. Repo /home/roan/Roan, no push, no tag.
 
-Drie lagen: (1) OS-sandbox voor run_shell waar beschikbaar (bubblewrap/landlock op Linux, sandbox-exec op macOS) met een eerlijke fout als het niet kan; (2) elevated execution alleen na expliciete goedkeuring met een eigen audit-event; (3) injectie-bescherming: tool-resultaten en web-content worden gemarkeerd als data, nooit als instructie, met een test die een kwaadaardige pagina simuleert. Tests per laag.
+Three layers: (1) OS sandbox for run_shell where available (bubblewrap/landlock on Linux, sandbox-exec on macOS) with an honest error if it cannot; (2) elevated execution only after explicit approval with its own audit event; (3) injection protection: tool results and web content are marked as data, never as instruction, with a test that simulates a malicious page. Tests per layer.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 20/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 20/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 20 — kennis: memory-zoek en projecten
+## Goal 20 — knowledge: memory search and projects
 
 ```
-Roan goal 20/34: kennis. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 20/34: knowledge. Repo /home/roan/Roan, no push, no tag.
 
-Memory-zoek: een tool die door memory-events en sessies zoekt (FTS in de chain-DB) en resultaten met bron teruggeeft. Projecten: een project is een map + instructies die als env-snapshot meereist; de agent kan een project kiezen en krijgt de instructies als context. Tests: zoekresultaten met bron, project-context in de prompt.
+Memory search: a tool that searches through memory events and sessions (FTS in the chain DB) and returns results with source. Projects: a project is a folder + instructions that travel along as an env snapshot; the agent can choose a project and gets the instructions as context. Tests: search results with source, project context in the prompt.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 21/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 21/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 21 — commando's en hooks
+## Goal 21 — commands and hooks
 
 ```
-Roan goal 21/34: commando's en hooks. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 21/34: commands and hooks. Repo /home/roan/Roan, no push, no tag.
 
-Slash/custom commands: een `command`-event met naam + prompt, in de composer met `/`, reist mee over de keten. Lifecycle hooks: plugin-hooks (pre/post tool, pre/post turn) via dezelfde plugin-context als tools. Tests: commando expandeert, hook vuurt met de juiste payload, een kapotte hook breekt de beurt niet.
+Slash/custom commands: a `command` event with name + prompt, in the composer with `/`, travels over the chain. Lifecycle hooks: plugin hooks (pre/post tool, pre/post turn) via the same plugin context as tools. Tests: command expands, hook fires with the right payload, a broken hook does not break the turn.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 22/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 22/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 22 — zelf als server en SDK
+## Goal 22 — itself as server and SDK
 
 ```
-Roan goal 22/34: als server. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 22/34: as a server. Repo /home/roan/Roan, no push, no tag.
 
-De control-API documenteren en stabiel maken (versie, auth, frames) als headless surface; een klein SDK-pakket in de repo (typed client) dat create/send/stream/state kan. Deferred tools: tool-definities kunnen lui geladen worden (naam+samenvatting eerst, schema op aanvraag). Tests: SDK-client tegen een wegwerp-daemon, deferred schema resolvet.
+Document and stabilize the control API (version, auth, frames) as a headless surface; a small SDK package in the repo (typed client) that can create/send/stream/state. Deferred tools: tool definitions can be loaded lazily (name+summary first, schema on request). Tests: SDK client against a throwaway daemon, deferred schema resolves.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 23/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 23/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 23 — zelflerende skills en modelrollen
+## Goal 23 — self-learning skills and model roles
 
 ```
-Roan goal 23/34: leren en rollen. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 23/34: learning and roles. Repo /home/roan/Roan, no push, no tag.
 
-Zelflerende skills: na een geslaagde taak kan de agent een skill-voorstel schrijven (SKILL.md) dat pas na goedkeuring actief wordt. Dual-model rollen: per taak een planner- en een uitvoerder-model (config), en een goedkoop model voor zijtaken (titels, samenvattingen) met dezelfde fallback-keten. Token-caching: provider-side caching respecteren (geen context-mutatie midden in een gesprek). Tests: skill-voorstel blijft inactief tot goedkeuring, rolkeuze per taak.
+Self-learning skills: after a successful task the agent can write a skill proposal (SKILL.md) that only becomes active after approval. Dual-model roles: a planner and an executor model per task (config), and a cheap model for side tasks (titles, summaries) with the same fallback chain. Token caching: respect provider-side caching (no context mutation mid-conversation). Tests: skill proposal stays inactive until approval, role choice per task.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 24/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 24/34 verbatim from docs/goals-0.0.23.md.
 ```
 
 ## Goal 24 — browser
 
 ```
-Roan goal 24/34: browser. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 24/34: browser. Repo /home/roan/Roan, no push, no tag.
 
-Een browser-tool via CDP (Chromium die de app zelf start of een bestaande endpoint): navigeren, lezen, klikken, screenshot. Alles lokaal, geen cloud. Availability via de tool-registry (check of CDP bereikbaar is). Tests: tegen een lokale testpagina; geen browser = eerlijke fout.
+A browser tool via CDP (Chromium that the app starts itself or an existing endpoint): navigate, read, click, screenshot. All local, no cloud. Availability via the tool registry (check whether CDP is reachable). Tests: against a local test page; no browser = honest error.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 25/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 25/34 verbatim from docs/goals-0.0.23.md.
 ```
 
 ## Goal 25 — computer use
 
 ```
-Roan goal 25/34: computer use. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 25/34: computer use. Repo /home/roan/Roan, no push, no tag.
 
-Screenshot + muis/toetsenbord op de eigen machine, alleen na expliciete goedkeuring per sessie (een `computer`-grant-event), met een zichtbare indicator zolang het aan staat. Linux-eerst (X11/Wayland via ydotool/xdotool waar beschikbaar), eerlijke fout elders. Tests: grant vereist, actie zonder grant geweigerd.
+Screenshot + mouse/keyboard on the own machine, only after explicit approval per session (a `computer` grant event), with a visible indicator while it is on. Linux first (X11/Wayland via ydotool/xdotool where available), honest error elsewhere. Tests: grant required, action without grant refused.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 26/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 26/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 26 — generatie (beeld, video, muziek)
+## Goal 26 — generation (image, video, music)
 
 ```
-Roan goal 26/34: generatie. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 26/34: generation. Repo /home/roan/Roan, no push, no tag.
 
-Beeldgeneratie via dezelfde providerplug-invorm (ABC + registry): een lokale backend (ComfyUI of OpenAI-compat /images) en resultaat als bijlage in de chat. Video/muziek idem als aparte capability met dezelfde vorm. Geen cloud-verplichting; key-only providers alleen als geconfigureerd. Tests: provider-selectie, resultaat landt als bijlage.
+Image generation via the same provider plugin shape (ABC + registry): a local backend (ComfyUI or OpenAI-compat /images) and the result as an attachment in the chat. Video/music likewise as a separate capability with the same shape. No cloud obligation; key-only providers only if configured. Tests: provider selection, result lands as an attachment.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 27/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 27/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 27 — spraakgesprekken
+## Goal 27 — voice conversations
 
 ```
-Roan goal 27/34: praten. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 27/34: talking. Repo /home/roan/Roan, no push, no tag.
 
-Live spraakmodus: STT (uit goal 11) + TTS via een providerplug-in, met een gesprekslus die na elk antwoord weer luistert. Alleen op verzoek starten, altijd stopbaar. Tests: lus start/stopt, TTS-provider faalt = eerlijke melding.
+Live voice mode: STT (from goal 11) + TTS via a provider plugin, with a conversation loop that listens again after every answer. Start only on request, always stoppable. Tests: loop starts/stops, TTS provider fails = honest message.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 28/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 28/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 28 — werkplek: bestanden en analyse
+## Goal 28 — workplace: files and analysis
 
 ```
-Roan goal 28/34: werkplek. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 28/34: workplace. Repo /home/roan/Roan, no push, no tag.
 
-File library: de workspace bekijken en openen vanuit de app (lijst, preview, download), alleen binnen de workspace. Data-analyse: een tool die CSV/JSON leest en een chart-spec teruggeeft die de UI als grafiek rendert. Tests: paden buiten workspace geweigerd, chart-spec parse.
+File library: view and open the workspace from the app (list, preview, download), only within the workspace. Data analysis: a tool that reads CSV/JSON and returns a chart spec that the UI renders as a chart. Tests: paths outside the workspace refused, chart spec parse.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 29/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 29/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 29 — code-intelligentie en git
+## Goal 29 — code intelligence and git
 
 ```
-Roan goal 29/34: code. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 29/34: code. Repo /home/roan/Roan, no push, no tag.
 
-LSP-achtige code-intelligentie (definitie/verwijzingen via een taal-server als die er is, anders eerlijke "niet beschikbaar"), diffs in de UI voor tool-resultaten die bestanden wijzigen, git-paneel (status, stage, commit) en worktree-isolatie voor parallel werk. CI-koppeling: een knop die de laatste run-status van de repo toont als geconfigureerd. Tests: diff-render, git-status parse.
+LSP-like code intelligence (definition/references via a language server if one exists, otherwise an honest "not available"), diffs in the UI for tool results that change files, git panel (status, stage, commit) and worktree isolation for parallel work. CI link: a button that shows the repo's latest run status if configured. Tests: diff render, git status parse.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 30/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 30/34 verbatim from docs/goals-0.0.23.md.
 ```
 
 ## Goal 30 — surfaces
 
 ```
-Roan goal 30/34: surfaces. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 30/34: surfaces. Repo /home/roan/Roan, no push, no tag.
 
-CLI/TUI over de control-socket (thin: chat, sessies, status), headless scripting-mode, keybinds/multiline in de app, natuurlijke-taal config ("zet het model op X"), accessibility (labels, focus), deep links (roan://session/<id>) en artifacts/canvas (een naastliggend document per sessie). Tests per surface waar zinvol (CLI-parse, deeplink-router).
+CLI/TUI over the control socket (thin: chat, sessions, status), headless scripting mode, keybinds/multiline in the app, natural-language config ("set the model to X"), accessibility (labels, focus), deep links (roan://session/<id>) and artifacts/canvas (an adjacent document per session). Tests per surface where meaningful (CLI parse, deeplink router).
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 31/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 31/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 31 — koppelingen
+## Goal 31 — connections
 
 ```
-Roan goal 31/34: koppelingen. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 31/34: connections. Repo /home/roan/Roan, no push, no tag.
 
-Webhooks: inkomende trigger (signed) die een taak start; uitgaande webhook bij sessie-einde. Connectors: OAuth-accountvorm (begin met één echte: GitHub read-only) met tokens in secrets, nooit in de keten. A2A: minimaal protocol-stub met documentatie waarom het nog niet aan gaat. Tests: signature-check, token nooit gelogd.
+Webhooks: incoming trigger (signed) that starts a task; outgoing webhook at session end. Connectors: OAuth account shape (start with one real: GitHub read-only) with tokens in secrets, never in the chain. A2A: at minimum a protocol stub with documentation of why it is not on yet. Tests: signature check, token never logged.
 
-Bewijs: tests groen, suites groen.
+Proof: tests green, suites green.
 
-AAN HET EINDE: 3 regels status + goal 32/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 32/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 32 — opruimen en documentatie
+## Goal 32 — cleanup and documentation
 
 ```
-Roan goal 32/34: de puntjes. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 32/34: the finishing touches. Repo /home/roan/Roan, no push, no tag.
 
-Werk TODO.md en docs/feature-groups.md bij naar de echte stand (elke regel met bewijs), verwijder dode code en verouderde docs, en zorg dat elke nieuwe plugin/provider in docs staat met een voorbeeld. Root- en webtests volledig groen, beide typechecks schoon, build schoon.
+Update TODO.md and docs/feature-groups.md to the real state (every line with proof), remove dead code and outdated docs, and make sure every new plugin/provider is in the docs with an example. Root and web tests fully green, both typechecks clean, build clean.
 
-Bewijs: suites groen, docs bijgewerkt, geen dode exports (tsc + grep).
+Proof: suites green, docs updated, no dead exports (tsc + grep).
 
-AAN HET EINDE: 3 regels status + goal 33/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 33/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 33 — de bewijsronde (emulator, adb, sync, apk)
+## Goal 33 — the proof round (emulator, adb, sync, apk)
 
 ```
-Roan goal 33/34: alles bewijzen op een echt scherm. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 33/34: prove everything on a real screen. Repo /home/roan/Roan, no push, no tag.
 
-Start emulator + mocks (mock-llm 9998, mock-mcp 9750), adb reverse/forward zoals eerder. Bewijs met screenshots in local/proof/round-0.0.23/: (1) de web-plugin zoekt echt en noemt een bron, (2) een foto in de chat, (3) een bestand >512 kB via het blob-kanaal en teruggevonden via adb in Download, (4) het meteen-goed-genoemde gesprek, (5) eigen bericht bewerken (tik bubbel → composer vult → aangepast verstuurd), (6) MCP-tool met approval, (7) de Sync-pagina met twee nodes. Daarna: apk 0.0.23 arm64 bouwen, md5 noteren, naar local/builds kopiëren. Tot slot de telefoon-check: type op de telefoon, zie het bericht op de server en andersom.
+Start emulator + mocks (mock-llm 9998, mock-mcp 9750), adb reverse/forward as before. Prove with screenshots in local/proof/round-0.0.23/: (1) the web plugin really searches and names a source, (2) a photo in the chat, (3) a file >512 kB via the blob channel and found back via adb in Download, (4) the conversation named correctly right away, (5) edit own message (tap bubble → composer fills → sent edited), (6) MCP tool with approval, (7) the Sync page with two nodes. Then: build apk 0.0.23 arm64, note md5, copy to local/builds. Finally the phone check: type on the phone, see the message on the server and vice versa.
 
-Bewijs: screenshots op schijf, apk + md5, sync in beide richtingen, suites groen.
+Proof: screenshots on disk, apk + md5, sync in both directions, suites green.
 
-AAN HET EINDE: 3 regels status + goal 34/34 letterlijk uit docs/goals-0.0.23.md.
+AT THE END: 3 lines of status + goal 34/34 verbatim from docs/goals-0.0.23.md.
 ```
 
-## Goal 34 — de eindstaat
+## Goal 34 — the final state
 
 ```
-Roan goal 34/34: afsluiten. Repo /home/roan/Roan, geen push, geen tag.
+Roan goal 34/34: closing off. Repo /home/roan/Roan, no push, no tag.
 
-Schrijf het eindrapport: wat er sinds goal 1 is gebouwd (per goal één regel met bewijs), wat bewust open bleef, en de volledige feature-groups-stand. Controleer dat de boom schoon is (git status), dat alle suites groen zijn, en dat local/builds de juiste apk bevat. Geef de filebrowser-links van de apk en de bewijsmap. Zeg expliciet dat er niets gepusht is en wat er nodig is om 0.0.23 te publiceren (push + tag v0.0.23).
+Write the final report: what has been built since goal 1 (one line with proof per goal), what deliberately stayed open, and the full feature-groups state. Check that the tree is clean (git status), that all suites are green, and that local/builds contains the right apk. Give the file browser links for the apk and the proof folder. State explicitly that nothing has been pushed and what is needed to publish 0.0.23 (push + tag v0.0.23).
 
-Bewijs: suites groen, git schoon, apk-link + md5, bewijsmap-link.
+Proof: suites green, git clean, apk link + md5, proof folder link.
 
-AAN HET EINDE: 3 regels status. Geen volgend goal — de dag is klaar.
+AT THE END: 3 lines of status. No next goal — the day is done.
 ```

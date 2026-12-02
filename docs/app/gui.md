@@ -220,9 +220,8 @@ cards side by side on a wide window and stacked when narrow:
 - **Save** is disabled until something changed, the path is valid, and both
   provider and model are non-empty. While saving it reads **Saving…**. Errors
   appear above it. There is no Reset button here.
-- Copy comes from `web/src/i18n.ts`, defaulting to Dutch: **Instellingen**,
-  **Aanbieder**, **Model**, **Werkmap**, **Opslaan**. English is available but
-  the rest of the window hardcodes English.
+- Copy for these labels comes from `web/src/i18n.ts`: **Settings**, **Provider**,
+  **Model**, **Workspace**, **Save**. The rest of the window hardcodes English.
 
 **`web/src/components/SettingsPanel.tsx`** is the older, smaller variant: three
 plain text inputs (Provider, Model, Workspace), **Save** and **Reset**, with

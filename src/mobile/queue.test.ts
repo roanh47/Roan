@@ -95,10 +95,10 @@ describe("createOutboundQueue", () => {
   it("ack of an unknown id names the id", () => {
     const queue = filled(1);
     assert.throws(
-      () => queue.ack("bestaat-niet"),
+      () => queue.ack("does-not-exist"),
       (error: unknown) => {
         assert.ok(error instanceof Error);
-        assert.match(error.message, /bestaat-niet/);
+        assert.match(error.message, /does-not-exist/);
         return true;
       },
     );

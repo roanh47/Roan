@@ -84,6 +84,7 @@ export interface DaemonStateFrame {
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number }[];
     activeSession?: string | null;
+    sync?: { targetHead: number | null; upToDate: boolean };
   };
 }
 

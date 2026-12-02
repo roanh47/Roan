@@ -24,7 +24,7 @@ const NODES: ExplorerNodeView[] = [
     folders: [
       {
         root: "workspace",
-        entries: [{ path: "lokaal.md", kind: "file", bytes: 10, status: "local" }],
+        entries: [{ path: "local.md", kind: "file", bytes: 10, status: "local" }],
       },
       {
         root: "synced",
@@ -32,8 +32,8 @@ const NODES: ExplorerNodeView[] = [
           { path: "notulen", kind: "dir", bytes: 0, status: "synced" },
           { path: "notulen/2026-11.md", kind: "file", bytes: 2048, status: "synced" },
           { path: "kluis.md", kind: "file", bytes: 12, status: "conflict" },
-          { path: "omzet.csv", kind: "file", bytes: 120, status: "pending" },
-          { path: "van-phone.md", kind: "file", bytes: 30, status: "remote" },
+          { path: "sales.csv", kind: "file", bytes: 120, status: "pending" },
+          { path: "from-phone.md", kind: "file", bytes: 30, status: "remote" },
         ],
       },
     ],
@@ -42,7 +42,7 @@ const NODES: ExplorerNodeView[] = [
     node: "phone",
     name: "phone",
     folders: [
-      { root: "synced", entries: [{ path: "van-phone.md", kind: "file", bytes: 30, status: "remote" }] },
+      { root: "synced", entries: [{ path: "from-phone.md", kind: "file", bytes: 30, status: "remote" }] },
     ],
   },
 ];
@@ -57,7 +57,7 @@ beforeEach(() => {
   root = createRoot(container);
   loadPreview = vi.fn<PreviewLoader>(async ({ path }) => ({
     path,
-    text: `inhoud van ${path}`,
+    text: `contents of ${path}`,
     mime: "text/markdown",
   }));
 });
@@ -106,12 +106,12 @@ describe("FileExplorer", () => {
     await mount();
 
     expect(text()).toContain("notulen/");
-    expect(text()).toContain("omzet.csv");
+    expect(text()).toContain("sales.csv");
     expect(text()).toContain("120 B");
     expect(text()).toContain("12 B");
 
     const chips = [...container.querySelectorAll(".explorer__chip")].map((chip) => chip.textContent);
-    expect(chips).toEqual(["synced", "conflict", "pending", "remote"]);
+    expect(chips).toEqual(["synced", "remote", "conflict", "pending"]);
     expect(container.querySelector(".explorer__chip--synced")).not.toBeNull();
     expect(container.querySelector(".explorer__chip--conflict")).not.toBeNull();
     expect(container.querySelector(".explorer__chip--pending")).not.toBeNull();
@@ -125,7 +125,7 @@ describe("FileExplorer", () => {
 
     expect(text()).toContain("2026-11.md");
     expect(text()).toContain("2 kB");
-    expect(text()).not.toContain("omzet.csv");
+    expect(text()).not.toContain("sales.csv");
     const crumb = container.querySelector(".explorer__crumb");
     expect(crumb?.textContent).toContain("notulen");
 
@@ -135,7 +135,7 @@ describe("FileExplorer", () => {
     expect(rootCrumb).toBeDefined();
     await click(rootCrumb as HTMLButtonElement);
 
-    expect(text()).toContain("omzet.csv");
+    expect(text()).toContain("sales.csv");
     expect(text()).not.toContain("2026-11.md");
   });
 
@@ -149,18 +149,18 @@ describe("FileExplorer", () => {
     expect(workspaceTab).toBeDefined();
     await click(workspaceTab as HTMLButtonElement);
 
-    expect(text()).toContain("lokaal.md");
+    expect(text()).toContain("local.md");
     expect(text()).toContain("local");
-    expect(text()).not.toContain("omzet.csv");
+    expect(text()).not.toContain("sales.csv");
   });
 
   it("opens a preview with the text the loader returns", async () => {
     await mount();
 
-    await click(byLabel("Open omzet.csv"));
+    await click(byLabel("Open sales.csv"));
 
-    expect(loadPreview).toHaveBeenCalledWith({ node: "pc", root: "synced", path: "omzet.csv" });
-    expect(container.querySelector(".explorer__pre")?.textContent).toBe("inhoud van omzet.csv");
+    expect(loadPreview).toHaveBeenCalledWith({ node: "pc", root: "synced", path: "sales.csv" });
+    expect(container.querySelector(".explorer__pre")?.textContent).toBe("contents of sales.csv");
     expect(text()).toContain("text/markdown");
   });
 
@@ -174,12 +174,12 @@ describe("FileExplorer", () => {
     expect(onNodeChange).toHaveBeenCalledWith("phone");
     expect(container.querySelectorAll(".explorer__node--open").length).toBe(1);
     // pc's unique file is gone with its section; phone's own row is shown.
-    expect(text()).not.toContain("omzet.csv");
-    expect(text()).toContain("van-phone.md");
+    expect(text()).not.toContain("sales.csv");
+    expect(text()).toContain("from-phone.md");
 
     // Clicking the open header collapses it without selecting another node.
     await click(byLabel("Collapse phone"));
-    expect(text()).not.toContain("van-phone.md");
+    expect(text()).not.toContain("from-phone.md");
   });
 
   it("moves the selection with the arrow keys and opens it with Enter", async () => {
@@ -192,11 +192,12 @@ describe("FileExplorer", () => {
 
     await press(list, { key: "ArrowDown" });
     await press(list, { key: "ArrowDown" });
-    expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("omzet.csv");
+    await press(list, { key: "ArrowDown" });
+    expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("sales.csv");
 
     await press(list, { key: "Enter" });
-    expect(loadPreview).toHaveBeenCalledWith({ node: "pc", root: "synced", path: "omzet.csv" });
-    expect(text()).toContain("inhoud van omzet.csv");
+    expect(loadPreview).toHaveBeenCalledWith({ node: "pc", root: "synced", path: "sales.csv" });
+    expect(text()).toContain("contents of sales.csv");
 
     await press(list, { key: "ArrowUp" });
     await press(list, { key: "ArrowUp" });

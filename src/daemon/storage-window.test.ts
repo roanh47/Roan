@@ -44,7 +44,7 @@ test("without All files access the window refuses with a reason, not a silent no
 test("an existing real folder is left alone and reported as existing", async () => {
   const { base, photos } = tree();
   mkdirSync(join(base, "pictures"), { recursive: true });
-  writeFileSync(join(base, "pictures", "own-file.txt"), "van de agent");
+  writeFileSync(join(base, "pictures", "own-file.txt"), "from the agent");
   const result = await openStorageWindow({
     base,
     targets: { pictures: photos },

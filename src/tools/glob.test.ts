@@ -94,7 +94,7 @@ describe("glob", () => {
 
   it("returns an empty list for an unknown directory without throwing", async () => {
     await withTempDir(async (dir) => {
-      const results = await glob("**/*.ts", path.join(dir, "bestaat-niet"));
+      const results = await glob("**/*.ts", path.join(dir, "does-not-exist"));
       assert.deepEqual(results, []);
     });
   });

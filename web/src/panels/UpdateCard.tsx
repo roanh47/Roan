@@ -45,7 +45,7 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
     };
   }, []);
 
-  async function controleren(): Promise<void> {
+  async function check(): Promise<void> {
     setBusy(true);
     setInstallError(null);
     setProgress(null);
@@ -76,7 +76,7 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
     }
   }
 
-  async function installeren(): Promise<void> {
+  async function install(): Promise<void> {
     if (check?.status !== "available") return;
 
     setBusy(true);
@@ -117,11 +117,11 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
 
       {runsInApp() || daemon !== undefined ? (
         <div className="panel__row">
-          <button className="button" type="button" onClick={() => void controleren()} disabled={busy}>
+          <button className="button" type="button" onClick={() => void check()} disabled={busy}>
             {busy && progress === null ? "Working..." : "Check for updates"}
           </button>
           {check?.status === "available" ? (
-            <button className="button button--primary" type="button" onClick={() => void installeren()} disabled={busy}>
+            <button className="button button--primary" type="button" onClick={() => void install()} disabled={busy}>
               {busy ? (progress ?? "Installing...") : `Update to ${check.update.version}`}
             </button>
           ) : null}

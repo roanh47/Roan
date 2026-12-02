@@ -24,7 +24,7 @@ Their drawer also lists Library / GPTs / Projects / Tasks / Codex / Explore, but
 for conversations plus a search box, nothing else. `Archived chats` lives in Settings, and
 account/profile lives at the bottom. Roan's drawer becomes: **New chat → search → chats →
 Settings** (Settings holds workspace, schedules, checkpoints, agent, invite, node status).
-That is exactly the complaint: "nodig een toestel uit enzo moet gewoon in settings".
+That is exactly the complaint: "inviting a device and such should just be in settings".
 
 ## Composer
 
@@ -67,7 +67,7 @@ Verbatim: `ChatGPT is working…`, `Thinking`, `Searching the web`, `Creating im
 `Stopped: %1$s`.
 
 One quiet status line that says what is happening *right now*, above the composer. Roan's
-`Roan is bezig` → `Roan is working…` + the actual phase (thinking / running tool X).
+`Roan is working…` → `Roan is working…` + the actual phase (thinking / running tool X).
 
 ## Empty state
 

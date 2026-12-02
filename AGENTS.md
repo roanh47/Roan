@@ -77,6 +77,12 @@ even if the tests pass.
    state into the chain and does not push it up. The only way local data becomes
    chain data is **creating a new chain**, and that happens once per person. Before
    joining replaces the local state, park it aside so nothing is lost silently.
+11. **English only, always.** All code and all documentation in this repository
+   are written in English: identifiers, comments, test names, strings, log
+   lines, prompts, commit messages, UI copy and every document. New text is
+   English the moment it is written; a translation is never "for later". The
+   one exception is the writing-style skill, which has an upstream: do not
+   translate or edit it.
 
 ## Layout
 
@@ -112,9 +118,8 @@ test or a script.
 
 ## Code conventions
 
-- Everything in this repository is English: code, comments, identifiers, test
-  names, docs, prompts, commit messages and UI copy. The one exception is the
-  writing-style skill, which has an upstream: do not translate or edit it.
+- English only, always — see ground rule 11. That includes identifiers and UI
+  copy, not just prose.
 - TypeScript strict, plus `noUncheckedIndexedAccess`. Indexed access is `T | undefined`;
   handle it instead of asserting.
 - ESM with NodeNext: relative imports end in `.js`, even in `.ts` files.

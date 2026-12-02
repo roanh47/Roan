@@ -16,8 +16,8 @@ function conversation(session = "s1"): Conversation {
   return {
     session,
     messages: [
-      { role: "user", text: "Ik werk op Linux en houd van korte antwoorden." },
-      { role: "assistant", text: "Genoteerd." },
+      { role: "user", text: "I work on Linux and like short answers." },
+      { role: "assistant", text: "Noted." },
     ],
   };
 }
@@ -76,9 +76,9 @@ test("empties and duplicates inside one answer are dropped", () => {
 });
 
 test("the answer is capped at three facts", () => {
-  const facts = parseFacts('["een","twee","drie","vier","vijf"]');
+  const facts = parseFacts('["one","two","three","four","five"]');
   assert.equal(facts.length, MEMORY_CAP);
-  assert.deepEqual(facts, ["een", "twee", "drie"]);
+  assert.deepEqual(facts, ["one", "two", "three"]);
 });
 
 test("normalisation ignores case and whitespace, not words", () => {
@@ -137,8 +137,8 @@ test("the prompt carries the conversation and what is already remembered", async
   const prompts: string[] = [];
   await distilMemories(conversation(), ["Uses Neovim"], stub("[]", prompts));
   const prompt = prompts[0] ?? "";
-  assert.match(prompt, /User: Ik werk op Linux/);
-  assert.match(prompt, /Assistant: Genoteerd\./);
+  assert.match(prompt, /User: I work on Linux/);
+  assert.match(prompt, /Assistant: Noted\./);
   assert.match(prompt, /Uses Neovim/);
   assert.match(prompt, /at most 3 strings/);
 });

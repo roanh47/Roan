@@ -183,22 +183,22 @@ describe("renderMsixManifest", () => {
     const xml = renderMsixManifest(
       buildMsixManifest({
         ...GOOD_INFO,
-        publisher: 'CN=Roan & "Zonen", O=Roan',
+        publisher: 'CN=Roan & "Sons", O=Roan',
       }),
     );
 
     assert.ok(
-      xml.includes('Publisher="CN=Roan &amp; &quot;Zonen&quot;, O=Roan"'),
+      xml.includes('Publisher="CN=Roan &amp; &quot;Sons&quot;, O=Roan"'),
       xml,
     );
     // The raw value must no longer appear anywhere in the attribute value.
-    assert.ok(!xml.includes('"Zonen"'), xml);
+    assert.ok(!xml.includes('"Sons"'), xml);
     assert.ok(!xml.includes("Roan & "), xml);
   });
 
   it("escapes all five XML attribute characters in a loose value", () => {
     assert.equal(escapeXmlAttribute(`<a href="x">&'</a>`), "&lt;a href=&quot;x&quot;&gt;&amp;&apos;&lt;/a&gt;");
-    assert.equal(escapeXmlAttribute("gewoon tekst"), "gewoon tekst");
+    assert.equal(escapeXmlAttribute("plain text"), "plain text");
   });
 
   it("also warns on a hand-built manifest with a bad version", () => {

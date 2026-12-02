@@ -102,13 +102,13 @@ test("missing web/dist answers an honest page and still speaks the control proto
     await until(() => frames.length > 0, "state frame on connect");
     assert.equal((JSON.parse(frames[0] ?? "{}") as { t: string }).t, "state");
 
-    socket.send(JSON.stringify({ t: "new_session", title: "Nieuw" }));
+    socket.send(JSON.stringify({ t: "new_session", title: "New" }));
     await until(() => frames.some((frame) => (JSON.parse(frame) as { t: string }).t === "new_session"), "new_session reply");
     const reply = frames
       .map((frame) => JSON.parse(frame) as { t: string; session?: string })
       .find((frame) => frame.t === "new_session");
     assert.equal(reply?.session, "session-1");
-    assert.deepEqual(seen.newSessions, ["Nieuw"]);
+    assert.deepEqual(seen.newSessions, ["New"]);
     socket.close();
   } finally {
     await server.close();

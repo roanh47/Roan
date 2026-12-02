@@ -78,12 +78,12 @@ describe("removeTempDir", () => {
   });
 
   it("tolerates a path that is already gone", async () => {
-    const dir = await makeTempDir("roan-temp-weg-");
+    const dir = await makeTempDir("roan-temp-gone-");
     await removeTempDir(dir);
     assert.equal(await exists(dir), false);
 
     await removeTempDir(dir);
-    await removeTempDir(path.join(dir, "bestaat-niet"));
+    await removeTempDir(path.join(dir, "does-not-exist"));
   });
 });
 
@@ -93,11 +93,11 @@ describe("withTempDir", () => {
     const result = await withTempDir(async (dir) => {
       seen = dir;
       assert.equal(await exists(dir), true);
-      await fs.writeFile(path.join(dir, "notitie.txt"), "hallo", "utf8");
-      return fs.readFile(path.join(dir, "notitie.txt"), "utf8");
+      await fs.writeFile(path.join(dir, "note.txt"), "hello", "utf8");
+      return fs.readFile(path.join(dir, "note.txt"), "utf8");
     });
 
-    assert.equal(result, "hallo");
+    assert.equal(result, "hello");
     assert.notEqual(seen, "");
     assert.equal(await exists(seen), false);
   });
@@ -115,12 +115,12 @@ describe("withTempDir", () => {
 
   it("cleans up the directory and rethrows the error when the callback throws", async () => {
     let seen = "";
-    const boom = new Error("opzettelijke fout");
+    const boom = new Error("deliberate error");
 
     await assert.rejects(
       withTempDir(async (dir) => {
         seen = dir;
-        await fs.writeFile(path.join(dir, "achterblijver.txt"), "x", "utf8");
+        await fs.writeFile(path.join(dir, "leftover.txt"), "x", "utf8");
         throw boom;
       }),
       (cause: unknown) => cause === boom,

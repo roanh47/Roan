@@ -115,7 +115,7 @@ interface MappedHistory {
 /** Parts become their text; a picture is its placeholder, keeping the story readable. */
 function flattenContent(content: string | ContentPart[] | null): string {
   if (typeof content === "string" || content === null) return content ?? "";
-  return content.map((part) => (part.type === "text" ? part.text : "[afbeelding]")).join("\n");
+  return content.map((part) => (part.type === "text" ? part.text : "[image]")).join("\n");
 }
 
 function toContents(messages: ChatMessage[]): MappedHistory {

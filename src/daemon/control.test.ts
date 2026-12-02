@@ -45,8 +45,8 @@ test("a rename_session frame reaches onRenameSession, not the generic onRequest"
   await new Promise<void>((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
     socket.on("open", () => {
-      socket.send(JSON.stringify({ t: "rename_session", session: "s1", title: "Nieuwe naam" }));
-      socket.send(JSON.stringify({ t: "rename_node", node: "node-1", name: "Roans-Server" }));
+      socket.send(JSON.stringify({ t: "rename_session", session: "s1", title: "New name" }));
+      socket.send(JSON.stringify({ t: "rename_node", node: "node-1", name: "Roan-Server" }));
       socket.send(JSON.stringify({ t: "leave_chain" }));
       setTimeout(() => {
         socket.close();
@@ -61,7 +61,7 @@ test("a rename_session frame reaches onRenameSession, not the generic onRequest"
     const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
     socket.on("open", () => {
       socket.send(JSON.stringify({ t: "state" }));
-      socket.send(JSON.stringify({ t: "rename_session", session: "s1", title: "Nog een keer" }));
+      socket.send(JSON.stringify({ t: "rename_session", session: "s1", title: "Once more" }));
       setTimeout(() => {
         socket.close();
         resolve();
@@ -75,11 +75,11 @@ test("a rename_session frame reaches onRenameSession, not the generic onRequest"
   await server.close();
 
   assert.deepEqual(renames, [
-    { session: "s1", title: "Nieuwe naam" },
-    { session: "s1", title: "Nog een keer" },
+    { session: "s1", title: "New name" },
+    { session: "s1", title: "Once more" },
   ]);
   assert.deepEqual(requests, [], "rename_session must not fall into the generic onRequest path");
   assert.ok(pushed >= 1, "a state frame came back after the rename");
   assert.equal(left, 1, "leave_chain reaches onLeaveChain, not the generic onRequest path");
-  assert.deepEqual(renamedNodes, [{ node: "node-1", name: "Roans-Server" }]);
+  assert.deepEqual(renamedNodes, [{ node: "node-1", name: "Roan-Server" }]);
 });

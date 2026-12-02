@@ -17,11 +17,11 @@ Legend — **CC** Claude Code · **CX** Codex CLI · **OC** opencode · **GC** G
 Verdicts: **BUILD** (needed for parity, next rounds) · **SOON** (valuable, after BUILD) ·
 **LATER** (real but not near) · **WON'T** (does not fit Roan's model — see the next section).
 
-## Samenvatting — wat af is en wat niet
+## Summary — what is done and what is not
 
-49 van 66 features werken; 16 staan open en 1 vallen bewust af.
+49 of 66 features work; 16 are open and 1 is deliberately out.
 
-| Onderdeel | af | open |
+| Area | done | open |
 |---|---|---|
 | 1. Transcript & messages | 8 | 2 |
 | 2. Composer & input | 3 | 4 |
@@ -34,10 +34,10 @@ Verdicts: **BUILD** (needed for parity, next rounds) · **SOON** (valuable, afte
 | 9. Devices & surfaces | 6 | 1 |
 | 10. Ops & platform | 3 | 1 |
 
-### Wat nog niet af is
+### What is not done yet
 
-Een lege regel hieronder is geen schande, maar wel de eerlijke stand: dit is
-wat een mainstream-agent doet en Roan nog niet.
+An empty line below is no shame, but it is the honest state: this is
+what a mainstream agent does and Roan does not yet.
 
 - [ ] **Edit your sent message → branch from there** (1) — **SOON**
 - [ ] **Read aloud (TTS)** (1) — SOON
@@ -56,11 +56,11 @@ wat een mainstream-agent doet en Roan nog niet.
 - [ ] **Messaging channels (Telegram, Discord…)** (7) — LATER
 - [ ] **Push notifications** (9) — **SOON** (after in-app notification)
 
-### Bewust niet
+### Deliberately not
 
 - [x] ~~Telemetry~~ — WON'T — no telemetry, ever
 
-Elke rij hieronder heeft het bewijs in de Roan-kolom; een ✅ zonder bestand of test bestaat niet.
+Every row below has the evidence in the Roan column; a ✅ without a file or test does not exist.
 
 ## Hard exclusions — Roan's model says no
 

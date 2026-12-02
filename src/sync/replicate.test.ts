@@ -25,7 +25,7 @@ function captureLogger(): Logger & { errors: string[] } {
 }
 
 function event(seq: number, node: string, id = `${node}-${seq}`): Event {
-  return { v: 1, chain: "gesprek", seq, id, node, ts: 1_700_000_000_000 + seq, type: "bericht", data: { seq } };
+  return { v: 1, chain: "conversation", seq, id, node, ts: 1_700_000_000_000 + seq, type: "bericht", data: { seq } };
 }
 
 function seed(store: MemoryStore, count: number, node = store.nodeId): void {
@@ -107,8 +107,8 @@ function setOf(store: MemoryStore): Set<string> {
 
 describe("replication", () => {
   it("peer is ahead: the local side catches up, fine", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-    const remote = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
     seed(remote, 5);
 
     const [ta, tb] = link();
@@ -128,8 +128,8 @@ describe("replication", () => {
   });
 
   it("peer is behind: we send what it is missing", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-    const remote = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
     seed(local, 4);
     seed(remote, 1, "a");
 
@@ -145,13 +145,13 @@ describe("replication", () => {
   });
 
   it("empty side requests the missing events with a hello", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
     session.start();
 
     // Peer says it has seq 7; we have nothing.
-    transport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "b", haveSeq: 7 });
+    transport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 7 });
 
     const hellos = transport.sent.filter((f) => f.t === "hello");
     assert.equal(hellos.length, 2);
@@ -159,14 +159,14 @@ describe("replication", () => {
     assert.equal(session.status, "live");
 
     // The same hello twice must not produce a second request.
-    transport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "b", haveSeq: 7 });
+    transport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 7 });
     assert.equal(transport.sent.filter((f) => f.t === "hello").length, 2);
 
     session.close();
   });
 
   it("same seq but a different id becomes a branch: both events survive", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     seed(local, 3, "a");
     const transport = new FakeTransport("peer");
     const reports: ConflictReport[] = [];
@@ -178,7 +178,7 @@ describe("replication", () => {
     });
     session.start();
 
-    transport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "b", haveSeq: 3 });
+    transport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 3 });
     // Peer sends its own seq 3 with a different id.
     transport.deliver({ t: "append", event: event(3, "b", "b-3-ander") });
 
@@ -187,7 +187,7 @@ describe("replication", () => {
     assert.equal(reports.length, 1);
     assert.deepEqual(reports[0], {
       kind: "seq-id-mismatch",
-      chain: "gesprek",
+      chain: "conversation",
       seq: 3,
       localNode: "a",
       remoteNode: "b",
@@ -204,7 +204,7 @@ describe("replication", () => {
   });
 
   it("a branch inside an events batch keeps going: the rest rebases behind it", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     seed(local, 2, "a");
     const transport = new FakeTransport("peer");
     const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
@@ -225,8 +225,8 @@ describe("replication", () => {
   it("two writers on the same seq: both sides keep both branches", () => {
     // The mirror contract: each side keeps its own branch in place and
     // rebases the other behind it. Both events then exist everywhere.
-    const left = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-    const right = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+    const left = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const right = createMemoryStore({ chain: "conversation", nodeId: "b" });
     seed(left, 3, "a");
     right.append(event(1, "a", "a-1"));
     right.append(event(2, "a", "a-2"));
@@ -251,8 +251,8 @@ describe("replication", () => {
     rightSession.start();
 
     // Connect them: each other's hello and then their own divergence.
-    rightTransport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "a", haveSeq: 4 });
-    leftTransport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "b", haveSeq: 4 });
+    rightTransport.deliver({ t: "hello", v: 1, chain: "conversation", node: "a", haveSeq: 4 });
+    leftTransport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 4 });
     leftTransport.deliver({ t: "append", event: event(4, "b", "rechts-4") });
     rightTransport.deliver({ t: "append", event: event(4, "a", "links-4") });
 
@@ -273,7 +273,7 @@ describe("replication", () => {
   });
 
   it("duplicate ids are ignored", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
     session.start();
@@ -289,7 +289,7 @@ describe("replication", () => {
   });
 
   it("events that arrive too early are buffered until the gap closes", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
     session.start();
@@ -307,8 +307,8 @@ describe("replication", () => {
   });
 
   it("live appends keep flowing after the handshake", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-    const remote = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
     const [ta, tb] = link();
     const session = replicate({ store: local, transport: ta, logger: quietLogger });
     const peer = replicate({ store: remote, transport: tb, logger: quietLogger });
@@ -330,12 +330,12 @@ describe("replication", () => {
   });
 
   it("a local event after a gap sends a catch-up instead of a loose event", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     seed(local, 2);
     const transport = new FakeTransport("peer");
     const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
     session.start();
-    transport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "b", haveSeq: 0 });
+    transport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 0 });
 
     local.append(event(3, "a"));
     local.append(event(4, "a"));
@@ -351,12 +351,12 @@ describe("replication", () => {
     // with more history makes `lastSentSeq` jump ahead of what we hold. A local
     // append then no longer looks like "the next seq" — and used to be dropped
     // as a catch-up that had nothing to send.
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
     session.start();
 
-    transport.deliver({ t: "hello", v: 1, chain: "gesprek", node: "b", haveSeq: 7 });
+    transport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 7 });
     local.append(event(1, "a"));
 
     const appends = transport.sent.filter((f) => f.t === "append");
@@ -367,8 +367,8 @@ describe("replication", () => {
   });
 
   it("a local event written after catching up with a peer that was ahead is pushed", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-    const remote = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
     seed(remote, 7);
     const [ta, tb] = link();
     const session = replicate({ store: local, transport: ta, logger: quietLogger });
@@ -390,7 +390,7 @@ describe("replication", () => {
   });
 
   it("foreign frames (tool_req) are ignored", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const errors: string[] = [];
     const session = new ReplicationSession({
@@ -408,7 +408,7 @@ describe("replication", () => {
   });
 
   it("broken json is a protocol error", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const errors: string[] = [];
     const session = new ReplicationSession({
@@ -419,14 +419,14 @@ describe("replication", () => {
     });
     session.start();
 
-    transport.deliver("{niet json");
+    transport.deliver("{not json");
     assert.deepEqual(errors, ["bad-frame"]);
     assert.equal(session.status, "failed");
     assert.equal(transport.closedWith, "bad-frame");
   });
 
   it("another chain is refused", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
     const transport = new FakeTransport("peer");
     const errors: string[] = [];
     const session = new ReplicationSession({
@@ -437,15 +437,15 @@ describe("replication", () => {
     });
     session.start();
 
-    transport.deliver({ t: "hello", v: 1, chain: "andere-keten", node: "b", haveSeq: 0 });
+    transport.deliver({ t: "hello", v: 1, chain: "other-chain", node: "b", haveSeq: 0 });
     assert.deepEqual(errors, ["chain-mismatch"]);
     assert.equal(session.status, "failed");
     assert.equal(local.head(), 0);
   });
 
   it("both sides equal: only an anchor, nothing changes", () => {
-    const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-    const remote = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
     seed(local, 3, "a");
     seed(remote, 3, "a");
     const before = setOf(local);

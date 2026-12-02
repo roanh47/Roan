@@ -262,8 +262,8 @@ export class Agent {
     // everywhere the loop and a steer can actually add a message.
     const live = this.messages.length - 1;
     const inheritedUserPair = this.messages[live - 1]?.role === "user" ? live : -1;
-    let stappen = 0;
-    let laatsteTekst = "";
+    let steps = 0;
+    let lastText = "";
     let reason: TurnEndReason = "completed";
     // The request after the budget has run out: tools are withheld, so the
     // model has one chance to say in words what it was doing. It is one call,
@@ -282,15 +282,15 @@ export class Agent {
         reason = "interrupted";
         break;
       }
-      const atBudget = stappen >= this.maxSteps;
+      const atBudget = steps >= this.maxSteps;
       if (atBudget && grace) {
         reason = "budget";
         break;
       }
       grace = atBudget;
-      stappen++;
+      steps++;
 
-      let antwoord: ChatMessage;
+      let reply: ChatMessage;
       try {
         // The hook is the one seam a steer enters through. It runs before the
         // invariant check, so text appended at the wrong point is refused here
@@ -323,7 +323,7 @@ export class Agent {
           response = await request(spare);
         }
 
-        antwoord = response.message;
+        reply = response.message;
         // A turn is several requests; each one's usage counts towards it. A
         // provider that reports none simply adds nothing.
         if (response.usage !== null) {
@@ -363,8 +363,8 @@ export class Agent {
         throw err;
       }
 
-      const calls = antwoord.tool_calls ?? [];
-      const text = typeof antwoord.content === "string" ? antwoord.content.trim() : "";
+      const calls = reply.tool_calls ?? [];
+      const text = typeof reply.content === "string" ? reply.content.trim() : "";
       if (calls.length === 0 && text.length === 0) {
         // No text and no tool call is a failure, not an answer. The empty turn
         // stays in the transcript so the roles still alternate, then the model
@@ -383,9 +383,9 @@ export class Agent {
         break;
       }
       if (calls.length === 0) {
-        this.messages.push(antwoord);
-        if (typeof antwoord.content === "string" && antwoord.content.length > 0) {
-          laatsteTekst = antwoord.content;
+        this.messages.push(reply);
+        if (typeof reply.content === "string" && reply.content.length > 0) {
+          lastText = reply.content;
         }
         // An answer after the budget is still an answer, but the stop was the
         // budget's, and the ledger says so.
@@ -400,9 +400,9 @@ export class Agent {
         break;
       }
 
-      this.messages.push(antwoord);
-      if (typeof antwoord.content === "string" && antwoord.content.length > 0) {
-        laatsteTekst = antwoord.content;
+      this.messages.push(reply);
+      if (typeof reply.content === "string" && reply.content.length > 0) {
+        lastText = reply.content;
       }
 
       for (const call of calls) {
@@ -449,8 +449,8 @@ export class Agent {
         message: `stopped after ${String(this.maxSteps)} steps — the model kept calling tools without finishing`,
       });
     }
-    emit({ type: "turn_end", steps: stappen, reason });
-    return laatsteTekst;
+    emit({ type: "turn_end", steps: steps, reason });
+    return lastText;
   }
 
   /**

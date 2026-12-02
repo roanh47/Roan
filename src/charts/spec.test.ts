@@ -104,46 +104,46 @@ test("a pipe in a label cannot break the table", () => {
 });
 
 test("CSV with commas parses, quotes and all", () => {
-  const table = readTabular('naam,stad,bezoek\n"Zwolle, NL",Zwolle,3\nAne,"Den Haag",7\n');
-  assert.deepEqual([...table.columns], ["naam", "stad", "bezoek"]);
+  const table = readTabular('name,city,visits\n"Zwolle, NL",Zwolle,3\nAne,"The Hague",7\n');
+  assert.deepEqual([...table.columns], ["name", "city", "visits"]);
   assert.deepEqual(
     table.rows.map((row) => [...row]),
     [
       ["Zwolle, NL", "Zwolle", "3"],
-      ["Ane", "Den Haag", "7"],
+      ["Ane", "The Hague", "7"],
     ],
   );
   assert.equal(table.truncated, false);
 });
 
 test("CSV with semicolons is sniffed from the header, not the name", () => {
-  const table = readTabular(Buffer.from("naam;stad\nAne;Zwolle\n"));
-  assert.deepEqual([...table.columns], ["naam", "stad"]);
+  const table = readTabular(Buffer.from("name;city\nAne;Zwolle\n"));
+  assert.deepEqual([...table.columns], ["name", "city"]);
   assert.deepEqual([...table.rows[0] ?? []], ["Ane", "Zwolle"]);
 });
 
 test("quoted newlines and doubled quotes stay inside one cell", () => {
-  const table = readTabular('kop,tekst\n1,"regel een\nregel twee"\n2,"hij zei ""hoi"""\n');
+  const table = readTabular('header,text\n1,"line one\nline two"\n2,"he said ""hi"""\n');
   assert.equal(table.rows.length, 2);
-  assert.equal(table.rows[0]?.[1], "regel een\nregel twee");
-  assert.equal(table.rows[1]?.[1], 'hij zei "hoi"');
+  assert.equal(table.rows[0]?.[1], "line one\nline two");
+  assert.equal(table.rows[1]?.[1], 'he said "hi"');
 });
 
 test("TSV wins over a comma hiding inside a quoted cell", () => {
-  const table = readTabular('naam\tnotitie\nAne\t"Zwolle, NL"\n');
-  assert.deepEqual([...table.columns], ["naam", "notitie"]);
+  const table = readTabular('name\tnote\nAne\t"Zwolle, NL"\n');
+  assert.deepEqual([...table.columns], ["name", "note"]);
   assert.deepEqual([...table.rows[0] ?? []], ["Ane", "Zwolle, NL"]);
 });
 
 test("a JSON array of objects becomes columns in first-seen order", () => {
   const table = readTabular(
     JSON.stringify([
-      { naam: "Ane", bezoek: 3 },
-      { bezoek: 7, naam: "Bo", extra: null },
-      { naam: "Cis", bezoek: 1, vlag: true },
+      { name: "Ane", visits: 3 },
+      { visits: 7, name: "Bo", extra: null },
+      { name: "Cis", visits: 1, flag: true },
     ]),
   );
-  assert.deepEqual([...table.columns], ["naam", "bezoek", "extra", "vlag"]);
+  assert.deepEqual([...table.columns], ["name", "visits", "extra", "flag"]);
   assert.deepEqual(
     table.rows.map((row) => [...row]),
     [

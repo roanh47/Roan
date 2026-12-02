@@ -9,43 +9,43 @@ function event(seq: number, type: Event["type"], data: unknown): Event {
 }
 
 const events: Event[] = [
-  event(1, "session", { id: "s1", title: "Vraag over poorten" }),
-  event(2, "message", { text: "wat is 7412?", session: "s1" }),
-  event(3, "assistant", { text: "de peer-poort.", session: "s1" }),
-  event(4, "session_title", { session: "s1", title: "Poortvraag" }),
+  event(1, "session", { id: "s1", title: "Question about ports" }),
+  event(2, "message", { text: "what is 7412?", session: "s1" }),
+  event(3, "assistant", { text: "the peer port.", session: "s1" }),
+  event(4, "session_title", { session: "s1", title: "Port question" }),
 ];
 
 test("the export carries the renamed title and both voices", () => {
   const markdown = sessionMarkdown(events, "s1");
-  assert.ok(markdown.startsWith("# Poortvraag"));
+  assert.ok(markdown.startsWith("# Port question"));
   assert.ok(markdown.includes("## Owner"));
-  assert.ok(markdown.includes("wat is 7412?"));
+  assert.ok(markdown.includes("what is 7412?"));
   assert.ok(markdown.includes("## Roan"));
-  assert.ok(markdown.includes("de peer-poort."));
+  assert.ok(markdown.includes("the peer port."));
   assert.ok(markdown.endsWith("*1 messages — exported from the chain.*"));
 });
 
 test("an unknown session exports its id as the title, without lying about content", () => {
   const markdown = sessionMarkdown(events, "zz");
   assert.ok(markdown.startsWith("# Conversation"));
-  assert.ok(!markdown.includes("wat is 7412?"));
+  assert.ok(!markdown.includes("what is 7412?"));
 });
 
 const photoEvents: Event[] = [
-  event(1, "session", { id: "s1", title: "Met foto" }),
+  event(1, "session", { id: "s1", title: "With photo" }),
   event(2, "message", {
-    text: "kijk naar deze foto",
+    text: "look at this photo",
     session: "s1",
     image: { mime: "image/jpeg", data: "aGVsbG8" },
   }),
-  event(3, "assistant", { text: "Gevonden via de zoektool. Bron: https://nl.wikipedia.org/wiki/Hanze — meer staat in de bron.", session: "s1" }),
+  event(3, "assistant", { text: "Found via the search tool. Source: https://en.wikipedia.org/wiki/Hanseatic_League — more is in the source.", session: "s1" }),
 ];
 
 test("a photo becomes an attachment reference and the url a real link", () => {
   const markdown = sessionMarkdown(photoEvents, "s1");
   assert.ok(markdown.includes("![photo](attachments/e2.jpg)"));
-  assert.ok(markdown.includes("[https://nl.wikipedia.org/wiki/Hanze](https://nl.wikipedia.org/wiki/Hanze)"));
-  assert.ok(!markdown.includes("Bron: https://nl.wikipedia.org/wiki/Hanze —"));
+  assert.ok(markdown.includes("[https://en.wikipedia.org/wiki/Hanseatic_League](https://en.wikipedia.org/wiki/Hanseatic_League)"));
+  assert.ok(!markdown.includes("Source: https://en.wikipedia.org/wiki/Hanseatic_League —"));
 });
 
 test("sessionAttachments lists the photos ready to write", () => {
@@ -56,14 +56,14 @@ test("sessionAttachments lists the photos ready to write", () => {
 
 test("the header names the start, the model and the number of turns", () => {
   const named: Event[] = [
-    event(1, "session", { id: "s1", title: "Poortvraag", model: "stub-model" }),
-    event(2, "message", { text: "wat is 7412?", session: "s1" }),
-    event(3, "assistant", { text: "de peer-poort.", session: "s1" }),
+    event(1, "session", { id: "s1", title: "Port question", model: "stub-model" }),
+    event(2, "message", { text: "what is 7412?", session: "s1" }),
+    event(3, "assistant", { text: "the peer port.", session: "s1" }),
   ];
   const markdown = sessionMarkdown(named, "s1");
-  assert.ok(markdown.startsWith("# Poortvraag\n\n*Started 1970-01-01 00:00 UTC · 1 turn · model stub-model*\n\n"));
+  assert.ok(markdown.startsWith("# Port question\n\n*Started 1970-01-01 00:00 UTC · 1 turn · model stub-model*\n\n"));
   assert.ok(markdown.includes("## Owner"));
-  assert.ok(markdown.includes("de peer-poort."));
+  assert.ok(markdown.includes("the peer port."));
 });
 
 test("a header without a date or a model says only what it knows", () => {
@@ -77,8 +77,8 @@ test("a header without a date or a model says only what it knows", () => {
 });
 
 test("linkify leaves wired links alone and extension mapping is honest", () => {
-  assert.equal(linkify("zie [iets](https://voorbeeld.nl) hier"), "zie [iets](https://voorbeeld.nl) hier");
-  assert.equal(linkify("bron https://a.b/c en http://d.e"), "bron [https://a.b/c](https://a.b/c) en [http://d.e](http://d.e)");
+  assert.equal(linkify("see [something](https://example.com) here"), "see [something](https://example.com) here");
+  assert.equal(linkify("source https://a.b/c and http://d.e"), "source [https://a.b/c](https://a.b/c) and [http://d.e](http://d.e)");
   assert.equal(attachmentExtension("image/jpeg"), "jpg");
   assert.equal(attachmentExtension("IMAGE/WEBP"), "webp");
   assert.equal(attachmentExtension("rar"), "png");

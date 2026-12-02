@@ -189,7 +189,7 @@ export function Composer({ disabled, placeholder, onSend, onPickFile, prefill, c
       setValue("");
       return;
     }
-    onSend(text.length > 0 ? text : "[afbeelding]", image ?? undefined);
+    onSend(text.length > 0 ? text : "[image]", image ?? undefined);
     setValue("");
     setImage(null);
   }

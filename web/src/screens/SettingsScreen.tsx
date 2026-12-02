@@ -3,8 +3,7 @@ import type { ChangeEvent, CSSProperties, ReactElement } from "react";
 import { ModelPicker } from "../components/ModelPicker";
 import type { ModelOption } from "../components/ModelPicker";
 import { ProviderPicker } from "../components/ProviderPicker";
-import { defaultLocale, t } from "../i18n";
-import type { Locale } from "../i18n";
+import { t } from "../i18n";
 import { colors, fonts, radii, space } from "../theme";
 
 /** One provider plus the catalogue the daemon reported for it. */
@@ -24,7 +23,6 @@ export interface SettingsValue {
 export interface SettingsScreenProps {
   providers: readonly SettingsProvider[];
   value: SettingsValue;
-  locale?: Locale;
   saving?: boolean;
   error?: string | null;
   /** Called once with the whole draft; the host persists it and updates `value`. */
@@ -78,7 +76,6 @@ const save: CSSProperties = {
 export function SettingsScreen({
   providers,
   value,
-  locale = defaultLocale,
   saving = false,
   error = null,
   onSave,
@@ -120,18 +117,18 @@ export function SettingsScreen({
   return (
     <form
       className="settings-screen"
-      aria-label={t(locale, "settings.heading")}
+      aria-label={t("settings.heading")}
       style={shell}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
-      <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>{t(locale, "settings.heading")}</h1>
+      <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>{t("settings.heading")}</h1>
 
       <div style={grid}>
         <section style={pane}>
-          <h2 style={heading}>{t(locale, "settings.provider")}</h2>
+          <h2 style={heading}>{t("settings.provider")}</h2>
           {options.length === 0 ? (
             <p style={hint}>No providers available.</p>
           ) : (
@@ -142,7 +139,7 @@ export function SettingsScreen({
         </section>
 
         <section style={pane}>
-          <h2 style={heading}>{t(locale, "settings.model")}</h2>
+          <h2 style={heading}>{t("settings.model")}</h2>
           <p style={{ ...hint, marginTop: 0 }}>
             {draft.model || "Context window and price per 1M tokens"}
           </p>
@@ -157,7 +154,7 @@ export function SettingsScreen({
       </div>
 
       <section>
-        <h2 style={heading}>{t(locale, "settings.workspace")}</h2>
+        <h2 style={heading}>{t("settings.workspace")}</h2>
         <input
           style={input}
           type="text"
@@ -187,7 +184,7 @@ export function SettingsScreen({
         disabled={!canSave}
         style={{ ...save, opacity: canSave ? 1 : 0.5, cursor: canSave ? "pointer" : "default" }}
       >
-        {saving ? "Saving…" : t(locale, "settings.save")}
+        {saving ? "Saving…" : t("settings.save")}
       </button>
     </form>
   );

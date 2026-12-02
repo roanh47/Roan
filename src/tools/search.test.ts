@@ -90,9 +90,9 @@ describe("grep", () => {
 
   it("reports a missing path without throwing", async () => {
     await withTempDir(async (dir) => {
-      const missing = path.join(dir, "bestaat-niet");
+      const missing = path.join(dir, "does-not-exist");
 
-      const result = await grep("iets", missing);
+      const result = await grep("something", missing);
 
       assert.deepEqual(result.matches, []);
       assert.equal(typeof result.error, "string");

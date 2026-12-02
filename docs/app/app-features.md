@@ -1,155 +1,155 @@
-# App-functies: Hermes naast Roan
+# App features: Hermes alongside Roan
 
-Alleen wat je in de app zelf ziet en doet. Release-werk (MSIX, certificaten,
-update-feeds, ABI-splitsing) hoort hier niet — dat staat in `TODO.md`.
+Only what you see and do in the app itself. Release work (MSIX, certificates,
+update feeds, ABI splitting) does not belong here — that lives in `TODO.md`.
 
-Legenda: **ja** = werkt en is te bedienen · **deels** = de motor bestaat, het
-scherm of de bediening niet · **nee** = ontbreekt.
+Legend: **yes** = works and can be operated · **partly** = the engine exists, the
+screen or the controls do not · **no** = missing.
 
-## Gesprek
+## Conversation
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Streamend antwoord, markdown, codeblokken met kopieerknop | ja | ja |
-| Kopiëren, opnieuw genereren, bericht bewerken → vertakken | ja | deels (regenerate + rewind; bewerken niet) |
-| Bijlagen: foto's, bestanden, sleep-drop, plakken | ja | ja (foto's + workspace; > 8 MB niet) |
-| Bericht in de wachtrij tijdens een beurt | ja | deels (queue bestaat, niet in de app) |
-| Sturen tijdens een lopende beurt (steer) | ja | ja |
-| Stoppen, hervatten, onderbroken beurt herstellen | ja | ja |
-| Denkstatus ("Thinking…", fase, timer) | ja | ja |
-| **Redenering uitklappen (Thought-blok)** | ja | **nee** |
-| **Thinking level per gesprek (laag/normaal/hoog)** | ja | **deels** (mapping werkt, geen knop) |
-| **Plan mode met goedkeuring** | ja | ja |
-| Contextmeter / compacten | ja | deels (compacten werkt, geen meter) |
+| Streaming answer, markdown, code blocks with copy button | yes | yes |
+| Copy, regenerate, edit message → branch | yes | partly (regenerate + rewind; editing not) |
+| Attachments: photos, files, drag-and-drop, paste | yes | yes (photos + workspace; > 8 MB not) |
+| Message queued during a turn | yes | partly (queue exists, not in the app) |
+| Send during a running turn (steer) | yes | yes |
+| Stop, resume, recover an interrupted turn | yes | yes |
+| Thinking status ("Thinking…", phase, timer) | yes | yes |
+| **Expand reasoning (Thought block)** | yes | **no** |
+| **Thinking level per conversation (low/normal/high)** | yes | **partly** (mapping works, no button) |
+| **Plan mode with approval** | yes | yes |
+| Context meter / compaction | yes | partly (compaction works, no meter) |
 
-## Goedkeuring en veiligheid
+## Approval and safety
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Goedkeuringskaart met Approve/Deny per tool-call | ja | ja |
-| Aangeleerde toestemming per tool (blijft gelden) | ja | ja |
-| **Modus per gesprek: ask / auto-allow reads / plan only** | ja | **nee** |
-| **Policy echt vóór de tool-call** | ja | **nee** (`run_shell` gaat eromheen) |
-| Sandbox/container voor shell-werk | ja (docker, ssh, modal, daytona) | nee |
-| Volledige schijftoegang als instelling | ja (trusted dirs) | ja (`access.fullDisk`) |
-| Elevated/sudo via smalle allowlist | ja | ja (commando) |
+| Approval card with Approve/Deny per tool call | yes | yes |
+| Learned permission per tool (persists) | yes | yes |
+| **Mode per conversation: ask / auto-allow reads / plan only** | yes | **no** |
+| **Policy truly before the tool call** | yes | **no** (`run_shell` goes around it) |
+| Sandbox/container for shell work | yes (docker, ssh, modal, daytona) | no |
+| Full disk access as a setting | yes (trusted dirs) | yes (`access.fullDisk`) |
+| Elevated/sudo via a narrow allowlist | yes | yes (command) |
 
-## Gesprekken en geschiedenis
+## Conversations and history
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Lijst, zoeken, hernoemen | ja | ja |
-| **Archief en verwijderen als knop** | ja | **deels** (keten + tombstones, geen knop) |
-| **Semantisch zoeken over oude gesprekken** | ja | **nee** (substring) |
-| Checkpoints en terugspringen | ja | ja |
-| Exporteren (md/html/json) en delen | ja | deels (bestand ja, link nee) |
-| Tijdelijke chat die niets bewaart | ja | nee |
-| Hervatten op een ander device | — (uniek voor Roan) | ja |
+| List, search, rename | yes | yes |
+| **Archive and delete as a button** | yes | **partly** (chain + tombstones, no button) |
+| **Semantic search across old conversations** | yes | **no** (substring) |
+| Checkpoints and rewind | yes | yes |
+| Export (md/html/json) and share | yes | partly (file yes, link no) |
+| Temporary chat that saves nothing | yes | no |
+| Resume on another device | — (unique to Roan) | yes |
 
-## Modellen en kosten
+## Models and costs
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Provider-accounts en API-keys beheren in de app | ja | ja |
-| Modellenlijst live uit models.dev | ja | ja |
-| **Model per gesprek** | ja | **nee** (per device) |
-| **Fallback-model als de eerste faalt** | ja | **nee** |
-| **Kosten en tokens per beurt én per sessie/maand** | ja | deels (per beurt) |
-| Rollen: duur model voor de planner, goedkoop voor zijtaken | ja | ja |
+| Manage provider accounts and API keys in the app | yes | yes |
+| Live model list from models.dev | yes | yes |
+| **Model per conversation** | yes | **no** (per device) |
+| **Fallback model when the first fails** | yes | **no** |
+| **Costs and tokens per turn and per session/month** | yes | partly (per turn) |
+| Roles: expensive model for the planner, cheap for side tasks | yes | yes |
 
-## Gereedschap in de app
+## Tools in the app
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Tools-paneel met aan/uit per tool | ja | ja |
-| MCP-servers toevoegen, testen, tools zien | ja | deels (config + runtime; geen discovery) |
-| Skills: bladeren, installeren, zelf maken | ja | deels (index + voorstel; geen hub) |
-| **Slash-commando's in de composer** | ja | **deels** (parser + menu, niet gemount) |
-| **Command palette / sneltoetsen** | ja | **nee** |
-| Hooks (commando's op gebeurtenissen) | ja | deels (turn_start/end) |
-| **Policy-bestand per project** | ja | nee |
+| Tools panel with on/off per tool | yes | yes |
+| Add MCP servers, test them, see tools | yes | partly (config + runtime; no discovery) |
+| Skills: browse, install, create your own | yes | partly (index + proposal; no hub) |
+| **Slash commands in the composer** | yes | **partly** (parser + menu, not mounted) |
+| **Command palette / keyboard shortcuts** | yes | **no** |
+| Hooks (commands on events) | yes | partly (turn_start/end) |
+| **Policy file per project** | yes | no |
 
-## Geheugen en kennis
+## Memory and knowledge
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Memory-paneel: bekijken, aanpassen, wissen | ja | deels (memory-events + MEMORY.md) |
-| Automatisch feiten destilleren na een gesprek | ja | ja |
-| **Curator: opruimen en verouderde feiten voorstellen** | ja | **nee** |
-| Projecten met eigen instructies | ja | ja (AGENTS.md reist mee) |
-| Schrijfstijl-skill als bestand | ja | nee |
+| Memory panel: view, edit, clear | yes | partly (memory-events + MEMORY.md) |
+| Automatically distill facts after a conversation | yes | yes |
+| **Curator: clean up and propose outdated facts** | yes | **no** |
+| Projects with their own instructions | yes | yes (AGENTS.md travels along) |
+| Writing-style skill as a file | yes | no |
 
-## Automatisering
+## Automation
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Cron/achtergrondtaken met schema en paneel | ja | deels (scheduler; paneel niet gemount) |
-| Achtergrondprocessen met live output | ja | deels (proces-registry; geen paneel) |
-| **Push-notificaties als een taak klaar is** | ja | **nee** |
-| Goals en standing orders | ja | ja |
-| Webhooks in/uit | ja | deels (module; geen listener) |
+| Cron/background tasks with schedule and panel | yes | partly (scheduler; panel not mounted) |
+| Background processes with live output | yes | partly (process registry; no panel) |
+| **Push notifications when a task is done** | yes | **no** |
+| Goals and standing orders | yes | yes |
+| Webhooks in/out | yes | partly (module; no listener) |
 
-## Media en spraak
+## Media and speech
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Beeldgeneratie met resultaat als bijlage | ja | deels (providers; geen tool) |
-| Foto's analyseren (vision) | ja | ja |
-| Browsen op een pagina (klikken, lezen, screenshot) | ja | ja (CDP) |
-| Muis/toetsenbord op de desktop | ja | deels (grants; geen goedkeuringsscherm) |
-| Voorlezen (TTS) | ja | nee (module) |
-| Dicteren (STT in de composer) | ja | nee (module) |
-| Spraakgesprek (luisteren ↔ antwoorden) | ja | nee (lus zonder mic/speaker) |
+| Image generation with the result as an attachment | yes | partly (providers; no tool) |
+| Analyze photos (vision) | yes | yes |
+| Browse a page (click, read, screenshot) | yes | yes (CDP) |
+| Mouse/keyboard on the desktop | yes | partly (grants; no approval screen) |
+| Read aloud (TTS) | yes | no (module) |
+| Dictate (STT in the composer) | yes | no (module) |
+| Voice conversation (listen ↔ answer) | yes | no (loop without mic/speaker) |
 
-## Samenwerken en uitbreiden
+## Collaboration and extension
 
-| Functie | Hermes | Roan |
+| Feature | Hermes | Roan |
 |---|---|---|
-| Subagents met eigen context en samenvatting terug | ja | ja |
-| **Live transcript van een subagent** | ja | **nee** |
-| Kanban-bord voor taken | ja | nee |
-| **Meerdere profielen (geïsoleerde omgevingen)** | ja | **nee** |
-| Thema's/skins | ja | deels |
-| Insights/gebruiksdashboard | ja | nee |
+| Subagents with their own context and a summary back | yes | yes |
+| **Live transcript of a subagent** | yes | **no** |
+| Kanban board for tasks | yes | no |
+| **Multiple profiles (isolated environments)** | yes | **no** |
+| Themes/skins | yes | partly |
+| Insights/usage dashboard | yes | no |
 
-## De pagina's die Hermes' dashboard heeft (en Roan niet)
+## The pages Hermes' dashboard has (and Roan does not)
 
-Dit is de echte maat: het Hermes-dashboard is ingedeeld als pagina's die je als
-bestuurder van een agent nodig hebt. Links in de zijbalk, in deze volgorde:
+This is the real measure: the Hermes dashboard is organized as pages you need as
+the operator of an agent. Links in the sidebar, in this order:
 
-| Pagina | Wat je er doet | Roan |
+| Page | What you do there | Roan |
 |---|---|---|
-| Chat | het gesprek zelf | ja |
-| Sessions | zoeken, hervatten, archiveren, per sessie de bron zien | deels (geen archief, geen semantisch zoeken) |
-| Files | bestanden van de agent bekijken en openen | ja (file explorer) |
-| **Analytics** | tokens, kosten, gebruik per model en per dag | **nee** (alleen per beurt) |
-| Models | providers, keys, modellen, thinking levels per model | deels (keys + lijst; geen niveaus) |
-| **Logs** | de daemon-/agentlog lezen en filteren | **alleen een /log-endpoint**, geen pagina |
-| **Cron** | taken plannen, zien wanneer ze liepen, uitslag | **nee** (scheduler werkt, geen pagina) |
-| **Skills** | bladeren, installeren, zelf maken, aan/uit | **nee** (index + voorstel) |
-| **Plugins** | plugins zien, installeren, aan/uit | **nee** (loader, geen pagina) |
-| **MCP** | servers toevoegen, testen, hun tools zien | **nee** (config + runtime, geen beheer) |
-| Webhooks | in-/uitgaande hooks met signing | nee (module) |
-| Pairing | devices koppelen en intrekken | deels (join/invite) |
-| **Profiles** | meerdere geïsoleerde omgevingen naast elkaar | **nee** |
-| Config | alles wat de agent mag en doet | deels (losse schermen) |
-| Keys | sleutels per provider | ja |
-| System | versie, schijf, gezondheid, herstart | deels (About + opslag) |
+| Chat | the conversation itself | yes |
+| Sessions | search, resume, archive, see the source per session | partly (no archive, no semantic search) |
+| Files | view and open the agent's files | yes (file explorer) |
+| **Analytics** | tokens, costs, usage per model and per day | **no** (only per turn) |
+| Models | providers, keys, models, thinking levels per model | partly (keys + list; no levels) |
+| **Logs** | read and filter the daemon/agent log | **only a /log endpoint**, no page |
+| **Cron** | schedule tasks, see when they ran, results | **no** (scheduler works, no page) |
+| **Skills** | browse, install, create your own, on/off | **no** (index + proposal) |
+| **Plugins** | see, install, enable/disable plugins | **no** (loader, no page) |
+| **MCP** | add servers, test them, see their tools | **no** (config + runtime, no management) |
+| Webhooks | incoming/outgoing hooks with signing | no (module) |
+| Pairing | pair and revoke devices | partly (join/invite) |
+| **Profiles** | multiple isolated environments side by side | **no** |
+| Config | everything the agent may and does | partly (individual screens) |
+| Keys | keys per provider | yes |
+| System | version, disk, health, restart | partly (About + storage) |
 
-Wat daaruit volgt: Roan heeft de *chat* af, en mist de **acht pagina's waarmee je
-de agent bestuurt**: Analytics, Logs, Cron, Skills, Plugins, MCP, Webhooks,
-Profiles. Dat is precies het verschil tussen "een app die praat" en "een agent
-waar je de baas over bent".
+What follows from that: Roan has the *chat* finished, and lacks the **eight
+pages with which you manage the agent**: Analytics, Logs, Cron, Skills, Plugins,
+MCP, Webhooks, Profiles. That is exactly the difference between "an app that
+talks" and "an agent you are in charge of".
 
-## Wat er dus echt mist, in volgorde van impact
+## What is really missing, in order of impact
 
-1. **Redenering uitklappen** en **thinking level als knop** — het denkwerk is onzichtbaar.
-2. **Approval modes per gesprek** en **policy écht vóór de tool-call** — veiligheid is nu een scherm, geen grens.
-3. **Model per gesprek** en **fallback-model** — nu één model per device.
-4. **Kosten per sessie/maand** — je ziet alleen per beurt.
-5. **Archief/verwijderen als knop**, **semantisch zoeken**, **tijdelijke chats**.
-6. **Slash-commando's en command palette** — de parser ligt er, het scherm niet.
-7. **Memory-paneel** en **curator**.
-8. **Cron- en processenpanelen**, **push-notificaties**.
-9. **TTS/dicteren/spraakgesprek** — de motoren staan er, de audio niet.
-10. **Subagent-transcript**, **kanban**, **profielen**, **skills-hub**.
+1. **Expand reasoning** and **thinking level as a button** — the thinking is invisible.
+2. **Approval modes per conversation** and **policy truly before the tool call** — safety is now a screen, not a boundary.
+3. **Model per conversation** and **fallback model** — now one model per device.
+4. **Costs per session/month** — you only see per turn.
+5. **Archive/delete as a button**, **semantic search**, **temporary chats**.
+6. **Slash commands and command palette** — the parser exists, the screen does not.
+7. **Memory panel** and **curator**.
+8. **Cron and process panels**, **push notifications**.
+9. **TTS/dictation/voice conversation** — the engines are there, the audio is not.
+10. **Subagent transcript**, **kanban**, **profiles**, **skills hub**.

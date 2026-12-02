@@ -48,7 +48,7 @@ test("all five sync states come out of one tree", () => {
     chainEvents: [
       chain(1, { op: "put", path: "synced-notes.md", content: "hallo", hash: "h1" }),
       chain(2, { op: "put", path: "edited.md", content: "older", hash: "h-old" }),
-      chain(3, { op: "put", path: "notes.md", content: "mijn", hash: "h9" }),
+      chain(3, { op: "put", path: "notes.md", content: "mine", hash: "h9" }),
       chain(4, { op: "put", path: "from-phone.csv", blobHash: "ph1", bytes: 40 }, "phone"),
     ],
   });
@@ -191,9 +191,9 @@ test("a delete in the chain makes the local copy local again, and hides the remo
 
   assert.equal(row(folder(built.nodes, SELF, "synced").entries, "weg.md").status, "local");
   const phone = tree({
-    chainEvents: [chain(1, { op: "put", path: "tijdelijk.md", hash: "t" }, "phone"), chain(2, { op: "delete", path: "tijdelijk.md" }, "phone")],
+    chainEvents: [chain(1, { op: "put", path: "temporary.md", hash: "t" }, "phone"), chain(2, { op: "delete", path: "temporary.md" }, "phone")],
   });
-  assert.equal(folder(phone.nodes, SELF, "synced").entries.some((entry) => entry.path === "tijdelijk.md"), false);
+  assert.equal(folder(phone.nodes, SELF, "synced").entries.some((entry) => entry.path === "temporary.md"), false);
 });
 
 test("a folder wears the most notable status inside it", () => {
@@ -217,30 +217,30 @@ test("a folder wears the most notable status inside it", () => {
 test("without a hash the listing compares sizes, and says nothing it cannot know", () => {
   const built = tree({
     synced: [
-      { path: "gelijk.md", kind: "file", bytes: 5 },
+      { path: "same.md", kind: "file", bytes: 5 },
       { path: "anders.md", kind: "file", bytes: 5 },
     ],
     chainEvents: [
-      chain(1, { op: "put", path: "gelijk.md", hash: "g", bytes: 5 }),
+      chain(1, { op: "put", path: "same.md", hash: "g", bytes: 5 }),
       chain(2, { op: "put", path: "anders.md", hash: "a", bytes: 6 }),
     ],
   });
 
   const entries = folder(built.nodes, SELF, "synced").entries;
-  assert.equal(row(entries, "gelijk.md").status, "synced");
+  assert.equal(row(entries, "same.md").status, "synced");
   assert.equal(row(entries, "anders.md").status, "pending");
 });
 
 test("the summary counts files once and conflicts at their base", () => {
   const built = tree({
     synced: [
-      { path: "een.md", kind: "file", bytes: 1, hash: "1" },
+      { path: "one.md", kind: "file", bytes: 1, hash: "1" },
       { path: "twee.md", kind: "file", bytes: 1, hash: "2" },
       { path: "twee.md.conflict-pc-9", kind: "file", bytes: 1, hash: "3" },
       { path: "drie.md", kind: "file", bytes: 1, hash: "4" },
       { path: "map", kind: "dir" },
     ],
-    chainEvents: [chain(1, { op: "put", path: "een.md", hash: "1" })],
+    chainEvents: [chain(1, { op: "put", path: "one.md", hash: "1" })],
   });
 
   assert.deepEqual(summariseTree(folder(built.nodes, SELF, "synced").entries), {

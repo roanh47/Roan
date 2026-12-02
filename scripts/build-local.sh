@@ -1,8 +1,8 @@
 #!/bin/bash
-# Bouwt Roan lokaal op de server: eerst de Linux-AppImage, dan de apk.
+# Builds Roan locally on the server: the Linux AppImage first, then the apk.
 #
-# Bedoeld voor een versie die nog niet naar GitHub mag. De bestanden komen in
-# local/builds en worden via Filebrowser geserveerd.
+# Meant for a version that may not go to GitHub yet. The files land in
+# local/builds and are served through Filebrowser.
 #
 #   scripts/build-local.sh
 set -euo pipefail
@@ -16,11 +16,11 @@ mkdir -p "$OUT"
 export TAURI_SIGNING_PRIVATE_KEY="$(cat "$HOME/.tauri/roan.key")"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat "$HOME/.tauri/roan-pass.txt")"
 
-echo "== web bouwen"
+echo "== building web"
 npm --prefix web ci --no-audit --no-fund >/dev/null
 npm --prefix web run build
 
-echo "== agent bouwen"
+echo "== building agent"
 npm ci --no-audit --no-fund >/dev/null
 npm run build | tail -2
 node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
@@ -39,16 +39,16 @@ export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v
 if [ ! -d src-tauri/gen/android ]; then
   npx tauri android init --ci
 fi
-# De telefoon is een node: libnode plus de daemon-bundel erin, anders start er
-# op Android niets en kun je daar geen keten beginnen.
+# The phone is a node: libnode plus the daemon bundle inside, otherwise nothing
+# starts on Android and you cannot begin a chain there.
 ./scripts/android-daemon.sh ${ROAN_ANDROID_ABIS:-arm64-v8a}
 npx tauri android build --apk --debug --ci --split-per-abi 2>&1 | tail -20
-# Eén apk per ABI; de telefoon is arm64 en dat is de enige met libnode erin.
+# One apk per ABI; the phone is arm64 and that is the only one with libnode in it.
 APK="$(find src-tauri/gen/android/app/build/outputs/apk -path '*arm64*' -name '*.apk' | head -n 1)"
 [ -n "$APK" ] || APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
 cp "$APK" "$OUT/Roan-${VERSION}-arm64.apk"
 [ -f "$APK.sig" ] && cp "$APK.sig" "$OUT/Roan-${VERSION}.apk.sig"
 
 echo
-echo "== klaar"
+echo "== done"
 ls -lh "$OUT"

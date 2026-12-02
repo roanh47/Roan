@@ -21,22 +21,22 @@ export const included: readonly BackupEntry[] = Object.freeze([
   {
     path: "env/snapshot.json",
     label: "Environment snapshot",
-    reason: "Reproduceert de machine waarop een turn liep.",
+    reason: "Reproduces the machine a turn ran on.",
   },
   {
     path: "sessions/",
     label: "Sessions",
-    reason: "Gespreksgeschiedenis is het werk zelf.",
+    reason: "Conversation history is the work itself.",
   },
   {
     path: "skills/",
     label: "Skills",
-    reason: "Eigen procedures zijn duur om opnieuw te leren.",
+    reason: "Own procedures are expensive to learn again.",
   },
   {
     path: "config/",
     label: "Config",
-    reason: "Instellingen zonder de bijbehorende sleutels.",
+    reason: "Settings without the keys that belong to them.",
   },
 ]);
 
@@ -45,22 +45,22 @@ export const neverIncluded: readonly BackupEntry[] = Object.freeze([
   {
     path: "secrets/",
     label: "Secret store",
-    reason: "Bevat wachtwoorden en privésleutels.",
+    reason: "Contains passwords and private keys.",
   },
   {
     path: "secrets/api-keys.json",
     label: "API keys",
-    reason: "Een back-upkopie is een tweede lek.",
+    reason: "A backup copy is a second leak.",
   },
   {
     path: "secrets/tokens/",
     label: "Tokens",
-    reason: "Sessie- en OAuth-tokens verlopen, maar lekken blijft mogelijk.",
+    reason: "Session and OAuth tokens expire, but they can still leak.",
   },
   {
     path: "logs/",
     label: "Logs",
-    reason: "Kunnen per ongeluk tokens of inhoud bevatten en groeien onbeperkt.",
+    reason: "Can accidentally contain tokens or content, and grow without limit.",
   },
 ]);
 

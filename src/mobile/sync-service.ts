@@ -106,8 +106,8 @@ export function buildSyncServicePlan(input: SyncServicePlanInput): SyncServicePl
     foregroundServiceType: "dataSync",
     channelId,
     notification: {
-      titleTemplate: "Roan — sync actief",
-      bodyTemplate: "{} keten-updates in de wachtrij",
+      titleTemplate: "Roan — sync active",
+      bodyTemplate: "{} chain updates queued",
     },
     startActions: {
       "chain-changed": "com.roan.action.CHAIN_CHANGED",

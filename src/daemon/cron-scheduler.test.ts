@@ -121,7 +121,7 @@ test("a disabled job never fires", async () => {
 });
 
 test("a job with an unreadable schedule is skipped and logged", async () => {
-  const { scheduler, runs, logged, clock } = harness([job("bad", "elke dag om 7 uur")]);
+  const { scheduler, runs, logged, clock } = harness([job("bad", "every day at 7 o'clock")]);
   await scheduler.tick();
   clock.advance(10 * 24 * 60 * MINUTE);
   assert.deepEqual(await scheduler.tick(), []);

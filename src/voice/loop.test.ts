@@ -94,9 +94,9 @@ describe("the voice conversation loop", () => {
     const rec = recorder();
     const ear = pendingListen();
     const loop = createVoiceLoop({
-      stt: sttStub("nooit"),
+      stt: sttStub("never"),
       tts: ttsStub(),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: ear.listen,
       onState: rec.onState,
     });
@@ -120,7 +120,7 @@ describe("the voice conversation loop", () => {
     const rec = recorder();
     const heard: string[] = [];
     const played: string[] = [];
-    const stt = sttStub("zet de lamp aan");
+    const stt = sttStub("turn on the lamp");
     const tts = ttsStub();
     const ear = queuedListen([AUDIO, null]);
 
@@ -129,7 +129,7 @@ describe("the voice conversation loop", () => {
       tts,
       turn: async (transcript: string) => {
         heard.push(transcript);
-        return "  gedaan  ";
+        return "  done  ";
       },
       listen: ear.listen,
       onState: rec.onState,
@@ -139,11 +139,11 @@ describe("the voice conversation loop", () => {
     const end = await loop.start();
     assert.equal(end.reason, "no-audio");
     assert.equal(end.turns, 1);
-    assert.deepEqual(heard, ["zet de lamp aan"]);
+    assert.deepEqual(heard, ["turn on the lamp"]);
     assert.deepEqual(stt.calls, [AUDIO]);
     // The reply reaches the provider trimmed, and the same text reaches playback.
-    assert.deepEqual(tts.spoken, ["gedaan"]);
-    assert.deepEqual(played, ["gedaan"]);
+    assert.deepEqual(tts.spoken, ["done"]);
+    assert.deepEqual(played, ["done"]);
     assert.deepEqual(rec.states, ["listening", "thinking", "speaking", "listening", "idle"]);
     assert.equal(ear.calls(), 2);
     assert.equal(loop.turns, 1);
@@ -158,7 +158,7 @@ describe("the voice conversation loop", () => {
       tts,
       turn: async () => {
         turned += 1;
-        return "nooit";
+        return "never";
       },
       listen: queuedListen([AUDIO, AUDIO]).listen,
       onState: rec.onState,
@@ -224,7 +224,7 @@ describe("the voice conversation loop", () => {
           return AUDIO;
         },
       },
-      turn: async () => "even geduld",
+      turn: async () => "one moment",
       listen: ear.listen,
       onState: rec.onState,
       onSpeech: () => {
@@ -251,9 +251,9 @@ describe("the voice conversation loop", () => {
   it("refuses a second start while one is running", async () => {
     const ear = pendingListen();
     const loop = createVoiceLoop({
-      stt: sttStub("nooit"),
+      stt: sttStub("never"),
       tts: ttsStub(),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: ear.listen,
     });
 
@@ -269,9 +269,9 @@ describe("the voice conversation loop", () => {
     const rec = recorder();
     const ear = queuedListen([AUDIO]);
     const loop = createVoiceLoop({
-      stt: sttStub("nooit", false),
+      stt: sttStub("never", false),
       tts: ttsStub(),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: ear.listen,
       onState: rec.onState,
     });
@@ -284,9 +284,9 @@ describe("the voice conversation loop", () => {
     assert.equal(loop.state, "idle");
 
     const noSpeaker = createVoiceLoop({
-      stt: sttStub("nooit"),
+      stt: sttStub("never"),
       tts: ttsStub(false),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: ear.listen,
     });
     const other = await noSpeaker.start();
@@ -297,9 +297,9 @@ describe("the voice conversation loop", () => {
 
   it("ends with the reason for a failed listen, turn, or empty reply", async () => {
     const failingListen = createVoiceLoop({
-      stt: sttStub("nooit"),
+      stt: sttStub("never"),
       tts: ttsStub(),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: async () => {
         throw new Error("ear: the microphone vanished");
       },
@@ -378,9 +378,9 @@ describe("the voice conversation loop", () => {
 
   it("a stop before start is a no-op", () => {
     const loop = createVoiceLoop({
-      stt: sttStub("nooit"),
+      stt: sttStub("never"),
       tts: ttsStub(),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: async () => null,
     });
     loop.stop();
@@ -390,9 +390,9 @@ describe("the voice conversation loop", () => {
 
   it("refuses a maxTurns that cannot make sense", () => {
     const base = {
-      stt: sttStub("nooit"),
+      stt: sttStub("never"),
       tts: ttsStub(),
-      turn: async () => "nooit",
+      turn: async () => "never",
       listen: async () => null,
     };
     assert.throws(() => createVoiceLoop({ ...base, maxTurns: 0 }), /maxTurns must be a positive integer/);

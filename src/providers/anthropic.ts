@@ -109,7 +109,7 @@ function mapMessages(messages: ChatMessage[]): {
     const text =
       typeof msg.content === "string"
         ? msg.content
-        : (msg.content ?? []).map((part) => (part.type === "text" ? part.text : "[afbeelding]")).join("\n");
+        : (msg.content ?? []).map((part) => (part.type === "text" ? part.text : "[image]")).join("\n");
 
     if (msg.role === "system") {
       if (text !== "") systemParts.push(text);

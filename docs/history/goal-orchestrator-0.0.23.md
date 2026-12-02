@@ -1,57 +1,57 @@
-# Het orchestrator-commando — één paste, alle 34 features erin
+# The orchestrator command — one paste, all 34 features in it
 
-Self-contained: de features staan in het commando zelf. `docs/goals-0.0.23.md`
-blijft alleen als naslag; dit commando heeft niets anders nodig.
+Self-contained: the features are in the command itself. `docs/goals-0.0.23.md`
+remains only as reference; this command needs nothing else.
 
 ```
-Roan 0.0.23 in één run: jij bent de orchestrator. Je laat 34 features bouwen door subagents, golf voor golf, en je neemt niets als klaar aan voordat het bewijs groen is. Repo /home/roan/Roan. Geen push, geen tag, geen emulator behalve bij feature 33.
+Roan 0.0.23 in one run: you are the orchestrator. You have 34 features built by subagents, wave by wave, and you accept nothing as done before the proof is green. Repo /home/roan/Roan. No push, no tag, no emulator except with feature 33.
 
-Jij implementeert zelf niets, behalve integratiefixes die geen enkel kind kan doen (noteer die als zodanig). Je houdt docs/goals-progress.md bij: per feature status (pending / in-progress / done / blocked), nieuwe tests, pogingen, en bij blocked de reden.
+You implement nothing yourself, except integration fixes that no child can do (note them as such). You keep docs/goals-progress.md up to date: per feature the status (pending / in-progress / done / blocked), new tests, attempts, and for blocked the reason.
 
-De 34 features (de "klaar als" is de acceptatie, niets meer en niets minder):
+The 34 features (the "done when" is the acceptance, nothing more and nothing less):
 
-1. Sync-terugstroom — lokaal geappende events na een join moeten bij de joiner aankomen; klaar als drie wegwerp-daemons elkaars tak in hun eigen keten-DB hebben en de mirror-order per node klopt. Plus presence: de eigen node mag niet "offline" staan terwijl de daemon draait.
-2. Seq-hergroepering — deterministische volgorde (ts, nodeId, id) zodat N nodes convergeren; klaar als tests met 3 en 4 gelijktijdige schrijvers identieke ketens opleveren.
-3. Updater met feed — latest.json + updatebundel lokaal geserveerd; updater ziet, downloadt, installeert, herstart; klaar als feed-parse-tests groen zijn en de UI onbereikbaarheid eerlijk toont.
-4. Installers en signing — de Linux AppImage echt starten; keystore-script en checklist voor Windows/macOS (zonder secrets te loggen); klaar als de AppImage draait en docs/release.md klopt.
-5. Plan mode — read-only plan met goedkeuring; klaar als schrijvende tools geblokkeerd zijn tot approve en daarna weer werken.
-6. Auto-memory — na sessie-einde maximaal drie feiten destilleren als memory-events met dedupe; MEMORY.md vouwt eruit; klaar als distillatie-, dedupe- en vouwtest groen zijn.
-7. Goals en standing orders — goal-event, paneel, en de goal gaat mee als context bij een nieuwe sessie; klaar als hij vouwt, meekomt en sluit.
-8. Effort levels — laag/normaal/hoog per gesprek naar de provider waar die het ondersteunt; klaar als de mapping per provider getest is en onbekende providers het negeren.
-9. Kosten en tokens — usage per beurt in turn_end, zichtbaar onder het antwoord en als sessietotaal; klaar als usage vouwt en onbekende usage geen regel geeft.
-10. Achtergrondtaken — cron aansluiten met schema, paneel en een run als aparte sessie plus notificatie; klaar als schema-parse en run-sessie getest zijn.
-11. Spraak invoer — mic-knop en een lokale STT-provider via dezelfde pluginvorm als web; klaar als provider-selectie en de eerlijke fout zonder mic getest zijn.
-12. Import — AGENTS.md, CLAUDE.md, .cursorrules en OpenClaw-bestanden importeren als env-snapshot zonder iets te overschrijven; klaar als parser- en snapshot-test groen zijn.
-13. Steer mid-turn — een bericht toevoegen aan een lopende beurt na de laatste tool-call; klaar als de steer aankomt en de rolvolgorde geldig blijft.
-14. Deep research — meerdere zoekopdrachten, pagina's lezen, bronnen met citaten en een rapport als artifact, begrensd; klaar als de planner-lus met een stub-provider groen is.
-15. Device control — een commando op een eigen node via de peer-verbinding met allowlist en goedkeuring; klaar als een actie zonder goedkeuring geweigerd wordt.
-16. Zijvragen en queueing — een vraag zonder de hoofdcontext te vervuilen, en berichten in een wachtrij tijdens een beurt; klaar als queue-volgorde en context-isolatie getest zijn.
-17. Delen en exporteren — een zelfstandige HTML-export naast de keten en de markdown-export met kop; klaar als de export alleen het gesprek bevat en geen secrets.
-18. Archief en tijdelijke chats — archief, tombstone bij verwijderen, ephemeral chats; klaar als ephemeral niets publiceert en een tombstone verbergt zonder te wissen.
-19. Veiligheid — OS-sandbox voor run_shell waar beschikbaar, elevated execution met audit-event, en tool-resultaten gemarkeerd als data; klaar als alle drie de lagen getest zijn, inclusief een kwaadaardige pagina.
-20. Kennis — memory-zoek over de chain-DB met bron, en projecten als map plus instructies in de env-snapshot; klaar als zoekresultaten een bron hebben en de projectcontext in de prompt staat.
-21. Commando's en hooks — command-events met prompt, en plugin-hooks (pre/post tool, pre/post turn); klaar als een commando expandeert en een kapotte hook de beurt niet breekt.
-22. Server en SDK — de control-API met versie en auth gedocumenteerd, een typed client in de repo, en deferred tools; klaar als de SDK tegen een wegwerp-daemon werkt en een deferred schema resolvet.
-23. Leren en rollen — een skill-voorstel dat pas na goedkeuring actief wordt, planner- en uitvoerder-model per taak, een goedkoop model voor zijtaken; klaar als het voorstel inactief blijft tot approve en de rolkeuze per taak werkt.
-24. Browser — CDP: navigeren, lezen, klikken, screenshot; klaar als het tegen een lokale testpagina werkt en zonder browser een eerlijke fout geeft.
-25. Computer use — screenshot en muis/toetsenbord alleen met een grant-event per sessie; klaar als een actie zonder grant geweigerd wordt.
-26. Generatie — beeldgeneratie via de pluginvorm met resultaat als bijlage, video en muziek als aparte capability; klaar als provider-selectie en bijlage-landing getest zijn.
-27. Spraakgesprek — STT plus TTS in een lus die na elk antwoord weer luistert, altijd stopbaar; klaar als de lus start en stopt en een falende TTS eerlijk meldt.
-28. Werkplek — de workspace bekijken en openen in de app, en een analyse-tool die CSV/JSON leest en een chart-spec teruggeeft; klaar als paden buiten de workspace geweigerd worden en de chart-spec parset.
-29. Code en git — code-intelligentie of een eerlijke "niet beschikbaar", diffs in de UI, een git-paneel, worktree-isolatie en CI-status; klaar als diff-render en git-status-parse getest zijn.
-30. Surfaces — CLI/TUI over de control-socket, headless scripting, keybinds, natuurlijke-taal config, accessibility, deep links en artifacts; klaar als CLI-parse en deeplink-router getest zijn.
-31. Koppelingen — een signed inkomende webhook, een uitgaande webhook bij sessie-einde, een GitHub read-only connector met token in secrets, en een A2A-stub met uitleg; klaar als de signature-check werkt en een token nooit gelogd wordt.
-32. Opruimen en docs — TODO.md en docs/feature-groups.md naar de echte stand, dode code weg, elke plugin gedocumenteerd; klaar als de suites groen zijn en de docs kloppen.
-33. Bewijsronde — emulator plus mocks, zeven screenshots (web-zoek met bron, foto, blob-bestand boven 512 kB terug via adb, auto-titel, eigen bericht bewerken, MCP met approval, Sync met twee nodes), apk 0.0.23 arm64 met md5, en telefoon-sync in beide richtingen.
-34. Eindrapport — per feature één regel met bewijs, wat open bleef, de feature-groups-stand, links, en de melding dat er niets gepusht is.
+1. Sync backflow — locally appended events after a join must reach the joiner; done when three throwaway daemons have each other's branch in their own chain DB and the mirror order per node is correct. Plus presence: the own node may not show "offline" while the daemon is running.
+2. Seq regrouping — deterministic order (ts, nodeId, id) so that N nodes converge; done when tests with 3 and 4 simultaneous writers produce identical chains.
+3. Updater with feed — latest.json + update bundle served locally; updater sees, downloads, installs, restarts; done when feed parse tests are green and the UI shows unreachability honestly.
+4. Installers and signing — really start the Linux AppImage; keystore script and checklist for Windows/macOS (without logging secrets); done when the AppImage runs and docs/release.md is correct.
+5. Plan mode — read-only plan with approval; done when writing tools are blocked until approve and work again after.
+6. Auto-memory — after session end distill at most three facts as memory events with dedupe; MEMORY.md folds from them; done when the distillation, dedupe and fold tests are green.
+7. Goals and standing orders — goal event, panel, and the goal travels along as context on a new session; done when it folds, comes along and closes.
+8. Effort levels — low/normal/high per conversation to the provider where it supports it; done when the mapping per provider is tested and unknown providers ignore it.
+9. Cost and tokens — usage per turn in turn_end, visible under the answer and as a session total; done when usage folds and unknown usage gives no line.
+10. Background tasks — wire cron with a schedule, panel and a run as a separate session plus notification; done when schedule parse and run session are tested.
+11. Voice input — mic button and a local STT provider via the same plugin shape as web; done when provider selection and the honest error without a mic are tested.
+12. Import — import AGENTS.md, CLAUDE.md, .cursorrules and OpenClaw files as an env snapshot without overwriting anything; done when the parser and snapshot test are green.
+13. Steer mid-turn — add a message to a running turn after the last tool call; done when the steer arrives and the role order stays valid.
+14. Deep research — multiple search queries, reading pages, sources with citations and a report as an artifact, bounded; done when the planner loop with a stub provider is green.
+15. Device control — a command on an own node via the peer connection with allowlist and approval; done when an action without approval is refused.
+16. Side questions and queueing — a question without polluting the main context, and messages in a queue during a turn; done when queue order and context isolation are tested.
+17. Sharing and exporting — a standalone HTML export next to the chain and the markdown export with a header; done when the export contains only the conversation and no secrets.
+18. Archive and temporary chats — archive, tombstone on delete, ephemeral chats; done when ephemeral publishes nothing and a tombstone hides without erasing.
+19. Safety — OS sandbox for run_shell where available, elevated execution with audit event, and tool results marked as data; done when all three layers are tested, including a malicious page.
+20. Knowledge — memory search over the chain DB with source, and projects as a folder plus instructions in the env snapshot; done when search results have a source and the project context is in the prompt.
+21. Commands and hooks — command events with prompt, and plugin hooks (pre/post tool, pre/post turn); done when a command expands and a broken hook does not break the turn.
+22. Server and SDK — the control API with version and auth documented, a typed client in the repo, and deferred tools; done when the SDK works against a throwaway daemon and a deferred schema resolves.
+23. Learning and roles — a skill proposal that only becomes active after approval, planner and executor model per task, a cheap model for side tasks; done when the proposal stays inactive until approve and the role choice per task works.
+24. Browser — CDP: navigate, read, click, screenshot; done when it works against a local test page and gives an honest error without a browser.
+25. Computer use — screenshot and mouse/keyboard only with a grant event per session; done when an action without a grant is refused.
+26. Generation — image generation via the plugin shape with the result as an attachment, video and music as a separate capability; done when provider selection and attachment landing are tested.
+27. Voice conversation — STT plus TTS in a loop that listens again after every answer, always stoppable; done when the loop starts and stops and a failing TTS reports honestly.
+28. Workplace — view and open the workspace in the app, and an analysis tool that reads CSV/JSON and returns a chart spec; done when paths outside the workspace are refused and the chart spec parses.
+29. Code and git — code intelligence or an honest "not available", diffs in the UI, a git panel, worktree isolation and CI status; done when diff render and git status parse are tested.
+30. Surfaces — CLI/TUI over the control socket, headless scripting, keybinds, natural-language config, accessibility, deep links and artifacts; done when CLI parse and deeplink router are tested.
+31. Connections — a signed incoming webhook, an outgoing webhook at session end, a GitHub read-only connector with token in secrets, and an A2A stub with explanation; done when the signature check works and a token is never logged.
+32. Cleanup and docs — TODO.md and docs/feature-groups.md to the real state, dead code gone, every plugin documented; done when the suites are green and the docs are correct.
+33. Proof round — emulator plus mocks, seven screenshots (web search with source, photo, blob file above 512 kB back via adb, auto-title, edit own message, MCP with approval, Sync with two nodes), apk 0.0.23 arm64 with md5, and phone sync in both directions.
+34. Final report — one line with proof per feature, what stayed open, the feature-groups state, links, and the notice that nothing has been pushed.
 
-Werkwijze:
-1. Golfindeling met niet-overlappende bestandsgebieden, maximaal 5 subagents per golf: 1-4, 5-10, 11-15, 16-18, 19-23, 24-27, 28-31, 32. Dezelfde module nooit twee kinderen tegelijk.
-2. Elke subagent krijgt zijn featuretekst hierboven letterlijk, zijn bestandsgebied, en dit contract: "Je bent pas klaar als de klaar-als-regel aantoonbaar groen is: nieuwe tests plus `npx tsc -p tsconfig.json --noEmit`, `npm run build`, `node --test $(find dist -name \"*.test.js\")`, `npx tsx --test tests/*.test.ts`, en `cd web && npx tsc -p tsconfig.json --noEmit && npx vitest run`, met echte output in je rapport. Blijf binnen je gebied. Geen push, geen tag, geen emulator, geen apk. Rapporteer pas DONE bij groene output, anders NOT DONE met de exacte fout."
-3. Na elke golf verifieer je zelf: suites draaien, `git diff --stat` bekijken, de nieuwe tests nalezen en de klaar-als-regel per feature herhalen. Faalt er iets, spawn een fix-subagent met de exacte fout, maximaal drie pogingen per feature; daarna blocked met reden en door naar de volgende golf. Nooit stilzwijgend goedkeuren.
-4. Ledger na elke golf bijwerken en lokaal committen (`git add -A && git commit`). Nooit pushen.
-5. Feature 33 en 34 mogen als subagent, maar jij controleert de artefacten zelf: bestanden bestaan, md5 klopt, screenshots staan op schijf.
-6. Eindlevering: docs/goals-progress.md met de definitieve stand, het eindrapport, en 3 regels status (wat werkt / wat niet / wat ik moet weten) plus hoeveel features blocked zijn en waarom.
+Method:
+1. Wave layout with non-overlapping file areas, at most 5 subagents per wave: 1-4, 5-10, 11-15, 16-18, 19-23, 24-27, 28-31, 32. Never the same module with two children at once.
+2. Every subagent gets its feature text above verbatim, its file area, and this contract: "You are only done when the done-when rule is demonstrably green: new tests plus `npx tsc -p tsconfig.json --noEmit`, `npm run build`, `node --test $(find dist -name \"*.test.js\")`, `npx tsx --test tests/*.test.ts`, and `cd web && npx tsc -p tsconfig.json --noEmit && npx vitest run`, with real output in your report. Stay within your area. No push, no tag, no emulator, no apk. Report DONE only with green output, otherwise NOT DONE with the exact error."
+3. After every wave you verify yourself: run the suites, look at `git diff --stat`, read the new tests and repeat the done-when rule per feature. If something fails, spawn a fix subagent with the exact error, at most three attempts per feature; after that blocked with a reason and on to the next wave. Never approve silently.
+4. Update the ledger after every wave and commit locally (`git add -A && git commit`). Never push.
+5. Feature 33 and 34 may go as a subagent, but you check the artifacts yourself: files exist, md5 is correct, screenshots are on disk.
+6. Final delivery: docs/goals-progress.md with the definitive state, the final report, and 3 lines of status (what works / what does not / what I should know) plus how many features are blocked and why.
 
-Je werkt zelfstandig, zonder mij iets te vragen; meld alleen echte blokkades. Geen push, geen tag. AAN HET EINDE VAN DEZE RUN: 3 regels status. Geen volgend /goal — deze run is de dag.
+You work independently, without asking me anything; report only real blockers. No push, no tag. AT THE END OF THIS RUN: 3 lines of status. No next /goal — this run is the day.
 ```

@@ -1,12 +1,12 @@
 #!/bin/bash
-# Bouwt de dmg met een "RUN THIS FIRST" bestand erin.
+# Builds the dmg with a "RUN THIS FIRST" file inside.
 #
-# Tauri's eigen dmg-bundler zet alleen de app en een snelkoppeling naar
-# Applications in het venster. Dat is precies waarom een ongetekende app op een
-# verse Mac blijft hangen op "beschadigd". Deze dmg zet er een .command bij dat
-# de app kopieert, de quarantine-vlag weghaalt en hem opent.
+# Tauri's own dmg bundler puts only the app and a shortcut to Applications in
+# the window. That is exactly why an unsigned app on a fresh Mac stays stuck on
+# "damaged". This dmg adds a .command file that copies the app, removes the
+# quarantine flag and opens it.
 #
-# Alleen op macOS te draaien, na `tauri build --bundles app`.
+# Run only on macOS, after `tauri build --bundles app`.
 #
 #   scripts/dmg/build-dmg.sh 0.0.2
 set -euo pipefail
@@ -18,7 +18,7 @@ STAGE="$ROOT/.dmg-stage"
 OUT="$ROOT/local/builds"
 NAME="Roan-${VERSION}-arm64"
 
-test -d "$APP" || { echo "geen app-bundel op $APP, bouw eerst --bundles app"; exit 1; }
+test -d "$APP" || { echo "no app bundle at $APP; build --bundles app first"; exit 1; }
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE" "$OUT"
@@ -28,7 +28,7 @@ cp "$ROOT/scripts/dmg/RUN THIS FIRST.command" "$STAGE/RUN THIS FIRST.command"
 chmod +x "$STAGE/RUN THIS FIRST.command"
 ln -s /Applications "$STAGE/Applications"
 
-# De app moet na het kopiëren nog steeds een geldige handtekening hebben.
+# The app must still have a valid signature after copying.
 codesign --force --deep --sign - "$STAGE/Roan.app"
 
 rm -f "$OUT/$NAME.dmg"
@@ -41,5 +41,5 @@ hdiutil create \
   "$OUT/$NAME.dmg"
 
 rm -rf "$STAGE"
-echo "geschreven: $OUT/$NAME.dmg"
+echo "wrote: $OUT/$NAME.dmg"
 ls -lh "$OUT/$NAME.dmg"

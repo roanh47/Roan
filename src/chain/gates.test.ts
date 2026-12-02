@@ -10,40 +10,40 @@ function event(seq: number, type: EventType, data: unknown): Event {
 
 test("mcp servers fold newest config per id", () => {
   const events = [
-    event(1, "mcp_server", { id: "bewijs", label: "Bewijsserver", transport: "http", url: "http://127.0.0.1:9701/mcp" }),
-    event(2, "mcp_server", { id: "tweede", transport: "stdio", command: "npx iets", enabled: false }),
-    event(3, "mcp_server", { id: "bewijs", url: "http://127.0.0.1:9999/mcp", enabled: false }),
+    event(1, "mcp_server", { id: "evidence", label: "Evidence server", transport: "http", url: "http://127.0.0.1:9701/mcp" }),
+    event(2, "mcp_server", { id: "second", transport: "stdio", command: "npx something", enabled: false }),
+    event(3, "mcp_server", { id: "evidence", url: "http://127.0.0.1:9999/mcp", enabled: false }),
   ];
   const servers = mcpServersFromEvents(events);
   assert.equal(servers.length, 2);
-  const bewijs = servers.find((server) => server.id === "bewijs");
-  assert.ok(bewijs !== undefined);
-  assert.equal(bewijs.url, "http://127.0.0.1:9999/mcp");
-  assert.equal(bewijs.enabled, false);
-  assert.equal(bewijs.label, "Bewijsserver");
-  const tweede = servers.find((server) => server.id === "tweede");
-  assert.ok(tweede !== undefined);
-  assert.equal(tweede.transport, "stdio");
-  assert.equal(tweede.command, "npx iets");
+  const evidenceServer = servers.find((server) => server.id === "evidence");
+  assert.ok(evidenceServer !== undefined);
+  assert.equal(evidenceServer.url, "http://127.0.0.1:9999/mcp");
+  assert.equal(evidenceServer.enabled, false);
+  assert.equal(evidenceServer.label, "Evidence server");
+  const secondServer = servers.find((server) => server.id === "second");
+  assert.ok(secondServer !== undefined);
+  assert.equal(secondServer.transport, "stdio");
+  assert.equal(secondServer.command, "npx something");
 });
 
 test("a removed server leaves the fold entirely", () => {
   const events = [
-    event(1, "mcp_server", { id: "weg", label: "Weg", transport: "http", url: "http://127.0.0.1:1/mcp" }),
-    event(2, "mcp_server", { id: "weg", removed: true }),
-    event(3, "mcp_server", { id: "blijft", transport: "http", url: "http://127.0.0.1:2/mcp" }),
+    event(1, "mcp_server", { id: "gone", label: "Gone", transport: "http", url: "http://127.0.0.1:1/mcp" }),
+    event(2, "mcp_server", { id: "gone", removed: true }),
+    event(3, "mcp_server", { id: "stays", transport: "http", url: "http://127.0.0.1:2/mcp" }),
   ];
   const servers = mcpServersFromEvents(events);
   assert.equal(servers.length, 1);
-  assert.equal(servers[0]?.id, "blijft");
+  assert.equal(servers[0]?.id, "stays");
 });
 
 test("malformed mcp events never enter the fold", () => {
   const events = [
-    event(1, "mcp_server", "geen object"),
-    event(2, "mcp_server", { label: "geen id" }),
-    event(3, "mcp_server", { id: " ", label: "spatie-id" }),
-    event(4, "message", { text: "geen server" }),
+    event(1, "mcp_server", "not an object"),
+    event(2, "mcp_server", { label: "no id" }),
+    event(3, "mcp_server", { id: " ", label: "space-id" }),
+    event(4, "message", { text: "no server" }),
   ];
   assert.deepEqual(mcpServersFromEvents(events), []);
 });
@@ -67,7 +67,7 @@ test("approvals: allow learns, reset forgets, deny answers nothing", () => {
     event(3, "tool_approval", { tool: "web_fetch", decision: "allow" }),
     event(4, "tool_approval", { tool: "web_fetch", decision: "reset" }),
     event(5, "tool_approval", { tool: "run_shell", decision: "allow" }),
-    event(6, "tool_approval", { tool: "geen" }),
+    event(6, "tool_approval", { tool: "none" }),
   ];
   const approved = approvedToolsFromEvents(events);
   assert.equal(approved.has("web_fetch"), false);

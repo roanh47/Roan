@@ -17,7 +17,7 @@ describe("outline", () => {
       "export default class Omega {}",
       "export async function eta(): Promise<void> {}",
       "export const theta = 3;",
-      "class Inner { method() { const lokaal = 1; } }",
+      "class Inner { method() { const local = 1; } }",
       "export type { Beta as BetaAlias };",
       "",
     ].join("\n");
@@ -70,7 +70,7 @@ describe("outline", () => {
       lines.push(`export const c${index} = ${index};`);
     }
 
-    const entries = outline(lines.join("\n"), "veel.ts");
+    const entries = outline(lines.join("\n"), "many.ts");
 
     assert.equal(entries.length, MAX_OUTLINE_ENTRIES);
     assert.equal(MAX_OUTLINE_ENTRIES, 200);

@@ -19,7 +19,7 @@ describe("TodoStore", () => {
 
   it("does not reuse ids after remove", () => {
     const store = new TodoStore();
-    store.add("een");
+    store.add("one");
     store.add("twee");
     const third = store.add("drie");
 
@@ -71,7 +71,7 @@ describe("TodoStore", () => {
 
   it("throws on an unknown id at complete and remove", () => {
     const store = new TodoStore();
-    const item = store.add("iets");
+    const item = store.add("something");
 
     for (const id of [0, 42, item.id + 1]) {
       assert.throws(
@@ -92,12 +92,12 @@ describe("TodoStore", () => {
       );
     }
 
-    assert.deepEqual(store.list(), [{ id: item.id, text: "iets", done: false }]);
+    assert.deepEqual(store.list(), [{ id: item.id, text: "something", done: false }]);
   });
 
   it("returns a frozen copy that cannot modify the store", () => {
     const store = new TodoStore();
-    store.add("een");
+    store.add("one");
     const snapshot = store.list();
 
     assert.equal(Object.isFrozen(snapshot), true);
@@ -117,12 +117,12 @@ describe("TodoStore", () => {
     }, TypeError);
 
     // And the store itself is unchanged.
-    assert.deepEqual(store.list(), [{ id: 1, text: "een", done: false }]);
+    assert.deepEqual(store.list(), [{ id: 1, text: "one", done: false }]);
   });
 
   it("returns a new array every time", () => {
     const store = new TodoStore();
-    store.add("een");
+    store.add("one");
 
     const a = store.list();
     const b = store.list();

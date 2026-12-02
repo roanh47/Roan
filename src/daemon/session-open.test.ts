@@ -170,7 +170,7 @@ test("a new conversation reaches the other device as a session event", async () 
       node: "a",
       ts: 5,
       type: "session",
-      data: { id: "chat-1", title: "Nieuw gesprek" },
+      data: { id: "chat-1", title: "New conversation" },
     });
     assert.equal(opened.type, "session");
 

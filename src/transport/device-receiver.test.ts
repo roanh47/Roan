@@ -162,7 +162,7 @@ describe("receiveDeviceRequest", () => {
     const store = storeWith([grantEvent(1, ME, true)]);
     const { run, calls } = recorder();
 
-    await receiveDeviceRequest({ t: "device_req", chain: "andere", node: ME, command: "uptime" }, options(store, run));
+    await receiveDeviceRequest({ t: "device_req", chain: "other", node: ME, command: "uptime" }, options(store, run));
 
     assert.equal(calls.length, 0);
     assert.match(lastResult(store).reason ?? "", /another chain/);

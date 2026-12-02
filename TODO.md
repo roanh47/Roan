@@ -100,26 +100,11 @@ says so; if they cannot, it says why. Nothing new is added here.
       archive view, the agent's task list as chain state, computer use on
       another device of the chain.
 
-- [ ] **Remove all Dutch: code and comments first, then docs.** Everything in
-      this repository is English. Not one Dutch identifier, comment, test
-      name, string, log line or prompt stays. The one exception is the
-      writing-style skill: it has an upstream and is not touched.
-      Dutch found in code on 2026-11-28, about a hundred places in 32 files:
-      - `src/agent.ts`: the variables `stappen`, `antwoord`, `laatsteTekst`.
-      - `src/mobile/backup-policy.ts` and `web/src/i18n.ts`: check whether the
-        Dutch there is data the feature needs or leftover text.
-      - Test names and fixtures in `src/chain/` (`compaction`, `export-html`,
-        `export-markdown`, `gates`, `sessions`, `summary`), `src/stt/registry`,
-        `src/tools/` (`web`, `todo`, `glob`, `search`, `secrets-scan`),
-        `src/mcp/client`, `src/mobile/queue`, `src/sync/`, `src/workspace/`,
-        `src/voice/tts`, `src/charts/spec`, `src/memory/distil`,
-        `src/daemon/control`, `src/daemon/discovery`, `src/testing/temp-dir`
-        and `tests/integration/sync-two-nodes`.
-      - `scripts/build-local.sh` and `scripts/dmg/build-dmg.sh`.
-      Dutch in docs: the old sections of this `TODO.md`, `docs/README.md`,
-      `docs/app/app-features.md`, everything in `docs/research/` and
-      `docs/history/`, `docs/feature-map.md`, and the summary in
-      `docs/feature-parity.md`.
+- [x] **Remove all Dutch: code and comments first, then docs.** Everything in
+      this repository is English: identifiers, comments, test names, strings,
+      log lines, prompts and every document. The one exception is the
+      writing-style skill, which has an upstream and is not touched.
+
 - [ ] **Prove the 0.1.0 work on a device.** Built and CI-checked only, never
       run on a real machine: the tool guard (risky shell lines ask), slash
       commands, the Thought block and effort picker, skill proposals,
@@ -235,142 +220,148 @@ says so; if they cannot, it says why. Nothing new is added here.
       Route: `UpdateCard`, `update_check` / `update_download`,
       `src/packaging/update-flow.ts`.
 
-## 0.0.25 — nu
+## 0.0.25 — now
 
-- [x] **Alles op één poort (6769).** De daemon serveert de UI, `/ws` (control) en
-      `/peer` (sync) vanaf één listener; 7411, 7412, 7413 en het losse
-      `webui.mjs`-proces zijn weg. `/peer` eist het chain-token, `/ws` weigert
-      niet-loopback tenzij `ROAN_ALLOW_REMOTE_CONTROL=1`, en de invite draagt
-      alleen host + poort. `src/daemon/control-http.ts`, `control-port.test.ts`;
-      1478 root-tests groen, live smoke op `/healthz`, `/`, `/assets`, `/log`.
-- [x] **Ook de app dialt die ene poort.** `web/src/socket.ts` en `App.tsx`
-      gebruiken 6769 en halen de log same-origin (`/log`); `RoanNode.kt` zet
-      `ROAN_CONTROL_PORT=6769` en de eigen 7413-logserver is verwijderd.
-- [x] **MSI in plaats van EXE.** CI bouwt `--bundles msi` en publiceert alleen
-      `Roan-<versie>-x64.msi`; de updater matcht `*.msi` en het plan zegt
-      `msiexec /i /qn`. Workflow, `pickAsset` en de plan-notities zijn
-      bijgewerkt; 1478 root · 116 `tests/` · 126 web groen.
-- [x] **Vast Android-certificaat.** Elke apk wordt opnieuw ondertekend met
-      `d3bc8758…` en CI faalt bij een andere vingerafdruk
-      (`signing/android-cert-sha256.txt`). Bewezen op de gepubliceerde 0.0.24.
-- [ ] **Eén poort live bewijzen.** App op de emulator en op de telefoon laten
-      starten, een gesprek voeren en syncen over 6769. Serverkant is bewezen,
-      de clients nog niet.
-- [ ] **Windows- en macOS-certificaat.** Een MSI en een dmg zijn ongesigned, dus
-      het OS kan niet zien dat twee releases van dezelfde maker zijn. Vraagt een
-      code-signing-certificaat (Windows) en een Apple Developer ID (macOS).
+- [x] **Everything on one port (6769).** The daemon serves the UI, `/ws` (control)
+      and `/peer` (sync) from one listener; 7411, 7412, 7413 and the separate
+      `webui.mjs` process are gone. `/peer` requires the chain token, `/ws`
+      refuses non-loopback unless `ROAN_ALLOW_REMOTE_CONTROL=1`, and the invite
+      carries only host + port. `src/daemon/control-http.ts`,
+      `control-port.test.ts`; 1478 root tests green, live smoke on `/healthz`,
+      `/`, `/assets`, `/log`.
+- [x] **The app dials that one port too.** `web/src/socket.ts` and `App.tsx`
+      use 6769 and fetch the log same-origin (`/log`); `RoanNode.kt` sets
+      `ROAN_CONTROL_PORT=6769` and its own 7413 log server is removed.
+- [x] **MSI instead of EXE.** CI builds `--bundles msi` and publishes only
+      `Roan-<version>-x64.msi`; the updater matches `*.msi` and the plan says
+      `msiexec /i /qn`. Workflow, `pickAsset` and the plan notes are updated;
+      1478 root · 116 `tests/` · 126 web green.
+- [x] **Fixed Android certificate.** Every apk is re-signed with `d3bc8758…`
+      and CI fails on a different fingerprint
+      (`signing/android-cert-sha256.txt`). Proven on the published 0.0.24.
+- [ ] **Prove one port live.** Start the app on the emulator and on the
+      phone, hold a conversation and sync over 6769. The server side is proven,
+      the clients are not yet.
+- [ ] **Windows and macOS certificate.** An MSI and a dmg are unsigned, so the
+      OS cannot see that two releases come from the same maker. Requires a
+      code-signing certificate (Windows) and an Apple Developer ID (macOS).
 
 ## 0.0.29
 
-- [ ] **Gedachten zichtbaar en uitklapbaar.** De dock zegt nu alleen dát hij
-      denkt. De redenering zelf moet opgevangen worden (de reasoning-delta's van
-      de provider, niet de zichtbare tekst), als apart `reasoning`-deel in de
-      beurt bewaard worden en in het transcript als inklapbaar "Thought"-blok
-      verschijnen — dichtgeklapt by default, open te klikken, en nooit
-      meegestuurd als gewoon antwoord. Ook voor providers die het níet leveren:
-      dan is er geen blok, geen leeg blok.
-      Gebouwd (`src/daemon/thought.ts`, `reasoning`-event, "Thought"-blok in
-      `Transcript.tsx`) voor OpenAI-compatibele providers en Anthropic; nog
-      niet voor Google en nog niet op een apparaat bewezen, dus geen vinkje.
-- [ ] **Libnode niet twee keer initialiseren.** De log van de telefoon toont
-      `Assertion failed: !init_called.exchange(true)` en
-      `pthread_mutex_lock called on a destroyed mutex`: de Node-runtime start
-      twee keer in hetzelfde proces en de app stort dan af. De service moet of
-      één keer starten, of het hele proces herstarten — nooit een tweede
-      runtime in hetzelfde proces.
+- [ ] **Thoughts visible and collapsible.** The dock now only says that it is
+      thinking. The reasoning itself has to be captured (the provider's
+      reasoning deltas, not the visible text), kept in the turn as a separate
+      `reasoning` part and shown in the transcript as a collapsible "Thought"
+      block — collapsed by default, clickable open, and never sent along as a
+      normal answer. Also for providers that do not supply it: then there is no
+      block, no empty block.
+      Built (`src/daemon/thought.ts`, `reasoning` event, "Thought" block in
+      `Transcript.tsx`) for OpenAI-compatible providers and Anthropic; not yet
+      for Google and not yet proven on a device, so no tick.
+- [ ] **Do not initialize libnode twice.** The phone's log shows
+      `Assertion failed: !init_called.exchange(true)` and
+      `pthread_mutex_lock called on a destroyed mutex`: the Node runtime starts
+      twice in the same process and the app then crashes. The service must
+      either start once, or restart the whole process — never a second runtime
+      in the same process.
 
-## 0.0.28 (doorgeschoven)
+## 0.0.28 (carried over)
 
-- [ ] **Libnode per ABI meebundelen** (of per-ABI splitsen): de universele apk heeft
-      alleen arm64-libnode, dus op een x86_64-emulator start geen daemon
+- [ ] **Bundle libnode per ABI** (or split per ABI): the universal apk has
+      only arm64 libnode, so on an x86_64 emulator no daemon starts
       (`no libnode in this apk`).
-- [ ] **Wrapper start en herstart zijn daemon** en toont bij falen de log — de
-      banner meldt het nu, maar de herstart is nog handwerk.
-- [ ] **Echte responsiviteit** voor pc/tablet/telefoon als geheel (de rail heeft
-      nu een breakpoint; de rest van de layout nog niet).
-- [ ] **Admin-instelling in de app** bovenop `src/sudo/install.ts` (het commando
-      bestaat; het scherm nog niet).
+- [ ] **Wrapper starts and restarts its daemon** and shows the log on failure —
+      the banner reports it now, but the restart is still manual.
+- [ ] **Real responsiveness** for pc/tablet/phone as a whole (the rail has a
+      breakpoint now; the rest of the layout does not yet).
+- [ ] **Admin setting in the app** on top of `src/sudo/install.ts` (the command
+      exists; the screen does not yet).
 
 ## 0.0.26
 
-- [ ] **Eigen bericht bewerken** — de handler bestaat; het emulator-bewijs
-      (tik bubbel → composer vult → aangepast verstuurd) ontbreekt nog.
-- [ ] **Tijdelijke chats** die niets publiceren en niet in de historie blijven.
-- [ ] **Gesprek delen** als read-only link; de export bestaat, de link niet.
-- [ ] **API-sleutel buiten de keten.** `settings_save` schrijft `apiKey` in
-      `config.json`, dat in de env-snapshot zit. Het inpakken redigeert hem nu,
-      maar de sleutel hoort in `secrets/` en niet in een bestand dat reist.
-- [ ] **Bewijsronde afmaken:** de zeven feature-screenshots en een blob boven
-      512 kB die via adb terugkomt.
-- [ ] **Slankere apk.** Nu 162 MB universeel debug; release + ABI-splitsing,
-      mik op 40–60 MB.
-- [ ] **Discovery en sync met twee online machines bewijzen**, inclusief tests
-      voor env, relay en workspace-sync tussen twee daemons.
-- [ ] **Oude foutregels** uit het transcript halen zodra een beurt opnieuw lukt.
-- [ ] **Schrijfstijl-skill upstream** — de skill staat niet als bestand in de
-      repo terwijl de rest dat wel doet.
+- [ ] **Edit your own message** — the handler exists; the emulator proof
+      (tap bubble → composer fills → edited and sent) is still missing.
+- [ ] **Temporary chats** that publish nothing and do not stay in the history.
+- [ ] **Share a conversation** as a read-only link; the export exists, the link
+      does not.
+- [ ] **API key outside the chain.** `settings_save` writes `apiKey` into
+      `config.json`, which sits in the env snapshot. Packaging redacts it now,
+      but the key belongs in `secrets/` and not in a file that travels.
+- [ ] **Finish the proof round:** the seven feature screenshots and a blob above
+      512 kB that comes back through adb.
+- [ ] **Leaner apk.** Now 162 MB universal debug; release + ABI split, aiming
+      for 40–60 MB.
+- [ ] **Prove discovery and sync with two machines online**, including tests
+      for env, relay and workspace sync between two daemons.
+- [ ] **Old error lines** out of the transcript as soon as a turn succeeds again.
+- [ ] **Writing-style skill upstream** — the skill is not a file in the repo
+      while the rest are.
 
 ## 0.0.27
 
-- [x] **Composer-tekst precies in het midden.** De regel in het invoerveld staat
-      nu te laag; tekst en placeholder moeten verticaal gecentreerd zijn, ook met
-      een meerregelig bericht.
-- [x] **Ruimte voor de statusbalk komt van Android, niet uit de HTML.** De HTML is
-      op elke build identiek; de shell levert de insets (of de webview staat niet
-      edge-to-edge) en de CSS gebruikt ze alleen. Geen eigen `padding-top` meer.
-- [x] **Zijbalk op grote schermen uitgeklapt kunnen blijven**, zoals andere
-      AI-apps: een vaste, ingeklapte rail op smal, een open zijbalk op breed, met
-      een knop om te wisselen.
-- [x] **"Connecting to daemon" verdwijnt.** De wrapper start zijn daemon en houdt
-      hem in de lucht; als hij toch wegvalt, komt er een popup bovenin met de
-      reden en een herstart-knop — geen wachttekst in de chat.
-- [x] **New chat werkt.** Eerste beurt, lege staat en de rail moeten alle drie
-      het nieuwe gesprek meteen als actief tonen.
-- [x] **Elk device kan andere devices uit de keten verwijderen.** Een
-      `node_remove`-event met tombstone; het verwijderde device verdwijnt uit de
-      lijst en komt terug zodra het opnieuw verbindt (en de keten weer ziet).
-- [x] **Werkplek als echte file explorer.** `workspace/` én `workspace/synced/`
-      zichtbaar, per node zijn eigen mappen, met sync-status per bestand
-      (gesynct / lokaal / conflict / in afwachting).
-- [x] **Roan komt overal bij op elke machine.** geen kunstmatige grens op paden
-      buiten de workspace voor de eigenaar; wat de agent leest, leest hij met de
-      rechten van de daemon.
-- [x] **Admin/sudo per node als instelling**, bij voorkeur via een commando dat de
-      regels zet (`/etc/sudoers.d` of polkit) in plaats van een wachtwoord in de
-      app te vragen. Zonder die instelling weigert de daemon elevated werk met een
-      eerlijke melding.
-- [ ] **De UI responsief maken** — één layout die klopt op pc, tablet en telefoon.
-      Vandaag is er één breedte-aanname: smal geeft een bovenbalk die er niet
-      hoort, breed laat dezelfde balk staan. Klaar als pc, tablet en telefoon
-      elk hun eigen maat krijgen zonder dat een element buiten beeld valt.
-- [ ] **Geen eigen statusbar-ruimte.** De app mag de statusbalk van Android niet
-      zelf nadoen met padding: de systeem-insets bepalen die ruimte
-      (`WindowInsets` / safe-area). Nu reserveert de UI zelf een strook, en
-      daardoor ziet de desktop er ook uit als een telefoon met een balk erboven.
-- [ ] **MCP-servers automatisch vinden** in de gebruikelijke configmappen (#10).
-- [ ] **Basiskennis vanaf één plek** bijwerken (#18).
-- [ ] **Zonder API-sleutels lezen** — alleen anonieme bronnen (#17).
-- [ ] **Relay** voor een keten waarin niet elk device elk device ziet.
-- [ ] **App-icoon** echt van de profielfoto in plaats van de gegenereerde set.
-- [ ] **Update-feed als losse release** — nu leest de updater de GitHub-API;
-      bekijken of een `latest.json` nog iets toevoegt.
+- [x] **Composer text exactly centered.** The line in the input field sits too
+      low now; text and placeholder have to be vertically centered, also with a
+      multi-line message.
+- [x] **Room for the status bar comes from Android, not from the HTML.** The
+      HTML is identical on every build; the shell supplies the insets (or the
+      webview is not edge-to-edge) and the CSS only uses them. No own
+      `padding-top` anymore.
+- [x] **Sidebar can stay expanded on large screens**, like other AI apps: a
+      fixed, collapsed rail on narrow, an open sidebar on wide, with a button
+      to switch.
+- [x] **"Connecting to daemon" goes away.** The wrapper starts its daemon and
+      keeps it up; if it drops anyway, a popup appears at the top with the
+      reason and a restart button — no waiting text in the chat.
+- [x] **New chat works.** First turn, empty state and the rail must all show
+      the new conversation as active right away.
+- [x] **Every device can remove other devices from the chain.** A
+      `node_remove` event with a tombstone; the removed device disappears from
+      the list and comes back as soon as it reconnects (and sees the chain
+      again).
+- [x] **Workspace as a real file explorer.** `workspace/` and
+      `workspace/synced/` visible, each node's own folders, with sync status
+      per file (synced / local / conflict / pending).
+- [x] **Roan can reach everything on every machine.** No artificial limit on
+      paths outside the workspace for the owner; what the agent reads, it reads
+      with the daemon's permissions.
+- [x] **Admin/sudo per node as a setting**, preferably via a command that sets
+      the rules (`/etc/sudoers.d` or polkit) instead of asking for a password
+      in the app. Without that setting the daemon refuses elevated work with an
+      honest message.
+- [ ] **Make the UI responsive** — one layout that is right on pc, tablet and
+      phone. Today there is one width assumption: narrow gives a top bar that
+      does not belong there, wide leaves the same bar in place. Done when pc,
+      tablet and phone each get their own size without an element falling off
+      screen.
+- [ ] **No own status bar space.** The app may not imitate Android's status bar
+      with its own padding: the system insets determine that space
+      (`WindowInsets` / safe-area). Now the UI reserves a strip itself, and
+      because of that the desktop also looks like a phone with a bar above it.
+- [ ] **Find MCP servers automatically** in the usual config folders (#10).
+- [ ] **Update base knowledge from one place** (#18).
+- [ ] **Read without API keys** — anonymous sources only (#17).
+- [ ] **Relay** for a chain in which not every device sees every device.
+- [ ] **App icon** really from the profile photo instead of the generated set.
+- [ ] **Update feed as a separate release** — the updater reads the GitHub API
+      now; check whether a `latest.json` adds anything.
 
 ## Later
 
-- [ ] Android als volwaardige node, voor zover het besturingssysteem dat toelaat.
-- [ ] MSIX/Store-kanaal naast de MSI, met de in-app updater uit in die build.
+- [ ] Android as a full node, as far as the operating system allows it.
+- [ ] MSIX/Store channel next to the MSI, with the in-app updater off in that
+      build.
 
-## Afgerond
+## Completed
 
-- **0.0.24** — eerste release met één vaste Android-sleutel; updater leest
-  GitHub-releases en downloadt per platform het juiste bestand met
-  sha256-controle.
-- **0.0.23** — 34 features gebouwd (plan mode, memory, goals, effort, usage,
-  cron, spraak, import, steer, research, archief, veiligheid, kennis, hooks,
-  SDK, rollen, browser, computer use, generatie, werkplek, git, CLI, webhooks,
-  device control), new chat opent zichzelf.
-- **0.0.22** — foto's door de keten, checkpoints in de UI, share-sheet,
-  Wikipedia-fallback.
-- **0.0.21** — echte MCP-client, approval-banner, export met bijlagen.
-- **0.0.20** — web-tools via plugins, env/skills/workspace reizen als inhoud.
-- **0.0.1** — vier release-assets uit CI onder één tag.
+- **0.0.24** — first release with one fixed Android key; the updater reads
+  GitHub releases and downloads the right file per platform with a sha256
+  check.
+- **0.0.23** — 34 features built (plan mode, memory, goals, effort, usage,
+  cron, speech, import, steer, research, archive, safety, knowledge, hooks,
+  SDK, roles, browser, computer use, generation, workspace, git, CLI, webhooks,
+  device control), new chat opens itself.
+- **0.0.22** — photos through the chain, checkpoints in the UI, share sheet,
+  Wikipedia fallback.
+- **0.0.21** — real MCP client, approval banner, export with attachments.
+- **0.0.20** — web tools via plugins, env/skills/workspace travel as content.
+- **0.0.1** — four release assets from CI under one tag.

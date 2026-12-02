@@ -32,7 +32,7 @@ test("the slate releases a file only when the set is complete and honest", () =>
   const slate = new BlobSlate();
   const parts = blobChunks(buffer, 256 * 1024);
   for (const [index, part] of parts.entries()) {
-    const complete = slate.add(event(index + 1, "blob", { hash, path: "groot.bin", ...part }));
+    const complete = slate.add(event(index + 1, "blob", { hash, path: "large.bin", ...part }));
     assert.equal(complete, index === parts.length - 1);
   }
   const whole = slate.get(hash);
@@ -42,17 +42,17 @@ test("the slate releases a file only when the set is complete and honest", () =>
   // An incomplete set stays locked, a lying chunk never becomes a file.
   const other = new BlobSlate();
   const first = blobChunks(buffer, 256 * 1024)[0] as { chunk: number; chunks: number; data: string };
-  other.add(event(1, "blob", { hash, path: "groot.bin", ...first }));
+  other.add(event(1, "blob", { hash, path: "large.bin", ...first }));
   assert.equal(other.get(hash), null);
   const liar = new BlobSlate();
   const lie = blobChunks(Buffer.alloc(600 * 1024, 9), 256 * 1024);
-  for (const part of lie) liar.add(event(part.chunk + 1, "blob", { hash, path: "groot.bin", ...part }));
+  for (const part of lie) liar.add(event(part.chunk + 1, "blob", { hash, path: "large.bin", ...part }));
   assert.equal(liar.get(hash), null);
 });
 
 test("parseBlobEvent rejects shapes that are not ours", () => {
   assert.equal(parseBlobEvent(event(1, "workspace", {})), null);
-  assert.equal(parseBlobEvent(event(1, "blob", "geen object")), null);
+  assert.equal(parseBlobEvent(event(1, "blob", "not an object")), null);
   assert.equal(parseBlobEvent(event(1, "blob", { hash: "af", path: "x", chunk: 0, chunks: 1, data: "QQ==" })), null);
   assert.equal(parseBlobEvent(event(1, "blob", { hash: "a".repeat(64), path: "../x", chunk: 0, chunks: 1, data: "QQ==" })), null);
   const good = parseBlobEvent(event(1, "blob", { hash: "a".repeat(64), path: "x.bin", chunk: 1, chunks: 3, data: "QQ==" }));
@@ -64,12 +64,12 @@ test("the scan splits: text rides alone, big and binary ride the blob lane", asy
   const root = await mkdtemp(join(tmpdir(), "roan-blob-"));
   try {
     await mkdir(root, { recursive: true });
-    await writeFile(join(root, "klein.txt"), "gewoon tekst");
-    await writeFile(join(root, "groot.txt"), "x".repeat(600 * 1024));
-    await writeFile(join(root, "plaat.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a, 0x1a, 0x0a]));
+    await writeFile(join(root, "small.txt"), "plain text");
+    await writeFile(join(root, "large.txt"), "x".repeat(600 * 1024));
+    await writeFile(join(root, "photo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0d, 0x0a, 0x1a, 0x0a]));
     const scanned = await scanWorkspace(root);
-    assert.deepEqual([...scanned.files.keys()], ["klein.txt"]);
-    assert.deepEqual([...scanned.blobs.keys()].sort(), ["groot.txt", "plaat.png"]);
+    assert.deepEqual([...scanned.files.keys()], ["small.txt"]);
+    assert.deepEqual([...scanned.blobs.keys()].sort(), ["large.txt", "photo.png"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -82,18 +82,18 @@ test("a blob put writes the reassembled file; missing chunks refuse honestly", a
     const hash = hashBuffer(buffer);
     const slate = new BlobSlate();
     for (const part of blobChunks(buffer, 256 * 1024)) {
-      slate.add(event(part.chunk + 1, "blob", { hash, path: "groot.bin", ...part }));
+      slate.add(event(part.chunk + 1, "blob", { hash, path: "large.bin", ...part }));
     }
-    const put = event(9, "workspace", { op: "put", path: "groot.bin", blobHash: hash, bytes: buffer.length });
+    const put = event(9, "workspace", { op: "put", path: "large.bin", blobHash: hash, bytes: buffer.length });
     const outcome = await applyWorkspaceEvent(root, put, slate);
-    assert.deepEqual(outcome, { kind: "written", path: "groot.bin" });
+    assert.deepEqual(outcome, { kind: "written", path: "large.bin" });
     const { readFile } = await import("node:fs/promises");
-    const onDisk = await readFile(join(root, "groot.bin"));
+    const onDisk = await readFile(join(root, "large.bin"));
     assert.equal(hashBuffer(onDisk), hash);
 
     const emptySlate = new BlobSlate();
     const refused = await applyWorkspaceEvent(root, put, emptySlate);
-    assert.deepEqual(refused, { kind: "refused", path: "groot.bin", reason: "chunks missing" });
+    assert.deepEqual(refused, { kind: "refused", path: "large.bin", reason: "chunks missing" });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

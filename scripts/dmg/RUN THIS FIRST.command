@@ -1,12 +1,12 @@
 #!/bin/bash
 # RUN THIS FIRST
 #
-# macOS weigert een app die van internet komt en niet door Apple is
-# goedgekeurd. Zonder handtekening noemt hij hem zelfs "beschadigd" in plaats
-# van "onbekende ontwikkelaar". Dit bestand zet de app in Applications, haalt
-# dat oordeel weg en opent hem.
+# macOS refuses an app that comes from the internet and is not approved by
+# Apple. Without a signature it even calls it "damaged" instead of
+# "unidentified developer". This file puts the app in Applications, removes
+# that verdict and opens it.
 #
-# Je hoeft niets in te typen. Dubbelklik dit bestand, klaar.
+# You do not have to type anything. Double-click this file, done.
 
 set -u
 
@@ -14,40 +14,40 @@ APP_NAME="Roan.app"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TARGET="/Applications/$APP_NAME"
 
-echo "Roan installeren..."
+echo "Installing Roan..."
 echo
 
 if [ ! -d "$HERE/$APP_NAME" ]; then
-  echo "Ik zie $APP_NAME niet naast dit bestand."
-  echo "Open de dmg opnieuw en dubbelklik dit bestand vanuit het venster."
+  echo "I do not see $APP_NAME next to this file."
+  echo "Open the dmg again and double-click this file from the window."
   echo
-  read -r -p "Druk op enter om te sluiten."
+  read -r -p "Press enter to close."
   exit 1
 fi
 
-# Een oude versie eerst weg, anders blijft er een half overschreven bundel staan.
+# Remove an old version first, otherwise a half-overwritten bundle is left behind.
 if [ -d "$TARGET" ]; then
-  echo "Oude versie in Applications wordt vervangen."
+  echo "Replacing the old version in Applications."
   rm -rf "$TARGET" 2>/dev/null || {
-    echo "Kon de oude versie niet weghalen. Sleep $APP_NAME zelf naar Applications en open hem daarna."
-    read -r -p "Druk op enter om te sluiten."
+    echo "Could not remove the old version. Drag $APP_NAME to Applications yourself, then open it."
+    read -r -p "Press enter to close."
     exit 1
   }
 fi
 
 if ! cp -R "$HERE/$APP_NAME" "$TARGET"; then
   echo
-  echo "Kopiëren naar Applications lukte niet."
-  echo "Sleep $APP_NAME zelf naar de map Applications en dubbelklik daarna dit bestand opnieuw."
-  read -r -p "Druk op enter om te sluiten."
+  echo "Copying to Applications failed."
+  echo "Drag $APP_NAME to the Applications folder yourself, then double-click this file again."
+  read -r -p "Press enter to close."
   exit 1
 fi
 
-# Dit is de regel die de "beschadigd" melding wegneemt.
+# This is the line that removes the "damaged" message.
 xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null
 codesign --force --deep --sign - "$TARGET" 2>/dev/null
 
-echo "Klaar. Roan staat in Applications en gaat nu open."
-echo "De volgende keer open je hem gewoon met een dubbelklik."
+echo "Done. Roan is in Applications and is opening now."
+echo "Next time just open it with a double-click."
 echo
 open "$TARGET"

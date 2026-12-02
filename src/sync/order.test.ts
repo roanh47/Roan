@@ -129,7 +129,7 @@ describe("branch order", () => {
 
   it("two observers that receive one contested group in either order place it the same way", () => {
     const deliver = (order: readonly string[]): string[] => {
-      const store = createMemoryStore({ chain: CHAIN, nodeId: "kijker" });
+      const store = createMemoryStore({ chain: CHAIN, nodeId: "observer" });
       const transport = new FakeOneWay("peer");
       new ReplicationSession({ store, transport, logger: quietLogger });
       // A gap first: the group competes for seq 2 while the store is empty, so

@@ -34,15 +34,15 @@ describe("the session row", () => {
   });
 
   it("says archived, and offers the way back instead of archiving again", () => {
-    const markup = html({ onArchive: () => undefined }, { title: "Oud", messages: 2, archived: true });
+    const markup = html({ onArchive: () => undefined }, { title: "Old", messages: 2, archived: true });
     expect(markup).toContain("Archived");
     expect(markup).toContain(">Unarchive<");
-    expect(markup).toContain("Unarchive “Oud”");
+    expect(markup).toContain("Unarchive “Old”");
     expect(markup).not.toContain(">Archive<");
   });
 
   it("marks a temporary chat as such", () => {
-    const markup = html({}, { id: "t1", title: "Tijdelijk", messages: 1, ephemeral: true });
+    const markup = html({}, { id: "t1", title: "Temporary", messages: 1, ephemeral: true });
     expect(markup).toContain("Temporary");
     expect(markup).not.toContain("Archived");
   });

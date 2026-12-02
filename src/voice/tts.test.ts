@@ -111,17 +111,17 @@ describe("the tts registry", () => {
 
   it("picks the first available provider, or says so out loud", () => {
     const registry = new TtsRegistry();
-    registry.register(provider("leeg", false));
-    registry.register(provider("lokaal", true));
+    registry.register(provider("empty", false));
+    registry.register(provider("local", true));
     const picked = registry.candidates(CONFIG);
     assert.ok(!("error" in picked));
     assert.deepEqual(
       picked.providers.map((entry) => entry.name),
-      ["lokaal"],
+      ["local"],
     );
 
     const empty = new TtsRegistry();
-    empty.register(provider("leeg", false));
+    empty.register(provider("empty", false));
     const none = empty.candidates({});
     assert.ok("error" in none);
     assert.match(none.error, /no text-to-speech provider is available/);
@@ -130,20 +130,20 @@ describe("the tts registry", () => {
 
   it("a pin is strict: an unknown or unconfigured name is an error", () => {
     const registry = new TtsRegistry();
-    registry.register(provider("lokaal", true));
+    registry.register(provider("local", true));
     registry.register(provider("offline", false));
 
-    const unknown = registry.candidates({ ...CONFIG, backend: "bestaat-niet" });
+    const unknown = registry.candidates({ ...CONFIG, backend: "does-not-exist" });
     assert.ok("error" in unknown);
-    assert.match(unknown.error, /tts\.backend is "bestaat-niet", but no text-to-speech provider/);
+    assert.match(unknown.error, /tts\.backend is "does-not-exist", but no text-to-speech provider/);
 
     const unpicked = registry.candidates({ backend: "offline" });
     assert.ok("error" in unpicked);
     assert.match(unpicked.error, /tts\.backend is "offline", but that provider is not configured/);
 
-    const pinned = registry.candidates({ ...CONFIG, backend: "lokaal" });
+    const pinned = registry.candidates({ ...CONFIG, backend: "local" });
     assert.ok(!("error" in pinned));
-    assert.equal(describeTts({ ...CONFIG, backend: "lokaal" }, registry), "lokaal");
+    assert.equal(describeTts({ ...CONFIG, backend: "local" }, registry), "local");
   });
 
   it("the bundled registry ships the local openai-compatible provider", () => {

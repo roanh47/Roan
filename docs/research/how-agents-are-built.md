@@ -1,114 +1,115 @@
-# Hoe je een agent bouwt (en wat Roan daarvan mist)
+# How you build an agent (and what Roan is missing from it)
 
-Gelezen, niet verzonnen: Anthropic's *Building effective agents* (dec 2024),
-*Effective context engineering for AI agents*, de Claude-cookbook over
-compaction/tool-clearing/memory, en Oracle's analyse van de vier
-context-operaties. Bronnen onderaan.
+Read, not invented: Anthropic's *Building effective agents* (Dec 2024),
+*Effective context engineering for AI agents*, the Claude cookbook on
+compaction/tool-clearing/memory, and Oracle's analysis of the four context
+operations. Sources at the bottom.
 
-## 1. Een agent is een lus, geen framework
+## 1. An agent is a loop, not a framework
 
 > "Agents are typically just LLMs using tools based on environmental feedback in
 > a loop." — *Building effective agents*
 
-De hele motor is: **model → tool-call → omgeving → resultaat → model**. Alles
-daaromheen is boekhouding. Dezelfde tekst maakt het onderscheid dat de meeste
-projecten verpesten:
+The whole engine is: **model → tool-call → environment → result → model**.
+Everything around it is bookkeeping. The same text makes the distinction that
+most projects ruin:
 
-- **Workflow**: LLM's en tools in een vooraf bepaalde codepad (voorspelbaar, saai).
-- **Agent**: het model bepaalt zélf de volgende stap (flexibel, duurder, foutgevoeliger).
+- **Workflow**: LLMs and tools in a predetermined code path (predictable, boring).
+- **Agent**: the model itself determines the next step (flexible, more expensive,
+  more error-prone).
 
-Advies van de bron: begin bij de simpelste vorm (één call met retrieval), voeg
-pas een lus toe als het echt niet anders kan, en wantrouw frameworks die de
-prompt en het antwoord achter abstracties verstoppen.
+Advice from the source: start with the simplest form (one call with retrieval),
+only add a loop when there is really no other way, and distrust frameworks that
+hide the prompt and the response behind abstractions.
 
-**Voor Roan:** de lus bestaat (`src/daemon/turn-runner.ts` + `src/agent.ts`).
-Wat ontbreekt is de boekhouding eromheen — zie verder.
+**For Roan:** the loop exists (`src/daemon/turn-runner.ts` + `src/agent.ts`).
+What is missing is the bookkeeping around it — see below.
 
-## 2. Context is een budget, geen opslag
+## 2. Context is a budget, not storage
 
 > "Good context engineering means finding the smallest possible set of
 > high-signal tokens that maximize the likelihood of your desired outcome."
 
-Twee harde feiten uit die post:
+Two hard facts from that post:
 
-- **Context rot**: hoe meer tokens, hoe slechter het model terugvindt wat erin
-  staat. Het is een helling, geen klif — maar hij is meetbaar.
-- **Aandachtsbudget**: elke token kost iets, ook als hij "klopt".
+- **Context rot**: the more tokens, the worse the model finds back what is in
+  them. It is a slope, not a cliff — but it is measurable.
+- **Attention budget**: every token costs something, even if it "is right".
 
-De vier bewegingen die daaruit volgen (de conventie in 2026):
+The four moves that follow from that (the convention in 2026):
 
-| Beweging | Wat het doet | Waar het in Hermes zit |
+| Move | What it does | Where it lives in Hermes |
 |---|---|---|
-| **Select** | alleen relevante stukken erin; de rest als verwijzing (pad, id, query) | tool-resultaten met paden, `session_search` |
-| **Compress** | compacten of tool-resultaten wissen | `ContextCompressor` op 50%, hygiëne op 85% |
-| **Write** | notities die een reset overleven | `MEMORY.md`, memory-events, progress files |
-| **Isolate** | subagent met eigen venster, alleen de samenvatting terug | `delegate_task` |
+| **Select** | only relevant pieces in; the rest as a reference (path, id, query) | tool results with paths, `session_search` |
+| **Compress** | compact or clear tool results | `ContextCompressor` at 50%, hygiene at 85% |
+| **Write** | notes that survive a reset | `MEMORY.md`, memory events, progress files |
+| **Isolate** | subagent with its own window, only the summary back | `delegate_task` |
 
-Twee details die bijna iedereen fout doet:
+Two details almost everyone gets wrong:
 
-1. **Eerst wissen, dan samenvatten.** Anthropic raadt aan om te beginnen met het
-   wissen van oude tool-resultaten die de agent al heeft verwerkt — geen
-   LLM-call, geen verlies van beslissingen.
-2. **Compressie moet omkeerbaar zijn waar het kan.** Oracle's vergelijking:
-   *masking* (marker + verwijzing) en *offloading* (pad + versie) zijn
-   terug te halen; *samenvatten* is dat niet, en een policy-regel die in de
-   samenvatting verdwijnt is een echte bug.
+1. **Clear first, then summarize.** Anthropic recommends starting with clearing
+   old tool results that the agent has already processed — no LLM call, no loss
+   of decisions.
+2. **Compression must be reversible where it can be.** Oracle's comparison:
+   *masking* (marker + reference) and *offloading* (path + version) can be
+   recovered; *summarizing* cannot, and a policy rule that disappears into the
+   summary is a real bug.
 
-**Voor Roan:** `compactMessages` doet alleen het derde (samenvatten), zonder de
-eerste twee. Dat is precies de verkeerde volgorde.
+**For Roan:** `compactMessages` does only the third one (summarizing), without
+the first two. That is exactly the wrong order.
 
-## 3. Een lange taak heeft een "harnas", niet alleen een lus
+## 3. A long task has a "harness", not just a loop
 
-De les uit Anthropic's stuk over langlopende agents: een agent die uren draait
-heeft naast de lus twee dingen nodig — **een voortgangsbestand** en **een
-feature-lijst met status**. Na een reset leest hij die en gaat verder, in plaats
-van opnieuw te beginnen. Het harnas is wat een lange run overleeft; het model is
-vervangbaar.
+The lesson from Anthropic's piece on long-running agents: an agent that runs for
+hours needs two things besides the loop — **a progress file** and **a feature
+list with status**. After a reset it reads them and continues, instead of
+starting over. The harness is what survives a long run; the model is
+replaceable.
 
-**Voor Roan:** de keten is al een event-log, dus dit is bijna gratis: een
-`progress`-event per milestone en een `features`-event met status per item. Dan
-kan een nieuwe sessie verder waar de oude stopte.
+**For Roan:** the chain is already an event log, so this is almost free: a
+`progress` event per milestone and a `features` event with status per item. Then
+a new session can continue where the old one stopped.
 
-## 4. Tools zijn een interface voor een junior, niet voor een API
+## 4. Tools are an interface for a junior, not for an API
 
-Uit hetzelfde stuk, en dit is de meest onderschatte regel:
+From the same piece, and this is the most underrated rule:
 
-- Schrijf de tool-beschrijving zoals je een docstring voor een junior schrijft:
-  voorbeeld, randgevallen, invoerformaat, grens met andere tools.
-- **Poka-yoke**: maak het onmogelijk om fout te doen. Anthropic's voorbeeld:
-  relatieve paden gingen mis zodra de agent uit de root liep → absolute paden
-  verplicht maken, en het ging foutloos.
-- Test hoe het model je tool gebruikt, niet of je handler werkt.
+- Write the tool description the way you write a docstring for a junior:
+  example, edge cases, input format, boundary with other tools.
+- **Poka-yoke**: make it impossible to do it wrong. Anthropic's example:
+  relative paths went wrong as soon as the agent walked out of the root → make
+  absolute paths mandatory, and it went flawlessly.
+- Test how the model uses your tool, not whether your handler works.
 
-**Voor Roan:** de tools hebben schemas, maar geen voorbeelden en geen
-poka-yoke. `run_shell` met een relatief pad is dezelfde val.
+**For Roan:** the tools have schemas, but no examples and no poka-yoke.
+`run_shell` with a relative path is the same trap.
 
-## 5. Wat je moet meten
+## 5. What you have to measure
 
-De bron noemt het niet als feature maar als voorwaarde: zonder evals weet je
-niet of een wijziging helpt. Minimaal: een set van 20-50 echte taken met een
-verwacht resultaat, en per run: geslaagd, aantal stappen, kosten, duur. Dan is
-"beter" een getal in plaats van een gevoel.
+The source does not call it a feature but a precondition: without evals you do
+not know whether a change helps. At a minimum: a set of 20-50 real tasks with an
+expected result, and per run: passed, number of steps, cost, duration. Then
+"better" is a number instead of a feeling.
 
-**Voor Roan:** er zijn 1568 unit-tests en nul taak-evals. Dat is de grootste
-blinde vlek na de context-laag.
+**For Roan:** there are 1568 unit tests and zero task evals. That is the biggest
+blind spot after the context layer.
 
-## 6. De volgorde die ik zou aanhouden
+## 6. The order I would keep to
 
-1. **Beurt-harnas**: budget, noodrem, watchdog, `reason` (Q1 — gedaan).
-2. **Context in de juiste volgorde**: tool-resultaten wissen → maskeren →
-   pas als laatste samenvatten, met een deterministische fallback.
-3. **Voortgang vastleggen**: `progress`- en `features`-events, zodat een
-   herstart verder gaat in plaats van opnieuw begint.
-4. **Aux-modellen**: zijtaken (titel, compressie, distill) op een eigen,
-   goedkoop model met fallback — dat is het verschil tussen € en €€€.
-5. **Tools poka-yoke**: absolute paden, voorbeelden in het schema, grenzen
-   benoemd.
-6. **Evals**: 30 taken, kosten en stappen per run, als vaste meting.
-7. Pas daarna de schermen (logs, analytics, cron) — die tonen alleen wat de
-   motor al doet.
+1. **Turn harness**: budget, emergency brake, watchdog, `reason` (Q1 — done).
+2. **Context in the right order**: clear tool results → mask → summarize last of
+   all, with a deterministic fallback.
+3. **Record progress**: `progress` and `features` events, so that a restart
+   continues instead of starting over.
+4. **Aux models**: side tasks (title, compression, distill) on a cheap model of
+   their own with fallback — that is the difference between € and €€€.
+5. **Tools poka-yoke**: absolute paths, examples in the schema, boundaries
+   named.
+6. **Evals**: 30 tasks, cost and steps per run, as a fixed measurement.
+7. Only then the screens (logs, analytics, cron) — they only show what the
+   engine already does.
 
-## Bronnen
+## Sources
 
 - Anthropic, [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents)
 - Anthropic, [Effective context engineering for AI agents](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents)
