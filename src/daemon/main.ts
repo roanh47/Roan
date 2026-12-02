@@ -18,6 +18,7 @@ import { addPeer, peerLinks, peers as peerList, PEER_PATH, reconnectPeers, sendD
 import { testReport } from "./sync-test.js";
 import { grantsFromEvents } from "../sync/device-control.js";
 import { createDeviceTool } from "../tools/device-tools.js";
+import { createToolSearchTool } from "../tools/tool-search.js";
 import { probe, startDiscovery, tailscaleHosts } from "./discovery.js";
 import { foldNodeRoster, nodesFromEvents, readNodes } from "../chain/nodes.js";
 import os from "node:os";
@@ -1093,6 +1094,12 @@ async function main(): Promise<void> {
       pendingDeviceResults.set(key, finish);
     });
 
+  /** Find a tool by purpose among the tools this turn actually has. */
+  const withToolSearch = (tools: readonly Tool[]): readonly Tool[] => [
+    ...tools,
+    createToolSearchTool(() => tools),
+  ];
+
   const toolsForTurn = (
     hooks: HookConfig | null = null,
     hookEnv: Record<string, string> = {},
@@ -1144,7 +1151,7 @@ async function main(): Promise<void> {
       });
     });
     const relayNow = relayOptions();
-    if (relayNow === null) return gated;
+    if (relayNow === null) return withToolSearch(gated);
     const every: Tool[] = [
       ...gated,
       // Guarded like the rest: a risky shell line for another device asks
@@ -1255,7 +1262,7 @@ async function main(): Promise<void> {
       }),
     ];
     const shared = every.filter((tool) => !unusable.has(tool.name));
-    return [
+    return withToolSearch([
       ...shared,
       {
         name: "delegate",
@@ -1317,7 +1324,7 @@ async function main(): Promise<void> {
           return await started.finished;
         },
       },
-    ];
+    ]);
   };
 
   /**

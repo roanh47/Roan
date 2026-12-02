@@ -33,6 +33,7 @@ import { CommandPalette, type CommandAction } from "./components/CommandPalette.
 import { ImportPanel, type ImportCandidate, type ImportPlanView } from "./panels/ImportPanel.js";
 import { Shortcuts } from "./components/Shortcuts.js";
 import QueueBar from "./components/QueueBar.js";
+import { linkFromLocation, type AppLink } from "./deeplinks.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
@@ -442,6 +443,33 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       vv?.removeEventListener("scroll", apply);
       window.removeEventListener("roan-keyboard", onKeyboard);
     };
+  }, []);
+
+  // A deep link opens a conversation, a settings page or a chat draft. The OS
+  // hands links to native shells; the web shell also accepts one from the URL
+  // so a QR code, a note or a test can use the same shapes. The URL is cleaned
+  // after it runs, so a refresh does not repeat the action.
+  useEffect(() => {
+    const action: AppLink | null = linkFromLocation(window.location.search, window.location.hash);
+    if (action === null) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (action.kind === "invalid") {
+      setNotice(action.reason);
+    } else if (action.kind === "settings") {
+      const known = SETTINGS_ROWS.some(([page]) => page === action.page);
+      if (known) openSettings(action.page as SettingsPage);
+      else setNotice(`this Roan link points at an unknown settings page: ${action.page}`);
+    } else if (action.kind === "session") {
+      client.selectSession(action.session);
+      setView("chat");
+    } else if (action.kind === "chat") {
+      if (action.session !== undefined) client.selectSession(action.session);
+      setShared({ text: action.text, at: Date.now() });
+      setView("chat");
+    } else {
+      setJoinCode(action.code);
+      setNotice("Join code filled in — press Join to adopt the chain.");
+    }
   }, []);
 
   // The theme is a setting and travels; "system" follows the operating system.
