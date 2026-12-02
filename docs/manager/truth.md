@@ -21,7 +21,9 @@ Rules of this list:
 ## Where the line is (verified at writing time)
 
 - `main` = `3790fbe` (merge of PR #27, the reviewed-merge gate); working tree clean.
-- Tag `v0.1.9`; release `v0.1.9` published with four assets (msi, dmg, AppImage, apk).
+- Tag `v0.1.9`; release `v0.1.9` published with four assets. From 0.1.10 the
+  release publishes six: Windows MSI, macOS DMG, Linux AppImage/.deb/.rpm,
+  Android APK, with platform-first names (`Roan-Windows-…`).
 - Published APK: `versionCode 1009`, `versionName 0.1.9`, cert SHA-256
   `d3bc87582fc58a713573c81d792b0de37977e4bbc4f7c7b67395e275730447e8`
   (matches `signing/android-cert-sha256.txt`).
@@ -222,7 +224,7 @@ The documentation audit found ~90 false or obsolete statements. The rule: docs c
 | README.md:19 | "0.0.23 branch" | `src-tauri/tauri.conf.json:4` = 0.1.9 |
 | README.md:28-34 | research/side/queue/computer/generation/webhooks/git "not wired" | registered `src/daemon/main.ts:72,1228-1258,2507,2974` |
 | README.md:111 | daemon keeps running when the window closes | desktop kills the sidecar (`src-tauri/src/lib.rs:61`) |
-| README.md:212,210 | "nothing published"; "dmg not built" | v0.1.9 release has all four assets |
+| README.md:212,210 | "nothing published"; "dmg not built" | v0.1.9+ releases have the installers (six assets from 0.1.10) |
 | README.md:222 | Syncthing required for `synced-workspace` | files travel as workspace/blob events (`src/daemon/main.ts:491`) |
 | PLAN.md:34,69,160,245,276,323 | window-close survival, git-synced folder, age/keychain secrets, Syncthing, Docker/bun packaging | same code evidence; rewrite §ops/§secrets |
 | PLAN.md:55 | phone borrows a model from an online node | no borrow path; provider from local settings (`src/daemon/settings.ts:30`) |

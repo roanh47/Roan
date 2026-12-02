@@ -207,13 +207,13 @@ you close the window.
 | Core loop, streaming, tools | **working** — `src/agent.ts`, `src/tools.ts` |
 | The chain (events, storage, catch-up) | **working** — SQLite in `~/.Roan/state/`, replication over the peer port |
 | Remote tools between nodes | **working** — `run_on_node` over `tool_req`/`tool_res` |
-| Desktop app (msi/dmg/AppImage) | **working** — Tauri shell, daemon as a sidecar; AppImage proven, macOS dmg not built yet |
+| Desktop app (msi/dmg/AppImage/deb/rpm) | **working** — Tauri shell, daemon as a sidecar; all five desktop artifacts are built and published (desktop unsigned) |
 | Phone app (apk) | **working** — daemon in the apk via `libnode`, foreground service; the start on a real phone is not proven yet |
-| Distribution (binaries, npm) | **partial** — CI builds four installers; no published release, no npm package |
+| Distribution (binaries, npm) | **partial** — CI publishes six assets covering four platforms (Windows MSI, macOS DMG, Linux AppImage/deb/rpm, Android APK); no npm package |
 
 What each part proves, and what is still open, is in
-[docs/history/goals-progress.md](docs/history/goals-progress.md) and
-[docs/history/feature-groups.md](docs/history/feature-groups.md). Nothing is published yet.
+[docs/manager/truth.md](docs/manager/truth.md). Releases are published on the
+GitHub release page.
 
 ## Requirements for the full setup
 

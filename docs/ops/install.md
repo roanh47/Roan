@@ -1,50 +1,34 @@
 # Installing Roan
 
-A release is four files, one per platform, named `Roan-<version>-<arch>.<ext>`.
-Nothing is published yet: the workflow in `.github/workflows/release.yml` is
-written but has not produced a release, so treat the steps below as what the
-artifacts are meant to do. Packaging details are in `docs/packaging.md`.
-
-## The four artifacts
+A release is six files covering four platforms, named
+`Roan-<Platform>-<version>-<arch>.<ext>`. They are published on the GitHub
+release page; the workflow in `.github/workflows/release.yml` builds and signs
+them, and `tests/release-assets.test.ts` pins the exact list.
 
 | Platform | File | Install |
 | --- | --- | --- |
-| Windows x64 | `Roan-<version>-x64.exe` (NSIS) | Run it. WebView2 is fetched by the bootstrapper if missing. |
-| macOS arm64 | `Roan-<version>-arm64.dmg` | Open, drag `Roan.app` into Applications. Apple Silicon only. |
-| Linux x86_64 | `Roan-<version>-x86_64.AppImage` | `chmod +x` the file, then run it. |
-| Android | `Roan-<version>.apk` | Sideload. Needs Android 7.0 (API 24) or later and "install unknown apps" for the file manager. |
+| Windows x64 | `Roan-Windows-<version>-x64.msi` | Double-click the MSI (Windows Installer: install, upgrade, uninstall, repair). |
+| macOS arm64 | `Roan-macOS-<version>-arm64.dmg` | Open, drag `Roan.app` into Applications. Apple Silicon only. |
+| Linux x86_64 | `Roan-Linux-<version>-x86_64.AppImage` | `chmod +x` the file, then run it. Portable: nothing is installed. |
+| Linux x86_64 | `Roan-Linux-<version>-x86_64.deb` | `sudo apt install ./Roan-Linux-<version>-x86_64.deb` (Debian/Ubuntu). Adds a menu entry and an uninstall. |
+| Linux x86_64 | `Roan-Linux-<version>-x86_64.rpm` | `sudo dnf install ./Roan-Linux-<version>-x86_64.rpm` (Fedora/SUSE). Same as the .deb for RPM distros. |
+| Android | `Roan-Android-<version>.apk` | Sideload. Needs Android 7.0 (API 24) or later and "install unknown apps" for the file manager. |
 
-Each installs the shell and the web bundle inside it. It does not install the
-agent. The daemon is a separate process on the same machine and, today, is
-started from a checkout with `npm run dev`; the app does not spawn it. The
-window will open and show onboarding with no daemon behind it.
+Each installer carries the shell and the web bundle inside it. The app is a node:
+on desktop it starts its own daemon sidecar, on Android the daemon runs
+in-process on libnode as a foreground service. No separate daemon install is
+needed, and the app is opened, not visited.
 
-## The unsigned warning
+## Signing
 
-None of the four are signed for distribution.
+- **Android** — signed with Roan's release key; every release is checked against
+  `signing/android-cert-sha256.txt`, so a new APK installs over the previous one.
+- **Windows and macOS** — unsigned. SmartScreen warns on first run ("More info"
+  → "Run anyway"); macOS Gatekeeper needs right-click → Open on first launch.
+- **Linux** — the AppImage carries no GPG signature; the `.deb`/`.rpm` are
+  unsigned packages. No key or certificate belongs in this repository.
 
-- **Windows** — no Authenticode certificate. SmartScreen warns on first run and
-  the publisher shows as unknown. "More info" → "Run anyway".
-- **macOS** — no Developer ID and no notarisation ticket. Gatekeeper refuses the
-  first launch; right-click `Roan.app` → Open → Open, or allow it under System
-  Settings → Privacy & Security.
-- **Linux** — the AppImage has no embedded GPG signature. There is nothing to
-  bypass; the only integrity check is a published SHA-256 next to the file, if
-  one is published.
-- **Android** — the APK is debug-signed by the build, not with a release key.
-  Play Protect may flag it as an unknown developer; the phone asks you to allow
-  the install.
-
-Signing is a manual step with material the project owner holds. No key,
-certificate or notary credential belongs in this repository, and none is in it.
-An unsigned build is expected to warn; that is not a bug report.
-
-## Linux launcher entry
-
-An AppImage adds nothing to the application menu. The `.desktop` helper in
-`src/packaging/` generates an entry, but writing it to
-`~/.local/share/applications/` — with the absolute path to wherever the
-AppImage sits — is still manual.
+An unsigned desktop build is expected to warn; that is not a bug report.
 
 ## Where `~/.Roan` lives
 
@@ -57,10 +41,11 @@ Windows   C:\Users\<user>\.Roan\
 Android   /data/data/dev.roan/files/.Roan/   (app-private)
 ```
 
-It holds `config.json`, `secrets/` (identity, mode 0600), `workspace/`
-(`chain.db`, parked state, caches) and `synced-workspace/` (the turn's working
-directory). `ROAN_HOME` overrides the root; nothing else should. The daemon
-creates the directories on first start, so the folder may not exist until then.
+It holds `config.json` (with the model key, because the config travels),
+`state/chain.db` (the chain), `secrets/` (node id and peer token, mode 0600),
+`workspace/` (the local, unsynced working folder) and `synced-workspace/` (the
+part of the workspace every device gets). `ROAN_HOME` overrides the root.
 
-Uninstalling the app does not remove this folder. Delete it by hand only if you
-mean to lose the chain, the identity and the parked env.
+Uninstalling the app does not remove this folder, and on Linux removing the
+`.deb`/`.rpm` does not either. Delete it by hand only if you mean to lose the
+chain and the identity.

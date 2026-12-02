@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
  * the wrong one and file bugs about a build we never tested.
  *
  * So this suite pins the whole chain, not just the final list:
- *   1. every build job uploads exactly one artifact, with an exact path;
+ *   1. every build job uploads exactly one artifact, with exact paths;
  *   2. the release job consumes exactly those four artifacts;
- *   3. the release publishes exactly four files, by exact name;
+ *   3. the release publishes exactly six files, by exact name;
  *   4. the publish list contains no globs, so a new bundler output cannot
  *      silently join the release;
  *   5. the asset names all carry APP_VERSION, and that version agrees with
@@ -201,15 +201,22 @@ const BUILD_JOBS = ["windows", "macos", "linux", "android"] as const;
 /** The version placeholder the workflow uses in artifact and asset names. */
 const VERSION_EXPR = "${{ env.APP_VERSION }}";
 
-/** The four release files, keyed by the job that builds each one. */
+/** The six release files, keyed by the job that builds each one. */
 const EXPECTED = {
-  windows: { artifact: "windows-x64", file: `Roan-${VERSION_EXPR}-x64.msi` },
-  macos: { artifact: "macos-arm64", file: `Roan-${VERSION_EXPR}-arm64.dmg` },
-  linux: { artifact: "linux-x86_64", file: `Roan-${VERSION_EXPR}-x86_64.AppImage` },
-  android: { artifact: "android-apk", file: `Roan-${VERSION_EXPR}.apk` },
+  windows: { artifact: "windows-x64", files: [`Roan-Windows-${VERSION_EXPR}-x64.msi`] },
+  macos: { artifact: "macos-arm64", files: [`Roan-macOS-${VERSION_EXPR}-arm64.dmg`] },
+  linux: {
+    artifact: "linux-x86_64",
+    files: [
+      `Roan-Linux-${VERSION_EXPR}-x86_64.AppImage`,
+      `Roan-Linux-${VERSION_EXPR}-x86_64.deb`,
+      `Roan-Linux-${VERSION_EXPR}-x86_64.rpm`,
+    ],
+  },
+  android: { artifact: "android-apk", files: [`Roan-Android-${VERSION_EXPR}.apk`] },
 } as const;
 
-const EXPECTED_FILES = BUILD_JOBS.map((job) => EXPECTED[job].file);
+const EXPECTED_FILES = BUILD_JOBS.flatMap((job) => EXPECTED[job].files);
 
 /** The cleanup step runs in a shell, where the same version is `${APP_VERSION}`. */
 const EXPECTED_SHELL_FILES = EXPECTED_FILES.map(
@@ -248,18 +255,20 @@ test("the workflow has exactly the four build jobs and one release job", () => {
   );
 });
 
-test("each platform job uploads exactly one artifact with an exact, non-glob path", () => {
+test("each platform job uploads exactly one artifact with exact, non-glob paths", () => {
   for (const jobName of BUILD_JOBS) {
     const uploads = uploadSteps(workflow.jobs[jobName]);
     assert.equal(uploads.length, 1, `${jobName} must upload exactly one artifact`);
 
     const upload = uploads[0]!;
     assert.equal(upload.with?.name, EXPECTED[jobName].artifact, `${jobName} artifact name`);
-    assert.equal(upload.with?.path, `out/${EXPECTED[jobName].file}`, `${jobName} artifact path`);
+    const expectedPaths = EXPECTED[jobName].files.map((file) => `out/${file}`);
+    assert.deepEqual(lines(upload.with?.path), expectedPaths, `${jobName} artifact paths`);
     assert.equal(upload.with?.["if-no-files-found"], "error", `${jobName} must fail when empty`);
 
-    const path = String(upload.with?.path);
-    assert.doesNotMatch(path, /[*?[\]]/, `${jobName} artifact path must not use globs`);
+    for (const path of expectedPaths) {
+      assert.doesNotMatch(path, /[*?[\]]/, `${jobName} artifact path must not use globs`);
+    }
   }
 });
 
@@ -287,7 +296,7 @@ test("the release job depends on all four builds and downloads them merged", () 
   assert.equal(download.with?.path, "release");
 });
 
-test("the published release lists exactly the four files and nothing else", () => {
+test("the published release lists exactly the six files and nothing else", () => {
   const create = steps(workflow.jobs.release).find(
     (step) => typeof step.uses === "string" && step.uses.startsWith("softprops/action-gh-release@"),
   );
@@ -296,7 +305,7 @@ test("the published release lists exactly the four files and nothing else", () =
   assert.equal(create.with?.fail_on_unmatched_files, true, "a missing file must fail the release");
 
   const files = lines(create.with?.files);
-  assert.equal(files.length, 4, "exactly four files may be published");
+  assert.equal(files.length, 6, "exactly six files may be published");
   assert.deepEqual(files, EXPECTED_FILES.map((file) => `release/${file}`));
   assert.deepEqual(
     [...files].sort(),
@@ -309,7 +318,7 @@ test("the published release lists exactly the four files and nothing else", () =
   }
 });
 
-test("a cleanup step strips anything that is not one of the four files", () => {
+test("a cleanup step strips anything that is not one of the six files", () => {
   const cleanup = steps(workflow.jobs.release).find(
     (step) => typeof step.run === "string" && step.run.includes("expected="),
   );
@@ -326,7 +335,7 @@ test("a cleanup step strips anything that is not one of the four files", () => {
     .split(/\s+/)
     .filter((name) => name !== "");
 
-  assert.equal(listed.length, 4, "the allow-list must name exactly four files");
+  assert.equal(listed.length, 6, "the allow-list must name exactly six files");
   assert.deepEqual([...listed].sort(), [...EXPECTED_SHELL_FILES].sort());
 
   // The allow-list is only meaningful if strays are actually removed and

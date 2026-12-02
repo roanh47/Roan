@@ -87,7 +87,7 @@ jobs:
           mkdir -p out
           msi="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' | head -n 1)"
           test -n "$msi" || { echo "::error::WiX produced no .msi"; exit 1; }
-          cp "$msi" "out/Roan-${APP_VERSION}-x64.msi"
+          cp "$msi" "out/Roan-Windows-${APP_VERSION}-x64.msi"
           ls -l out
 
       - uses: actions/upload-artifact@v4
@@ -158,7 +158,7 @@ jobs:
           mkdir -p out
           dmg="$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)"
           test -n "$dmg" || { echo "::error::DMG bundler produced no .dmg"; exit 1; }
-          cp "$dmg" "out/Roan-${APP_VERSION}-arm64.dmg"
+          cp "$dmg" "out/Roan-macOS-${APP_VERSION}-arm64.dmg"
           ls -l out
 
       - uses: actions/upload-artifact@v4
@@ -179,12 +179,12 @@ jobs:
         id: version
         run: echo "value=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: Install WebKitGTK and AppImage tooling
+      - name: Install WebKitGTK, AppImage and RPM tooling
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libgtk-3-dev patchelf libfuse2 file xdg-utils
+            libgtk-3-dev patchelf libfuse2 file xdg-utils rpm
 
       - uses: actions/setup-node@v4
         with:
@@ -219,25 +219,34 @@ jobs:
           npm run build
           node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
 
-      - name: Build Tauri app and AppImage
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --bundles appimage --verbose
+      - name: Build Tauri app, AppImage and Linux installers
+        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --bundles appimage,deb,rpm --verbose
 
-      - name: Collect the AppImage
+      - name: Collect the AppImage, .deb and .rpm
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
           mkdir -p out
           appimg="$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          deb="$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)"
+          rpm="$(find src-tauri/target/release/bundle/rpm -maxdepth 1 -name '*.rpm' | head -n 1)"
           test -n "$appimg" || { echo "::error::AppImage bundler produced no .AppImage"; exit 1; }
-          cp "$appimg" "out/Roan-${APP_VERSION}-x86_64.AppImage"
-          chmod +x "out/Roan-${APP_VERSION}-x86_64.AppImage"
+          test -n "$deb"    || { echo "::error::deb bundler produced no .deb"; exit 1; }
+          test -n "$rpm"    || { echo "::error::rpm bundler produced no .rpm"; exit 1; }
+          cp "$appimg" "out/Roan-Linux-${APP_VERSION}-x86_64.AppImage"
+          chmod +x "out/Roan-Linux-${APP_VERSION}-x86_64.AppImage"
+          cp "$deb" "out/Roan-Linux-${APP_VERSION}-x86_64.deb"
+          cp "$rpm" "out/Roan-Linux-${APP_VERSION}-x86_64.rpm"
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
-          path: out/Roan-*-x86_64.AppImage
+          path: |
+            out/Roan-Linux-*-x86_64.AppImage
+            out/Roan-Linux-*-x86_64.deb
+            out/Roan-Linux-*-x86_64.rpm
           if-no-files-found: error
           retention-days: 7
 
@@ -363,9 +372,9 @@ jobs:
           apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i release | head -n 1 || true)"
           test -n "$apk" || { echo "::error::Gradle produced no release .apk"; exit 1; }
           "$BT/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/signing/aligned.apk"
-          "$BT/apksigner" sign --ks "$RUNNER_TEMP/signing/release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --key-pass "pass:$ANDROID_KEY_PASSWORD" --out "out/Roan-${APP_VERSION}.apk" "$RUNNER_TEMP/signing/aligned.apk"
-          "$BT/apksigner" verify "out/Roan-${APP_VERSION}.apk"
-          got="$("$BT/apksigner" verify --print-certs "out/Roan-${APP_VERSION}.apk" | grep -i 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')"
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/signing/release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --key-pass "pass:$ANDROID_KEY_PASSWORD" --out "out/Roan-Android-${APP_VERSION}.apk" "$RUNNER_TEMP/signing/aligned.apk"
+          "$BT/apksigner" verify "out/Roan-Android-${APP_VERSION}.apk"
+          got="$("$BT/apksigner" verify --print-certs "out/Roan-Android-${APP_VERSION}.apk" | grep -i 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')"
           want="$(grep -v '^#' signing/android-cert-sha256.txt | tr -d '[:space:]')"
           echo "apk signing cert: $got"
           echo "pinned cert:      $want"
@@ -380,10 +389,10 @@ jobs:
           retention-days: 7
 
   # ------------------------------------------------------- Verify the bundle --
-  # Downloads what was uploaded and asserts the four expected files are there.
+  # Downloads what was uploaded and asserts the six expected files are there.
   # Publishes nothing.
   verify:
-    name: Verify four artifacts
+    name: Verify six artifacts
     needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
@@ -394,11 +403,11 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Assert exactly the four release files exist
+      - name: Assert exactly the six release files exist
         run: |
           set -euo pipefail
           version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.AppImage Roan-${version}.apk"
+          expected="Roan-Windows-${version}-x64.msi Roan-macOS-${version}-arm64.dmg Roan-Linux-${version}-x86_64.AppImage Roan-Linux-${version}-x86_64.deb Roan-Linux-${version}-x86_64.rpm Roan-Android-${version}.apk"
           echo "Downloaded:"
           ls -lR artifacts
           for f in $expected; do
@@ -410,4 +419,4 @@ jobs:
               *) echo "::error::unexpected artifact $(basename "$f")"; exit 1 ;;
             esac
           done
-          echo "All four artifacts present: $expected"
+          echo "All six artifacts present: $expected"
