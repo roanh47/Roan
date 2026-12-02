@@ -44,6 +44,7 @@ import { DevicesPage } from "./screens/DevicesPage.js";
 import { GitPage } from "./screens/GitPage.js";
 import { ImportPage } from "./screens/ImportPage.js";
 import { StorageWindowPage } from "./screens/StorageWindowPage.js";
+import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 
 /**
@@ -97,59 +98,6 @@ function deviceNode(): string {
 }
 
 const NODE = deviceNode();
-
-/** Settings is a menu, not a drawer full of panels: chat stays the app. */
-type SettingsPage =
-  | "menu"
-  | "providers"
-  | "models"
-  | "skills"
-  | "memory"
-  | "usage"
-  | "logs"
-  | "connections"
-  | "commands"
-  | "jobs"
-  | "minis"
-  | "computer"
-  | "agent"
-  | "workspace"
-  | "git"
-  | "appearance"
-  | "doctor"
-  | "import"
-  | "schedules"
-  | "checkpoints"
-  | "tools"
-  | "devices"
-  | "storage"
-  | "about";
-
-const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
-  ["providers", "Models & keys", "providers and API keys"],
-  ["models", "Model roles", "thinking effort, fallback and helper models"],
-  ["skills", "Skills", "procedures Roan knows, and how often it uses them"],
-  ["memory", "Memory", "what Roan remembers about you and your work"],
-  ["connections", "Connections", "services Roan can use for you"],
-  ["commands", "Commands", "your own slash commands"],
-  ["agent", "Agent", "tools, skills and MCP servers"],
-  ["tools", "Tools & rules", "on or off, ask first, MCP servers"],
-  ["workspace", "Workspace", "files shared across devices"],
-  ["git", "Git", "the workspace repository: changes, and a commit"],
-  ["appearance", "Appearance", "dark, light, or follow the system"],
-  ["doctor", "Doctor", "what this device and the chain look like"],
-  ["import", "Import", "bring instructions over from other agents"],
-  ["schedules", "Schedules", "tasks that run later"],
-  ["minis", "Mini Roans", "tasks Roan handed to itself, and what they are doing"],
-  ["jobs", "Background jobs", "commands left running on this device"],
-  ["computer", "Computer use", "let Roan use this device's mouse and keyboard"],
-  ["checkpoints", "Checkpoints", "named points to rewind to"],
-  ["devices", "Sync", "the chain, the nodes, the invite"],
-  ["usage", "Usage", "tokens per day, across all devices"],
-  ["logs", "Logs", "what Roan on this device wrote"],
-  ["storage", "Storage window", "Android's files, next to the home"],
-  ["about", "About", "chain, node and version"],
-];
 
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
   // The app owns one client; a test may hand in its own with a fake socket.
