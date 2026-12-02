@@ -1,14 +1,12 @@
-import { exec } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { Tool } from "./types.js";
 import { ensureBundledPlugins } from "./plugins/index.js";
 import { toolSurface } from "./tools/surface.js";
 import { defineBrowserTool } from "./browser/provider.js";
 import { defaultPolicy, pathAccessViolation } from "./tools/policy.js";
-
-const execAsync = promisify(exec);
+import { createFileTools } from "./tools/file-tools.js";
+import { runShell as runHardenedShell } from "./tools/exec.js";
 
 /**
  * Resolve a tool path against the working directory and let the policy decide.
@@ -104,21 +102,20 @@ export const runShell: Tool = {
   async run(args, ctx) {
     const command = String(args["command"] ?? "").trim();
     if (!command) throw new Error("empty command");
-    const timeout = Math.min(Math.max(Number(args["timeout_seconds"]) || 60, 1), 600) * 1000;
-    try {
-      const { stdout, stderr } = await execAsync(command, {
-        cwd: ctx.cwd,
-        timeout,
-        maxBuffer: 8 * 1024 * 1024,
-        shell: "/bin/bash",
-      });
-      const out = [stdout, stderr].filter(Boolean).join("\n").trim();
-      return out === "" ? "(no output, exit 0)" : out;
-    } catch (err) {
-      const e = err as { stdout?: string; stderr?: string; message?: string; code?: number };
-      const out = [e.stdout, e.stderr].filter(Boolean).join("\n").trim();
-      throw new Error(`exit ${e.code ?? "?"}\n${out || e.message || "unknown error"}`);
-    }
+    const timeoutSeconds = Math.min(Math.max(Number(args["timeout_seconds"]) || 60, 1), 600);
+    const result = await runHardenedShell({
+      command,
+      workspace: ctx.cwd,
+      cwd: ctx.cwd,
+      timeoutMs: timeoutSeconds * 1000,
+      signal: ctx.signal,
+    });
+    const out = result.output.trim();
+    if (result.timedOut) throw new Error(`timed out after ${String(timeoutSeconds)}s\n${out}`);
+    if (result.aborted) throw new Error(`aborted\n${out}`);
+    if (result.exitCode !== 0) throw new Error(`exit ${String(result.exitCode)}\n${out || "no output"}`);
+    if (result.truncated) return `${out}\n(output truncated)`;
+    return out === "" ? "(no output, exit 0)" : out;
   },
 };
 
@@ -129,6 +126,13 @@ for (const tool of builtinTools) toolSurface.register(tool, { set: "core", sourc
 // The browser is a core tool with an optional endpoint (BROWSER_CDP_URL):
 // without one it refuses honestly instead of pretending to browse.
 toolSurface.register(defineBrowserTool(), { set: "core", source: "core" });
+
+// The file tools the model gets beyond the four core ones: edit, search,
+// inspect, move, create, delete. Same resolver, so the workspace policy and
+// the full-disk switch apply to them exactly as to read_file/write_file.
+for (const tool of createFileTools(resolveInside)) {
+  toolSurface.register(tool, { set: "core", source: "core" });
+}
 
 /** Everything the model may call: core tools plus whatever plugins brought. */
 export function allTools(): Tool[] {

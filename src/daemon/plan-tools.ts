@@ -37,6 +37,9 @@ const READ_VERBS: ReadonlySet<string> = new Set([
   "cat",
   "describe",
   "history",
+  "outline",
+  "tree",
+  "hash",
 ]);
 
 /** Names that read by design, whatever their words suggest. */

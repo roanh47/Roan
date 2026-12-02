@@ -91,13 +91,24 @@ function buildDiff(file: string, oldText: string, newText: string): string {
  * Replaces one unique piece of text in an existing file and returns a unified diff.
  * Refuses if the text is missing or occurs more than once; does not create new files.
  */
+export interface ApplyPatchOptions {
+  /** Working directory the path is resolved against. Defaults to `process.cwd()`. */
+  cwd?: string;
+  /**
+   * The caller already applied the workspace policy (the tool layer does), so
+   * the path may be absolute and outside `cwd` when full-disk access is on.
+   */
+  allowOutside?: boolean;
+}
+
 export async function applyPatch(
   filePath: string,
   oldText: string,
   newText: string,
+  options: ApplyPatchOptions = {},
 ): Promise<PatchResult> {
-  const cwd = process.cwd();
-  const full = resolveInside(cwd, filePath);
+  const cwd = options.cwd ?? process.cwd();
+  const full = options.allowOutside === true ? nodePath.resolve(cwd, filePath) : resolveInside(cwd, filePath);
   const shown = nodePath.relative(cwd, full).split(nodePath.sep).join("/") || full;
 
   if (oldText === "") {
