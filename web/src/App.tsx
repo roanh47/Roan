@@ -3,7 +3,6 @@ import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
 import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
-import type { EffortLevel } from "./chain.js";
 import { Composer } from "./components/Composer.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
@@ -11,7 +10,6 @@ import { SkillProposals } from "./components/SkillProposals.js";
 import { CommandPalette, type CommandAction } from "./components/CommandPalette.js";
 import { Shortcuts } from "./components/Shortcuts.js";
 import QueueBar from "./components/QueueBar.js";
-import { linkFromLocation, type AppLink } from "./deeplinks.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { TodoSheet } from "./components/TodoSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
@@ -28,6 +26,14 @@ import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 import { planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
 import { loadDaemonLog } from "./log.js";
+import { useEffort } from "./useEffort.js";
+import { useNowTick } from "./useNowTick.js";
+import { useJobsNotice } from "./useJobsNotice.js";
+import { useShareInbox } from "./useShareInbox.js";
+import { useDeepLink } from "./useDeepLink.js";
+import { useShellTheme } from "./useShellTheme.js";
+import { useKeyboardInset } from "./useKeyboardInset.js";
+import { useGlobalKeys } from "./useGlobalKeys.js";
 
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
   // The app owns one client; a test may hand in its own with a fake socket.
@@ -50,35 +56,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     [snapshot.events, activeSession],
   );
 
-  // Thinking effort lives in the config, so it is asked once and then saved
-  // through the same frame Settings uses.
-  const [effort, setEffortLevel] = useState<EffortLevel | null>(null);
-  useEffect(() => {
-    if (snapshot.chain === null) return;
-    let live = true;
-    void client
-      .request<{ effort?: string }>("effort")
-      .then((answer) => {
-        if (live && (answer.effort === "low" || answer.effort === "normal" || answer.effort === "high")) {
-          setEffortLevel(answer.effort);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [snapshot.chain]);
-
-  function refreshEffort(): void {
-    void client
-      .request<{ effort?: string }>("effort")
-      .then((answer) => {
-        if (answer.effort === "low" || answer.effort === "normal" || answer.effort === "high") {
-          setEffortLevel(answer.effort);
-        }
-      })
-      .catch(() => {});
-  }
+  const [effort, refreshEffort] = useEffort(client, snapshot.chain);
 
   // A conversation may answer with its own model; the newest event wins.
   const sessionModel = useMemo(
@@ -138,40 +116,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   /** Bumped for every new conversation so the composer takes the focus. */
   const [focusSignal, setFocusSignal] = useState(0);
 
-  // The share inbox is one slot: ask whenever the app becomes visible, and
-  // the daemon hands the text over exactly once.
-  useEffect(() => {
-    const pull = (): void => {
-      void client
-        .request<{ ok?: boolean; text?: string }>("take_shared", {})
-        .then((answer) => {
-          if (typeof answer.text === "string" && answer.text.trim().length > 0) {
-            setShared({ text: answer.text, at: Date.now() });
-          }
-        })
-        .catch(() => {
-          /* not shared from, or the daemon is not up yet */
-        });
-    };
-    pull();
-    document.addEventListener("visibilitychange", pull);
-    return () => document.removeEventListener("visibilitychange", pull);
-  }, [client]);
-
+  useShareInbox(client, setShared);
 
   const sessionText = useMemo(
     () => sessionTextBySession(snapshot.events, snapshot.sessions),
     [snapshot.events, snapshot.sessions],
   );
-  // The dock's clock while a turn is open: the stuck report is a claim about
-  // time, and time does not re-render on its own.
-  const [nowTick, setNowTick] = useState(0);
-
-  useEffect(() => {
-    if (turn === null) return;
-    const timer = setInterval(() => setNowTick(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [turn?.startId, turn === null]);
+  const nowTick = useNowTick(turn);
 
   // The daemon's own output, served by the app shell on loopback. This is the
   // only way to see why it refused to start when the socket never opens.
@@ -306,21 +257,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   const sideAnswer = useMemo(() => sideAnswerFor(snapshot.events, side), [side, snapshot.events]);
 
-  // A background job that ended is news for the owner too, not only for the
-  // next turn's prompt: the daemon pushes the same list it tells the model.
-  const jobsNotice = useRef<number>(0);
-  useEffect(() => {
-    const finished = snapshot.jobsFinished;
-    if (finished === null || finished.at === jobsNotice.current) return;
-    jobsNotice.current = finished.at;
-    if (finished.jobs.length === 0) return;
-    const first = finished.jobs[0];
-    const summary =
-      finished.jobs.length === 1 && first !== undefined
-        ? `Background job ${String(first.id)} ${first.status === "failed" ? "failed" : "finished"}: ${first.command}`
-        : `${String(finished.jobs.length)} background jobs finished`;
-    setNotice(summary);
-  }, [snapshot.jobsFinished]);
+  useJobsNotice(snapshot.jobsFinished, setNotice);
 
   // How long the running turn has been silent. Reported, not judged: a
   // reasoning model may think for minutes, so the number is shown and the
@@ -334,98 +271,24 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     setMenuOpen(false);
   }
 
-  // The soft keyboard must never cover the composer. The Android shell hands
-  // the IME inset over as a CSS variable (edge-to-edge window); where there is
-  // no native inset (a browser, a desktop window), visualViewport answers.
-  useEffect(() => {
-    const root = document.documentElement;
-    const vv = window.visualViewport;
-    const native = (): boolean => root.dataset["nativeKeyboard"] === "1";
-    const apply = (): void => {
-      if (vv === null || vv === undefined || native()) return;
-      // A test environment (or an old shell) may expose a partial
-      // visualViewport; a missing number is "no keyboard", never a crash.
-      const height = typeof vv.height === "number" && Number.isFinite(vv.height) ? vv.height : window.innerHeight;
-      const offset = typeof vv.offsetTop === "number" && Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
-      const inset = Math.max(0, window.innerHeight - height - offset);
-      root.style.setProperty("--keyboard-inset", `${String(Math.round(inset))}px`);
-    };
-    const onKeyboard = (event: Event): void => {
-      const height = (event as CustomEvent<{ height?: number }>).detail?.height ?? 0;
-      if (height <= 0) return;
-      const scroller = document.querySelector(".transcript");
-      if (scroller !== null) scroller.scrollTo({ top: scroller.scrollHeight });
-    };
-    vv?.addEventListener("resize", apply);
-    vv?.addEventListener("scroll", apply);
-    window.addEventListener("roan-keyboard", onKeyboard);
-    apply();
-    return () => {
-      vv?.removeEventListener("resize", apply);
-      vv?.removeEventListener("scroll", apply);
-      window.removeEventListener("roan-keyboard", onKeyboard);
-    };
-  }, []);
+  useKeyboardInset();
 
-  // A deep link opens a conversation, a settings page or a chat draft. The OS
-  // hands links to native shells; the web shell also accepts one from the URL
-  // so a QR code, a note or a test can use the same shapes. The URL is cleaned
-  // after it runs, so a refresh does not repeat the action.
-  useEffect(() => {
-    const action: AppLink | null = linkFromLocation(window.location.search, window.location.hash);
-    if (action === null) return;
-    window.history.replaceState(null, "", window.location.pathname);
-    if (action.kind === "invalid") {
-      setNotice(action.reason);
-    } else if (action.kind === "settings") {
-      const known = SETTINGS_ROWS.some(([page]) => page === action.page);
-      if (known) openSettings(action.page as SettingsPage);
-      else setNotice(`this Roan link points at an unknown settings page: ${action.page}`);
-    } else if (action.kind === "session") {
-      client.selectSession(action.session);
+  useDeepLink({
+    onOpenSettings: (page) => openSettings(page),
+    onSelectSession: (id) => {
+      client.selectSession(id);
       setView("chat");
-    } else if (action.kind === "chat") {
-      if (action.session !== undefined) client.selectSession(action.session);
-      setShared({ text: action.text, at: Date.now() });
+    },
+    onChatDraft: (text, session) => {
+      if (session !== undefined) client.selectSession(session);
+      setShared({ text, at: Date.now() });
       setView("chat");
-    } else {
-      setJoinCode(action.code);
-      setNotice("Join code filled in — press Join to adopt the chain.");
-    }
-  }, []);
+    },
+    onJoinCode: setJoinCode,
+    onNotice: setNotice,
+  });
 
-  // The theme is a setting and travels; "system" follows the operating system.
-  // On Android the shell resolves "system" itself (it also paints the system
-  // bars), and hands the answer over; elsewhere prefers-color-scheme decides.
-  const [shellTheme, setShellTheme] = useState<"light" | "dark" | null>(null);
-  useEffect(() => {
-    const onShellTheme = (event: Event): void => {
-      const theme = (event as CustomEvent<{ theme?: string }>).detail?.theme;
-      if (theme === "light" || theme === "dark") setShellTheme(theme);
-    };
-    window.addEventListener("roan-shell-theme", onShellTheme);
-    const fromDataset = document.documentElement.dataset["shellTheme"];
-    if (fromDataset === "light" || fromDataset === "dark") setShellTheme(fromDataset);
-    return () => window.removeEventListener("roan-shell-theme", onShellTheme);
-  }, []);
-
-  useEffect(() => {
-    // A test environment or an old shell may not have matchMedia; the theme
-    // then follows the explicit setting only instead of crashing the app.
-    const media =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-color-scheme: light)")
-        : null;
-    const apply = (): void => {
-      const systemLight = shellTheme !== null ? shellTheme === "light" : media?.matches === true;
-      const light = snapshot.theme === "light" || (snapshot.theme === "system" && systemLight);
-      document.documentElement.setAttribute("data-theme", light ? "light" : "dark");
-    };
-    apply();
-    if (media === null || snapshot.theme !== "system") return;
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, [snapshot.theme, shellTheme]);
+  useShellTheme(snapshot.theme);
 
   const paletteActions = useMemo<readonly CommandAction[]>(() => shellPaletteActions(), []);
 
@@ -456,30 +319,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     if (id.startsWith("page:")) openSettings(id.slice("page:".length) as SettingsPage);
   }
 
-  // The global keys: the palette owns Ctrl/Cmd-K, the rest are one-tap jumps.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      const target = event.target as HTMLElement | null;
-      const typing =
-        target !== null &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        newChat();
-        return;
-      }
-      if ((event.ctrlKey || event.metaKey) && event.key === ",") {
-        event.preventDefault();
-        openSettings("menu");
-        return;
-      }
-      if (event.key === "?" && !typing) {
-        event.preventDefault();
-        setShortcutsOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  useGlobalKeys({
+    onNewChat: newChat,
+    onOpenSettings: () => openSettings("menu"),
+    onShortcuts: () => setShortcutsOpen(true),
   });
 
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
