@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
-import type { ChainSnapshot, SessionSummary } from "./chain.js";
+import type { ChainSnapshot, EffortLevel, SessionSummary } from "./chain.js";
 import pkg from "../package.json";
 import { Composer } from "./components/Composer.js";
 import { WorkspacePanel } from "./panels/WorkspacePanel.js";
@@ -177,6 +177,36 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     }
     return false;
   }, [snapshot.events, activeSession]);
+
+  // Thinking effort lives in the config, so it is asked once and then saved
+  // through the same frame Settings uses.
+  const [effort, setEffortLevel] = useState<EffortLevel | null>(null);
+  useEffect(() => {
+    if (snapshot.chain === null) return;
+    let live = true;
+    void client
+      .request<{ effort?: string }>("effort")
+      .then((answer) => {
+        if (live && (answer.effort === "low" || answer.effort === "normal" || answer.effort === "high")) {
+          setEffortLevel(answer.effort);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [snapshot.chain]);
+
+  function refreshEffort(): void {
+    void client
+      .request<{ effort?: string }>("effort")
+      .then((answer) => {
+        if (answer.effort === "low" || answer.effort === "normal" || answer.effort === "high") {
+          setEffortLevel(answer.effort);
+        }
+      })
+      .catch(() => {});
+  }
 
   // The slash menu: the app's own commands plus the ones the chain defines.
   const commands = useMemo(() => slashCommands(snapshot.events), [snapshot.events]);
@@ -473,6 +503,20 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   }, []);
 
   // The theme is a setting and travels; "system" follows the operating system.
+  // On Android the shell resolves "system" itself (it also paints the system
+  // bars), and hands the answer over; elsewhere prefers-color-scheme decides.
+  const [shellTheme, setShellTheme] = useState<"light" | "dark" | null>(null);
+  useEffect(() => {
+    const onShellTheme = (event: Event): void => {
+      const theme = (event as CustomEvent<{ theme?: string }>).detail?.theme;
+      if (theme === "light" || theme === "dark") setShellTheme(theme);
+    };
+    window.addEventListener("roan-shell-theme", onShellTheme);
+    const fromDataset = document.documentElement.dataset["shellTheme"];
+    if (fromDataset === "light" || fromDataset === "dark") setShellTheme(fromDataset);
+    return () => window.removeEventListener("roan-shell-theme", onShellTheme);
+  }, []);
+
   useEffect(() => {
     // A test environment or an old shell may not have matchMedia; the theme
     // then follows the explicit setting only instead of crashing the app.
@@ -481,15 +525,15 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         ? window.matchMedia("(prefers-color-scheme: light)")
         : null;
     const apply = (): void => {
-      const light =
-        snapshot.theme === "light" || (snapshot.theme === "system" && media?.matches === true);
+      const systemLight = shellTheme !== null ? shellTheme === "light" : media?.matches === true;
+      const light = snapshot.theme === "light" || (snapshot.theme === "system" && systemLight);
       document.documentElement.setAttribute("data-theme", light ? "light" : "dark");
     };
     apply();
     if (media === null || snapshot.theme !== "system") return;
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [snapshot.theme]);
+  }, [snapshot.theme, shellTheme]);
 
   /** Everything the palette can do: the same places the rail and Settings reach. */
   const paletteActions = useMemo<readonly CommandAction[]>(
@@ -704,6 +748,21 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         <span className="titlebar__title" data-tauri-drag-region>
           {pageTitle}
         </span>
+        <button
+          type="button"
+          className={
+            effort === "high"
+              ? "titlebar__effort titlebar__effort--high"
+              : effort === "low"
+                ? "titlebar__effort titlebar__effort--low"
+                : "titlebar__effort"
+          }
+          aria-label={`Thinking effort: ${effort ?? "normal"} — tap to change`}
+          title={`Thinking effort: ${effort ?? "normal"} (low, normal, high)`}
+          onClick={() => setSheetOpen(true)}
+        >
+          <span aria-hidden="true">◐</span>
+        </button>
         <button
           type="button"
           className="titlebar__model"
@@ -1130,7 +1189,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           client={client}
           provider={snapshot.provider ?? null}
           model={snapshot.model ?? null}
-          onClose={() => setSheetOpen(false)}
+          onClose={() => {
+            setSheetOpen(false);
+            refreshEffort();
+          }}
         />
       ) : null}
     </div>
@@ -1744,7 +1806,7 @@ function AppearancePage({
       <p className="panel__sub">The choice travels with the chain: every device of yours looks the same.</p>
       <ul className="panel__list">
         {options.map((option) => (
-          <li key={option.value} className="panel__item">
+          <li key={option.value} className="panel__item appearance__row">
             <span className="panel__path">{option.label}</span>
             <span className="panel__src">
               {option.hint}

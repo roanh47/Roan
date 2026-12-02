@@ -1,3 +1,6 @@
+/** How hard the model is asked to think before answering; saved in the config. */
+export type EffortLevel = "low" | "normal" | "high";
+
 /**
  * The chain: one append-only list of events shared by every node.
  *

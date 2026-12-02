@@ -1,10 +1,15 @@
 package dev.roan
 
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
+import android.os.FileObserver
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import java.io.File
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,6 +31,75 @@ class MainActivity : TauriActivity() {
     // version — no padding computed in HTML.
     WindowCompat.setDecorFitsSystemWindows(window, false)
     super.onCreate(savedInstanceState)
+    applyShellTheme()
+    watchTheme()
+  }
+
+  /**
+   * The strip behind the system bars is painted by this window, not by the
+   * page (the webview is inset out of it), so it has to carry the app's own
+   * background — in both themes, with icons that stay legible on it.
+   *
+   * The theme travels in the synced config (`--theme` in the app is the same
+   * setting); `system` follows the device like the page's `prefers-color-scheme`
+   * does. A file observer keeps the window in step while a Settings screen
+   * changes it, without a second bridge from JavaScript.
+   */
+  private fun applyShellTheme() {
+    val theme = readThemeSetting()
+    val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+      Configuration.UI_MODE_NIGHT_YES
+    val light = theme == "light" || (theme == "system" && !night)
+    val background = if (light) Color.parseColor("#f5f6f8") else Color.parseColor("#0e1013")
+    window.decorView.setBackgroundColor(background)
+    window.decorView.findViewById<android.view.View>(android.R.id.content)?.setBackgroundColor(background)
+    @Suppress("DEPRECATION")
+    run {
+      window.statusBarColor = background
+      window.navigationBarColor = background
+    }
+    WindowInsetsControllerCompat(window, window.decorView).apply {
+      isAppearanceLightStatusBars = light
+      isAppearanceLightNavigationBars = light
+    }
+    // The page's "system" theme resolves to the same answer as the bars: the
+    // shell is the one that knows the device mode, and the WebView's own
+    // prefers-color-scheme does not always agree with it.
+    val value = if (light) "light" else "dark"
+    webViewRef?.evaluateJavascript(
+      "document.documentElement.dataset.shellTheme='" + value + "';" +
+        "window.dispatchEvent(new CustomEvent('roan-shell-theme',{detail:{theme:'" + value + "'}}));",
+      null,
+    )
+  }
+
+  /** The synced theme setting, read without a JSON dependency. */
+  private fun readThemeSetting(): String {
+    val config = File(filesDir, ".Roan/config.json")
+    if (!config.exists()) return "system"
+    return try {
+      val match = Regex("\"theme\"\\s*:\\s*\"(dark|light|system)\"").find(config.readText().take(4096))
+      match?.groupValues?.get(1) ?: "system"
+    } catch (error: Throwable) {
+      "system"
+    }
+  }
+
+  /** The page, so the resolved theme can be handed to it with the bars. */
+  private var webViewRef: WebView? = null
+
+  private var themeWatcher: FileObserver? = null
+
+  private fun watchTheme() {
+    if (themeWatcher != null) return
+    val dir = File(filesDir, ".Roan")
+    if (!dir.isDirectory) return
+    @Suppress("DEPRECATION")
+    themeWatcher = object : FileObserver(dir.absolutePath, CLOSE_WRITE or MOVED_TO) {
+      override fun onEvent(event: Int, path: String?) {
+        if (path == "config.json") runOnUiThread { applyShellTheme() }
+      }
+    }.also { it.startWatching() }
   }
 
   /**
@@ -40,6 +114,13 @@ class MainActivity : TauriActivity() {
    * desktop and any shell that resizes the webview instead.
    */
   override fun onWebViewCreate(webView: WebView) {
+    webViewRef = webView
+    applyShellTheme()
+    // The page is not loaded yet when this view is created; the theme is handed
+    // over again once the bundle exists, and once more for slow first paints.
+    webView.postDelayed({ applyShellTheme() }, 800)
+    webView.postDelayed({ applyShellTheme() }, 2_500)
+    webView.postDelayed({ applyShellTheme() }, 6_000)
     // The insets go on the view that *holds* the webview, not on the webview
     // itself: a view padded on the inside still measures at its full height,
     // while padding the container shrinks the child, so the page's 100dvh is
@@ -57,9 +138,23 @@ class MainActivity : TauriActivity() {
         "document.documentElement.style.setProperty('--keyboard-inset','" + keyboard + "px');" +
         "window.dispatchEvent(new CustomEvent('roan-keyboard',{detail:{height:" + keyboard + "}}));"
       webView.evaluateJavascript(js, null)
+      // Insets arrive after layout, which is the first moment the page exists
+      // to hear which theme the bars are in; the page may also have reloaded.
+      applyShellTheme()
       insets
     }
     ViewCompat.requestApplyInsets(holder)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    applyShellTheme()
+  }
+
+  override fun onDestroy() {
+    themeWatcher?.stopWatching()
+    themeWatcher = null
+    super.onDestroy()
   }
 
   override fun onNewIntent(intent: android.content.Intent) {

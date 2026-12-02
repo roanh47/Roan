@@ -13,6 +13,25 @@
  * Use `cssVar(...)` to get a `var(--...)` reference with the right casing.
  */
 
+/**
+ * The light side of the palette. `web/src/styles.css` holds the same values
+ * under `:root[data-theme="light"]`; both change together, like the dark set.
+ */
+export const lightColors = Object.freeze({
+  bg: "#f5f6f8",
+  surface: "#ffffff",
+  surface2: "#eef1f5",
+  line: "#d5dbe4",
+  lineSoft: "#e4e8ee",
+  fg: "#14171c",
+  muted: "#59616c",
+  faint: "#7b848f",
+  accent: "#147553",
+  accentInk: "#ffffff",
+  danger: "#b42318",
+  warn: "#8a5a00",
+} as const);
+
 export const colors = Object.freeze({
   bg: "#0b0c0f",
   surface: "#13161b",

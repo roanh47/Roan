@@ -25,11 +25,36 @@
   --accent: #7ee2b8;
   --accent-ink: #0d1310;
   --danger: #ff8f8f;
+  --danger-ink: #1d0f0f;
   --warn: #f0c674;
+  --accent-dim: #3b4b44;
+  --banner-bg: #1a1712;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
   --font: ui-sans-serif, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --radius: 14px;
   --radius-lg: 22px;
+}
+
+/* Light theme: the same tokens, the other way round. Only `data-theme` on the
+   root switches them; no component declares a colour of its own. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f5;
+  --line: #d5dbe4;
+  --line-soft: #e4e8ee;
+  --fg: #14171c;
+  --text: #14171c;
+  --muted: #59616c;
+  --faint: #7b848f;
+  --accent: #147553;
+  --accent-ink: #ffffff;
+  --danger: #b42318;
+  --danger-ink: #ffffff;
+  --warn: #8a5a00;
+  --accent-dim: #9fcdb9;
+  --banner-bg: #fdf6e6;
 }
 
 *,
@@ -182,7 +207,7 @@ pre {
   padding: 9px 10px 9px 14px;
   border: 1px solid rgba(240, 198, 116, 0.35);
   border-radius: var(--radius);
-  background: #1a1712;
+  background: var(--banner-bg);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   color: var(--fg);
 }
@@ -216,13 +241,13 @@ pre {
 .connbanner__close {
   background: none;
   border: none;
-  color: var(--muted-foreground, #9aa0a6);
+  color: var(--muted);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
   padding: 2px 6px;
 }
-.connbanner__close:hover { color: var(--foreground, #e6e6e6); }
+.connbanner__close:hover { color: var(--fg); }
 
 .connbanner__retry {
   flex: none;
@@ -736,7 +761,7 @@ pre {
 }
 
 .composer:focus-within {
-  border-color: #3b4b44;
+  border-color: var(--accent-dim);
   box-shadow: 0 0 0 3px rgba(126, 226, 184, 0.09);
 }
 
@@ -812,7 +837,7 @@ pre {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  background: #101317;
+  background: var(--surface);
   border-right: 1px solid var(--line-soft);
   padding: 8px 12px 14px;
 }
@@ -1055,7 +1080,7 @@ pre {
 .panel__leave-go {
   flex: 1;
   background: var(--danger);
-  color: #1d0f0f;
+  color: var(--danger-ink);
 }
 
 .composer__photo {
@@ -1124,18 +1149,18 @@ pre {
 }
 
 .approval__deny {
-  border-color: #b35c5c !important;
-  color: #e08e8e !important;
+  border-color: var(--danger) !important;
+  color: var(--danger) !important;
 }
 
 .approval[data-resolved="allow"] .approval__text::after {
   content: " ✓";
-  color: #7cc48a;
+  color: var(--accent);
 }
 
 .approval[data-resolved="deny"] .approval__text::after {
   content: " ✗";
-  color: #e08e8e;
+  color: var(--danger);
 }
 
 .bubble--out[role="button"] {
@@ -1179,7 +1204,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #7cc48a;
+  color: var(--accent);
   font-size: 13px;
 }
 
@@ -1389,7 +1414,7 @@ pre {
 
 .panel__input:focus,
 .panel__code:focus {
-  border-color: #3b4b44;
+  border-color: var(--accent-dim);
 }
 
 .panel__input::placeholder {
@@ -1704,7 +1729,7 @@ pre {
 }
 
 .onboarding__input:focus {
-  border-color: #3b4b44;
+  border-color: var(--accent-dim);
 }
 
 .onboarding__invite {
@@ -1865,7 +1890,7 @@ pre {
   display: flex;
   flex-direction: column;
   border-radius: 22px 22px 0 0;
-  background: #12151a;
+  background: var(--surface);
   border-top: 1px solid var(--line-soft);
   padding-bottom: 12px;
 }
@@ -2048,7 +2073,7 @@ pre {
   overflow-y: auto;
   border: 1px solid var(--line-soft);
   border-radius: 16px;
-  background: #12151a;
+  background: var(--surface);
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -2533,4 +2558,72 @@ pre {
 
 .ask__form .onboarding__input {
   flex: 1 1 auto;
+}
+
+/* Thinking effort beside the input: one round control, same height as the
+   other buttons, so the composer row keeps a single centre line. */
+.composer__think {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.composer__think--low {
+  color: var(--faint);
+}
+
+.composer__think--high {
+  color: var(--accent);
+}
+
+.composer__think:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+/* Thinking effort in the titlebar, next to the model: small, quiet, and the
+   only route to the sheet's Low/Normal/High control from the conversation. */
+.titlebar__effort {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 2px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.titlebar__effort--low {
+  color: var(--faint);
+}
+
+.titlebar__effort--high {
+  color: var(--accent);
+}
+
+/* Appearance: one row per choice, the hint wraps and the button stays small,
+   so "System · selected" is readable instead of cut off. */
+.appearance__row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.appearance__row .panel__src {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  flex: 1 1 auto;
+}
+
+.appearance__row .panel__secondary {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 6px 16px;
+  border-radius: 999px;
 }

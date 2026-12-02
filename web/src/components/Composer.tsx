@@ -46,22 +46,31 @@ export function composerFieldHeight(scrollHeight: number): number {
 export const PLAN_MODE_HINT =
   "read-only — Roan researches and writes a plan. It cannot write files or run commands until you approve it.";
 
-const PLAN_PILL: CSSProperties = {
+/**
+ * The pills beside the input sit on the same centre line as the text field and
+ * the round buttons: a flex item centred in the row, with its label centred
+ * inside its own height. Nothing is nudged with a bottom margin, so it holds
+ * at any font metric and at every composer height.
+ */
+const COMPOSER_PILL: CSSProperties = {
   flex: "none",
-  // Bottom-aligned with the control row, with a hair of lift so a one-line
-  // composer centres the pill on the same axis as the send button.
-  alignSelf: "flex-end",
-  marginBottom: 6,
-  padding: "5px 10px",
+  alignSelf: "center",
+  display: "inline-flex",
+  alignItems: "center",
+  height: 30,
+  padding: "0 12px",
   border: "1px solid var(--line-soft)",
   borderRadius: 999,
   background: "transparent",
   color: "var(--faint)",
   fontSize: 12,
   fontWeight: 600,
+  lineHeight: 1,
   letterSpacing: "0.02em",
   cursor: "pointer",
 };
+
+const PLAN_PILL: CSSProperties = { ...COMPOSER_PILL };
 
 const PLAN_PILL_ON: CSSProperties = {
   ...PLAN_PILL,
@@ -69,6 +78,7 @@ const PLAN_PILL_ON: CSSProperties = {
   background: "rgba(126, 226, 184, 0.14)",
   color: "var(--accent)",
 };
+
 
 interface ComposerProps {
   /** Locked while a turn is open or the chain is not connected. */
@@ -122,7 +132,23 @@ const NO_COMMANDS: readonly SlashCommand[] = [];
 export const MIC_UNAVAILABLE_HINT =
   "Voice input needs a speech-to-text provider; none is set up on this device.";
 
-export function Composer({ disabled, placeholder, onSend, onPickFile, prefill, client, planMode = false, onPlanModeChange, onRecord, recording = false, steerable = false, onSteer, focusSignal = 0, commands = NO_COMMANDS, onCommand }: ComposerProps): ReactElement {
+export function Composer({
+  disabled,
+  placeholder,
+  onSend,
+  onPickFile,
+  prefill,
+  client,
+  planMode = false,
+  onPlanModeChange,
+  onRecord,
+  recording = false,
+  steerable = false,
+  onSteer,
+  focusSignal = 0,
+  commands = NO_COMMANDS,
+  onCommand,
+}: ComposerProps): ReactElement {
   // The plus always exists: a photo needs neither workspace nor dictation.
   const hasMenu = true;
   const planning = planMode === true;
