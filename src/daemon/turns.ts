@@ -1,145 +1,54 @@
 import type { ComputerDriver } from "../computer/actions.js";
 import type { GrantStore } from "../computer/grant.js";
-import { randomUUID } from "node:crypto";
-import { EventStore } from "../chain/store.js";
-import type { ChainResponse } from "./control-protocol.js";
-import { decodeJoinCode } from "./control-protocol.js";
-import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
-import { createDaemonState, peerBind } from "./state.js";
-import { createEnvSync } from "./env-sync.js";
-import { createReplication } from "./replication.js";
-import { createWorkspaceSync } from "./workspace-sync.js";
-import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
-import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
-import { leaveChain } from "./leave.js";
-import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
-import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
-import { compactMessages } from "../chain/compaction.js";
-import { isThemeSetting, loadSettings } from "./settings.js";
-import { startControlServer } from "./control.js";
-import { mayControl, mayLoadUi } from "./device-access.js";
-import type { SettingsPatch } from "./settings-write.js";
-import { addPeer, peers as peerList, reconnectPeers, sendDeviceRequest, stopPeers } from "./peers.js";
-import { testReport } from "./sync-test.js";
-import { grantsFromEvents } from "../sync/device-control.js";
+import { type AgentContext, type DaemonContext } from "./context.js";
+import { loadSettings } from "./settings.js";
+import { sendDeviceRequest } from "./peers.js";
 import { createDeviceTool } from "../tools/device-tools.js";
 import { createToolSearchTool } from "../tools/tool-search.js";
-import { probe } from "./discovery.js";
 import { readNodes } from "../chain/nodes.js";
 import { runTurn } from "./turn-runner.js";
-import {
-  createChartTool,
-  createGenerationTool,
-  createGithubTools,
-  createResearchTool,
-  createWebhookTool,
-} from "./integration-tools.js";
-import { loadBundledGenerationPlugins } from "../generate/bundled.js";
-import { generationRegistry } from "../generate/runtime.js";
-import { loadGenerateConfig, setGenerateConfigSource } from "../generate/config.js";
-import { allTools } from "../tools.js";
-import { loadWebConfig, setWebConfigSource } from "../web/config.js";
-import { loadPlugins } from "../plugins/index.js";
-import { contextTools } from "../tools/context-tools.js";
+import { createChartTool, createGenerationTool, createGithubTools, createResearchTool, createWebhookTool } from "./integration-tools.js";
+import { loadGenerateConfig } from "../generate/config.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
-import { buildSystemPrompt } from "../context/prompt.js";
-import { adoptEnvEvent, publishEnv } from "./env-sync.js";
-import { dirname, join, resolve } from "node:path";
+import { adoptEnvEvent } from "./env-sync.js";
+import { join, resolve } from "node:path";
 import { createRunOnNodeTool, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
 import { modelForSession } from "../chain/session-model.js";
 import { ChainTodoList } from "../chain/todo-list.js";
-import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { openSession } from "./session-open.js";
-import { removeNode } from "./membership.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
-import { parseCommandLine, resolveMessage } from "../chain/commands.js";
-import {
-  SKILL_APPROVAL_KIND,
-  SKILL_PROPOSAL_EVENT,
-  SKILL_REJECTION_KIND,
-  foldSkillProposals,
-} from "../skills/fold.js";
-import { createSkillProposeTool, installSkill } from "../skills/propose-tool.js";
+import { resolveMessage } from "../chain/commands.js";
+import { createSkillProposeTool } from "../skills/propose-tool.js";
 import { searchStoreMemories } from "../knowledge/search.js";
 import { createMemorySearchTool, createTodoTool } from "../tools/recall-tools.js";
-import { ProcessRegistry, createProcessTool, finishedJobsNote } from "../tools/processes.js";
+import { ProcessRegistry, finishedJobsNote } from "../tools/processes.js";
 import { distilMemories, memoryTexts } from "../memory/index.js";
-import { foldFacts } from "../memory/distil.js";
 import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
-import { approvePlan, planModeEnabled, planModeEvent } from "./plan.js";
-import { createSteerInbox, type SteerInbox } from "../turn/index.js";
+import { planModeEnabled } from "./plan.js";
+import { createSteerInbox } from "../turn/index.js";
 import { MessageQueue } from "../side/queue.js";
-import { isSideSession, sideSession } from "../side/side-question.js";
 import { ASK_TIMEOUT_MS, createAskUserTool } from "../tools/ask-user.js";
 import { chat } from "../provider.js";
-import { discoverInstructionFiles } from "../import/discover.js";
-import { toSnapshotEntries } from "../import/parse.js";
-import { planImport, writeImportedEntries } from "../import/apply.js";
-import { collectEnvEntries } from "../env/pack.js";
-import { listWorkspace, readWorkspaceFile } from "../workspace/library.js";
-import { renderConversationHtml } from "../chain/export-html.js";
-import { VERSION } from "../version.js";
-import { parsePolicy, type Policy } from "../tools/policy.js";
+import { type Policy } from "../tools/policy.js";
 import { setFullDiskAccess } from "../tools.js";
-import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
-import { exportChain } from "../chain/export.js";
-import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
-import { hashContent, scanWorkspace } from "../workspace/scan.js";
 import { randomUUID as uuid } from "node:crypto";
-import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, readFile as readFileAsync, rm, writeFile as writeFileAsync } from "node:fs/promises";
+import { readFile as readFileAsync } from "node:fs/promises";
 import { runHooks, type HookConfig } from "../hooks/run.js";
 import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
-import { dueJobs, loadCron, unparseableSchedule } from "../cron/jobs.js";
-import { isEffortLevel } from "../providers/effort.js";
 import { runMiniRoan } from "./mini.js";
 import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
 import { condense } from "../context/condense.js";
-import { placesPrompt } from "../context/places.js";
-import { normaliseSkillName } from "../skills/parse.js";
-import { skillUsage, skillVerdict } from "../skills/usage.js";
-import {
-  isConnectionId,
-  loadConnectionSignIn,
-  loadConnectionToken,
-  removeConnectionToken,
-  saveConnectionSignIn,
-  saveConnectionToken,
-} from "./connection-tokens.js";
-import {
-  authorizeUrl,
-  createPkce,
-  createState,
-  discover,
-  exchangeCode,
-  refreshToken,
-  registerClient,
-  type OAuthClient,
-  type OAuthEndpoints,
-} from "../mcp/oauth.js";
-import { settingsGrantStore } from "../computer/synced-grants.js";
-import { createLinuxDriver } from "../computer/driver-linux.js";
-import { createWindowsDriver } from "../computer/driver-windows.js";
-import { createMacDriver } from "../computer/driver-macos.js";
-import { createComputerTool, describeScreenPrompt, unavailableDriver } from "../computer/tool.js";
+import { createComputerTool, describeScreenPrompt } from "../computer/tool.js";
 import { buildAdapter } from "../agent.js";
 import type { ProviderConfig } from "../providers/adapter.js";
-import {
-  describeImagePrompt,
-  isAuxSlot,
-  resolveAux,
-  withAuxModel,
-  withImageDescription,
-  type AuxSlot,
-} from "./auxiliary.js";
+import { describeImagePrompt, resolveAux, withImageDescription, type AuxSlot } from "./auxiliary.js";
 import { McpRuntime } from "./mcp-runtime.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
-import { catalogSource, loadCatalog } from "../providers/live.js";
-import { presetsFromCatalog, fetchModels, loadProviders, saveProviders, upsertAccount, type ProviderAccount } from "./providers.js";
-import { saveSettings } from "./settings-write.js";
+import { loadProviders } from "./providers.js";
+
 /** What turn execution needs from the daemon around it. */
 export interface TurnsDeps {
   /** Memory and skills as this device knows them, for the prompt. */
@@ -229,7 +138,6 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   const broadcastQueue = (sessionId: string): void => {
     ctx.control?.broadcast({ t: "queue", session: sessionId, items: queues.get(sessionId)?.toArray() ?? [] });
   };
-
 
   /** Hooks come from a file next to the agent, so they travel with the env. */
   const loadHooks = async (): Promise<HookConfig | null> => {
@@ -918,7 +826,6 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       }, 0);
     }
   };
-
 
   /**
    * The owner's answer to a waiting question. False means the request id is no

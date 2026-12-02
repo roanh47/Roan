@@ -1,0 +1,2026 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { EventStore } from "../chain/store.js";
+import type { ChainResponse } from "./control-protocol.js";
+import { decodeJoinCode } from "./control-protocol.js";
+import { PORT, type DaemonContext } from "./context.js";
+import { loadCron } from "../cron/jobs.js";
+import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
+import { leaveChain } from "./leave.js";
+import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
+import { isThemeSetting, loadSettings } from "./settings.js";
+import type { SettingsPatch } from "./settings-write.js";
+import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
+import { probe } from "./discovery.js";
+import { readNodes } from "../chain/nodes.js";
+import { MemoryStore } from "../context/memory.js";
+import { SkillLibrary } from "../context/skills.js";
+import { publishEnv } from "./env-sync.js";
+import { dirname, join, resolve } from "node:path";
+import { readSessions } from "../chain/sessions.js";
+import { restoreWorkspaceAt } from "../workspace/snapshot.js";
+import { removeNode } from "./membership.js";
+import { parseCommandLine } from "../chain/commands.js";
+import { SKILL_APPROVAL_KIND, SKILL_PROPOSAL_EVENT, SKILL_REJECTION_KIND, foldSkillProposals } from "../skills/fold.js";
+import { installSkill } from "../skills/propose-tool.js";
+import { ProcessRegistry } from "../tools/processes.js";
+import { foldFacts } from "../memory/distil.js";
+import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
+import { approvePlan, planModeEvent } from "./plan.js";
+import { isSideSession, sideSession } from "../side/side-question.js";
+import { chat } from "../provider.js";
+import { discoverInstructionFiles } from "../import/discover.js";
+import { toSnapshotEntries } from "../import/parse.js";
+import { planImport, writeImportedEntries } from "../import/apply.js";
+import { collectEnvEntries } from "../env/pack.js";
+import { listWorkspace, readWorkspaceFile } from "../workspace/library.js";
+import { renderConversationHtml } from "../chain/export-html.js";
+import { VERSION } from "../version.js";
+import { setFullDiskAccess } from "../tools.js";
+import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
+import { exportChain } from "../chain/export.js";
+import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
+import { hashContent, scanWorkspace } from "../workspace/scan.js";
+import { randomUUID as uuid } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, cp, mkdir, readFile as readFileAsync, rm, writeFile as writeFileAsync } from "node:fs/promises";
+import { isEffortLevel } from "../providers/effort.js";
+import { MiniRegistry } from "./mini-registry.js";
+import { normaliseSkillName } from "../skills/parse.js";
+import { skillUsage, skillVerdict } from "../skills/usage.js";
+import { isConnectionId, loadConnectionToken, removeConnectionToken, saveConnectionSignIn, saveConnectionToken } from "./connection-tokens.js";
+import { authorizeUrl, createPkce, createState, discover, exchangeCode, refreshToken, registerClient, type OAuthClient, type OAuthEndpoints } from "../mcp/oauth.js";
+import { isAuxSlot, withAuxModel } from "./auxiliary.js";
+import { McpRuntime } from "./mcp-runtime.js";
+import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
+import type { Tool } from "../types.js";
+import { catalogSource, loadCatalog } from "../providers/live.js";
+import { presetsFromCatalog, fetchModels, loadProviders, saveProviders, upsertAccount, type ProviderAccount } from "./providers.js";
+import { saveSettings } from "./settings-write.js";
+import type { ComputerDriver } from "../computer/actions.js";
+import type { GrantStore } from "../computer/grant.js";
+import type { RemoveOutcome } from "./control.js";
+import type { CronRunner } from "./cron-runner.js";
+import type { EnvSync } from "./env-sync.js";
+import type { Replication } from "./replication.js";
+import type { Turns } from "./turns.js";
+import type { WorkspaceSync } from "./workspace-sync.js";
+
+/** What the control handlers need from the rest of the daemon. */
+export interface ControlDeps
+  extends Pick<
+    Turns,
+    | "startSession"
+    | "resolveSession"
+    | "openNewSession"
+    | "runMessage"
+    | "toolsForTurn"
+    | "answerApproval"
+    | "answerOwner"
+    | "clearPrompts"
+    | "resetNewSessionIssued"
+    | "forgetIssued"
+    | "queueFor"
+    | "broadcastQueue"
+  > {
+  readonly joinCode: (identity: Identity) => string | null;
+  readonly saveShared: (patch: SettingsPatch) => Promise<void>;
+  readonly env: EnvSync;
+  readonly workspace: WorkspaceSync;
+  readonly replication: Replication;
+  readonly cron: CronRunner;
+  readonly stopDaemon: (reason: string) => Promise<void>;
+  readonly memory: MemoryStore;
+  readonly skills: SkillLibrary;
+  readonly mcp: McpRuntime;
+  readonly minis: MiniRegistry;
+  readonly processes: ProcessRegistry;
+  readonly computerGrants: GrantStore;
+  readonly computerDriver: ComputerDriver;
+  readonly tools: readonly Tool[];
+}
+
+/** Everything the one control server calls into: requests and chain actions. */
+export interface ControlHandlers {
+  readonly onPage: (req: IncomingMessage, res: ServerResponse) => boolean;
+  readonly onRequest: (kind: string, data: Record<string, unknown>, reply: (value: unknown) => void) => void;
+  readonly onCreate: () => Promise<ChainResponse>;
+  readonly onJoin: (code: string) => Promise<ChainResponse>;
+  readonly onCheckpoint: (label?: string) => void;
+  readonly onRewind: (seq: number) => void;
+  readonly onRenameNode: (node: string, name: string) => void;
+  readonly onLeaveChain: () => void;
+  readonly onRenameSession: (session: string, title: string) => void;
+  readonly onRemoveNode: (node: string) => RemoveOutcome;
+  readonly onNewSession: (title?: string, ephemeral?: boolean) => string | null;
+}
+
+/**
+ * The app's control surface: the request switch the screens call, create and
+ * join, the OAuth return page and the chain actions the socket routes (rename,
+ * rewind, archive, leave). It is a factory over the daemon context; the rest of
+ * the daemon is passed in explicitly instead of being reached through a
+ * closure.
+ */
+export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): ControlHandlers {
+  const log = ctx.log;
+  const paths = ctx.paths;
+  const {
+    joinCode,
+    saveShared,
+    startSession,
+    resolveSession,
+    openNewSession,
+    runMessage,
+    toolsForTurn,
+    answerApproval,
+    answerOwner,
+    clearPrompts,
+    resetNewSessionIssued,
+    forgetIssued,
+    queueFor,
+    broadcastQueue,
+    env,
+    workspace,
+    replication,
+    cron,
+    stopDaemon,
+    memory,
+    skills,
+    mcp,
+    minis,
+    processes,
+    computerGrants,
+    computerDriver,
+    tools,
+  } = deps;
+
+  /** Set the moment a side question is accepted, before its turn marks itself active. */
+  let sideStarting = false;
+  /** Browser sign-ins that were started and are waiting for the browser to come back. */
+  const pendingSignIns = new Map<
+    string,
+    {
+      id: string;
+      endpoints: OAuthEndpoints;
+      client: OAuthClient;
+      verifier: string;
+      redirectUri: string;
+      resource: string;
+    }
+  >();
+
+  const onCreate = async (): Promise<ChainResponse> => {
+    // Creating twice must not make a second chain: a double tap on the button,
+    // or a client that asks again after a reconnect, would otherwise leave this
+    // device with two identities and half its history in each.
+    if (ctx.session !== null) {
+      const existing = ctx.session.identity;
+      const code = joinCode(existing);
+      return {
+        t: "chain",
+        chain: existing.chainId,
+        node: existing.nodeId,
+        ...(code === null ? {} : { invite: code }),
+      };
+    }
+    const created = await createIdentity(paths);
+    ctx.session = { identity: created, store: EventStore.open(paths.database) };
+    // A fresh chain has its own conversations: what was issued for the previous
+    // one means nothing here.
+    resetNewSessionIssued();
+    const invite = joinCode(created);
+    await replication.startReplication();
+    await env.startEnvLoop();
+    await workspace.startWorkspaceLoop();
+    await cron.startCron();
+    // The first conversation exists from the start: an empty session list in
+    // the drawer reads as a bug, and every reference app opens a conversation
+    // the moment you create an account/chain. It is a placeholder, not a
+    // conversation somebody asked for, so it stays adoptable: the first "new
+    // chat" takes it over instead of leaving two empty conversations behind.
+    const seed = startSession("New chat");
+    if (seed !== null) forgetIssued(seed);
+    return { t: "chain", chain: created.chainId, node: created.nodeId, ...(invite === null ? {} : { invite }) };
+  };
+
+  const onJoin = async (code: string): Promise<ChainResponse> => {
+    const parsed = decodeJoinCode(code);
+    const existing = await loadIdentity(paths);
+    if (existing !== null && existing.chainId !== parsed.chain) {
+      // Never overwrite a device's identity behind its back: the old chain and
+      // its history stay on this machine, and the owner has to say so first.
+      throw new Error(
+        "This device is already on another chain. Leave that chain first (Sync, then Leave this chain); " +
+          "its history stays here under a timestamped archive. Then join again.",
+      );
+    }
+    let joined: Identity;
+    if (existing !== null) {
+      joined = existing.token === parsed.token ? existing : { ...existing, token: parsed.token };
+      if (joined !== existing) await saveIdentity(paths, joined);
+      // Repeating a join must be idempotent. Without this, every retry (a second
+      // tap, a restart while the first join is still syncing) minted a new node
+      // id and the chain saw a brand-new device each time.
+      if (ctx.session !== null) {
+        ctx.syncTargetHead = parsed.head ?? ctx.syncTargetHead;
+        return {
+          t: "chain",
+          chain: joined.chainId,
+          node: joined.nodeId,
+          head: ctx.session.store.head(joined.chainId),
+          ...(parsed.head === undefined ? {} : { targetHead: parsed.head }),
+        };
+      }
+    } else {
+      joined = joinIdentity(parsed.chain, parsed.token);
+      await saveIdentity(paths, joined);
+    }
+    ctx.session = { identity: joined, store: EventStore.open(paths.database) };
+    ctx.syncTargetHead = parsed.head ?? null;
+    resetNewSessionIssued();
+    await replication.startReplication();
+    // Give replication a moment to hand over the chain: a joining device must
+    // adopt the copy that already exists before it considers publishing its own,
+    // or both ends race to write the same first events.
+    setTimeout(() => {
+      void (async () => {
+        // A joiner takes the chain's files as its own before it publishes any.
+        await workspace.applyChainWorkspace(paths.syncedWorkspace);
+        await env.startEnvLoop();
+        await workspace.startWorkspaceLoop();
+        await cron.startCron();
+      })().catch((error: unknown) => log("join: " + String(error)));
+    }, 2_500);
+    // Every route in the code gets a peer: dead addresses sit idle, the
+    // handshake refuses wrong tokens, and whichever network the two devices
+    // share is the one that opens.
+    for (const host of parsed.hosts) {
+      addPeer({ host, port: parsed.port });
+    }
+    log("peer: joined via " + parsed.hosts.join(", ") + ":" + String(parsed.port));
+    return {
+      t: "chain",
+      chain: joined.chainId,
+      node: joined.nodeId,
+      head: ctx.session.store.head(joined.chainId),
+      ...(parsed.head === undefined ? {} : { targetHead: parsed.head }),
+    };
+  };
+
+  const onPage = (req: IncomingMessage, res: ServerResponse): boolean => {
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://127.0.0.1");
+    } catch {
+      return false;
+    }
+    if (url.pathname !== "/oauth/callback") return false;
+    const say = (status: number, line: string): void => {
+      const body = `<!doctype html><meta charset="utf-8"><title>Roan</title><body style="font-family:system-ui;padding:2rem"><p>${line}</p><p>You can close this window and go back to Roan.</p></body>`;
+      res.writeHead(status, { "content-type": "text/html; charset=utf-8", "content-length": Buffer.byteLength(body) });
+      res.end(body);
+    };
+    const state = url.searchParams.get("state") ?? "";
+    const code = url.searchParams.get("code") ?? "";
+    const waiting = pendingSignIns.get(state);
+    if (waiting === undefined || code.length === 0) {
+      say(400, "This sign-in was not started from Roan, or it was already used.");
+      return true;
+    }
+    pendingSignIns.delete(state);
+    void (async () => {
+      try {
+        const tokens = await exchangeCode(waiting.endpoints, waiting.client, {
+          code,
+          verifier: waiting.verifier,
+          redirectUri: waiting.redirectUri,
+          resource: waiting.resource,
+        });
+        await saveConnectionSignIn(paths.home, waiting.id, {
+          token: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          expiresAt: tokens.expiresAt,
+          clientId: waiting.client.clientId,
+          clientSecret: waiting.client.clientSecret,
+          tokenEndpoint: waiting.endpoints.token,
+          resource: waiting.resource,
+        });
+        log(`connection ${waiting.id}: signed in`);
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          await mcp.sync(mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)));
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        say(200, "Signed in.");
+      } catch (error) {
+        log(`connection ${waiting.id}: sign-in failed — ${error instanceof Error ? error.message : String(error)}`);
+        say(502, "The service did not complete the sign-in. Try again from Roan.");
+      }
+    })();
+    return true;
+  };
+
+  const onRequest = async (
+    kind: string,
+    data: Record<string, unknown>,
+    reply: (value: unknown) => void,
+  ): Promise<void> => {
+    try {
+      if (kind === "update_check" || kind === "update_download") {
+        // Every platform asks its own release, and the answer is whatever the
+        // release really says: no update, an update, or why it could not tell.
+        const target = process.env["ROAN_PLATFORM"] ?? process.platform;
+        const result = await checkGithubAndPrepareUpdate({
+          currentVersion: VERSION,
+          platform: target,
+          arch: process.arch,
+          ...(kind === "update_download" ? { dir: join(paths.home, "updates") } : { download: false }),
+        });
+        reply({ check: result.check, plan: result.plan, download: result.download });
+        return;
+      }
+      if (kind === "workspace_list") {
+        // Two roots the owner can look at: the free workspace and the copy that
+        // syncs between devices. The hash is what makes "synced" exact, so it
+        // travels with every entry.
+        const wanted = data["root"] === "workspace" ? "workspace" : "synced";
+        const root = wanted === "workspace" ? paths.workspace : paths.syncedWorkspace;
+        const entries = await listWorkspace(root);
+        const scanned = new Map<string, { hash: string }>();
+        const scan = await scanWorkspace(root);
+        for (const entry of scan.files.values()) scanned.set(entry.path, entry);
+        reply({
+          root: wanted,
+          files: entries.map((entry: { path: string; bytes: number; kind: string }) => ({
+            path: entry.path,
+            bytes: entry.bytes,
+            kind: entry.kind,
+            hash: scanned.get(entry.path)?.hash ?? null,
+          })),
+        });
+        return;
+      }
+      if (kind === "workspace_read") {
+        const wanted = typeof data["path"] === "string" ? data["path"] : "";
+        try {
+          const file = await readWorkspaceFile(paths.syncedWorkspace, wanted);
+          reply({ path: file.path, content: file.bytes.toString("utf8"), mime: file.mime });
+        } catch (error) {
+          reply({ error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      if (kind === "workspace_write") {
+        const path = typeof data["path"] === "string" ? data["path"] : "";
+        const content = typeof data["content"] === "string" ? data["content"] : null;
+        if (content === null || ctx.session === null) {
+          reply({ error: "no content" });
+          return;
+        }
+        const full = resolve(paths.syncedWorkspace, path);
+        if (!full.startsWith(paths.syncedWorkspace)) {
+          reply({ error: "outside the workspace" });
+          return;
+        }
+        await mkdir(dirname(full), { recursive: true });
+        await writeFileAsync(full, content, "utf8");
+        const hash = hashContent(content);
+        const current = ctx.session;
+        current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "workspace",
+          data: { op: "put", path, content, hash },
+        });
+        // Tell the scanner this hash is already in the chain, or it would
+        // publish the same file again a few seconds later.
+        workspace.noteWritten(path, hash, content.length);
+        reply({ ok: true, hash });
+        return;
+      }
+      if (kind === "cron_list") {
+        reply({ jobs: await loadCron(paths.home) });
+        return;
+      }
+      if (kind === "cron_save") {
+        const jobs = Array.isArray(data["jobs"]) ? data["jobs"] : [];
+        await writeFileAsync(join(paths.home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "regenerate") {
+        // Regenerating is a branch, not a delete: a checkpoint marks the
+        // seam, the same question is asked again, and the new answer lands
+        // below the old one. Append-only stays intact.
+        if (ctx.activeTurn !== null) {
+          reply({ error: "a turn is running" });
+          return;
+        }
+        const seq = typeof data["seq"] === "number" ? data["seq"] : 0;
+        if (ctx.session === null || seq <= 0) {
+          reply({ error: "nothing to regenerate" });
+          return;
+        }
+        const current = ctx.session;
+        let text = "";
+        let fromSession: string | undefined;
+        for (const event of current.store.read(current.identity.chainId, 1, 100_000)) {
+          if (event.seq > seq) break;
+          if (event.type !== "message") continue;
+          const payload = event.data as { text?: unknown; session?: unknown };
+          if (typeof payload.text === "string" && payload.text.trim().length > 0) {
+            text = payload.text;
+            if (typeof payload.session === "string") fromSession = payload.session;
+          }
+        }
+        if (text.length === 0) {
+          reply({ error: "no message before that answer" });
+          return;
+        }
+        const marked = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "checkpoint",
+          data: { label: "regenerate", ...(fromSession !== undefined ? { session: fromSession } : {}) },
+        });
+        ctx.control?.broadcast({ t: "append", event: marked });
+        reply({ ok: true });
+        void runMessage(text, fromSession);
+        return;
+      }
+      if (kind === "cancel_turn") {
+        if (ctx.activeTurn === null) {
+          reply({ ok: false, error: "no turn is running" });
+          return;
+        }
+        ctx.activeTurn.abort();
+        ctx.activeTurn = null;
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "skills_list") {
+        const all = await skills.list();
+        reply({
+          skills: all.map((skill) => ({
+            name: skill.name,
+            description: skill.description,
+            files: skill.files.length,
+          })),
+          root: join(paths.home, "skills"),
+        });
+        return;
+      }
+      if (kind === "skills_overview" || kind === "skill_read" || kind === "skill_save" || kind === "skill_delete") {
+        // The Skills page: every skill with how often it was used, its text,
+        // and the owner's own edits. A skill is a file in the home, so a
+        // change is published like the rest of the config.
+        const name = typeof data["name"] === "string" ? data["name"].trim() : "";
+        const publish = (): void => {
+          clearPrompts();
+          if (ctx.session === null) return;
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        };
+        if (kind === "skill_read") {
+          reply({ ok: true, name, body: await skills.view(name) });
+          return;
+        }
+        if (kind === "skill_save") {
+          const slug = normaliseSkillName(name);
+          const body = typeof data["body"] === "string" ? data["body"].trim() : "";
+          const description = typeof data["description"] === "string" ? data["description"].replace(/\s+/g, " ").trim() : "";
+          if (slug === null || body.length === 0 || description.length === 0) {
+            reply({ ok: false, error: "a skill needs a name, one line saying when to use it, and its instructions" });
+            return;
+          }
+          await installSkill(paths.home, { name: slug, description, body });
+          publish();
+          reply({ ok: true, name: slug });
+          return;
+        }
+        if (kind === "skill_delete") {
+          const slug = normaliseSkillName(name);
+          if (slug === null) {
+            reply({ ok: false, error: "that is not a skill name" });
+            return;
+          }
+          await rm(join(paths.home, "skills", slug), { recursive: true, force: true });
+          publish();
+          reply({ ok: true, name: slug });
+          return;
+        }
+        const events = ctx.session === null ? [] : ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000);
+        const usage = skillUsage(events);
+        const all = await skills.list();
+        reply({
+          ok: true,
+          skills: all.map((skill) => {
+            const use = usage.get(skill.name);
+            return {
+              name: skill.name,
+              description: skill.description,
+              files: skill.files.length,
+              uses: use?.uses ?? 0,
+              lastUsed: use?.lastUsed ?? null,
+              verdict: skillVerdict(use, Date.now()),
+            };
+          }),
+        });
+        return;
+      }
+      if (kind === "memory_view" || kind === "memory_edit") {
+        // The Memory page: what Roan keeps about the owner and what it
+        // learned, as the entries the agent itself reads and writes.
+        const target = data["target"] === "user" ? "user" : "memory";
+        // What Roan learned is folded from the chain, so the page edits the
+        // chain: a correction written to the file alone would be undone by
+        // the next fold. Forgetting is an event too, and it is synced.
+        if (target === "memory" && ctx.session !== null) {
+          const current = ctx.session;
+          const read = () => foldFacts(current.store.read(current.identity.chainId, 1, 100_000));
+          if (kind === "memory_edit") {
+            const text = typeof data["text"] === "string" ? data["text"].replace(/\s+/g, " ").trim() : "";
+            const index = typeof data["index"] === "number" ? data["index"] : Number.NaN;
+            const chosen = read()[index - 1];
+            const record = (payload: Record<string, unknown>): void => {
+              const event = current.store.append(current.identity.chainId, {
+                id: uuid(),
+                node: current.identity.nodeId,
+                type: "memory",
+                data: payload,
+              });
+              ctx.control?.broadcast({ t: "append", event });
+            };
+            const action = data["action"];
+            if (action === "add" && text.length > 0) record({ text });
+            else if (action === "remove" && chosen !== undefined) record({ text: chosen.text, forgotten: true });
+            else if (action === "replace" && chosen !== undefined && text.length > 0) {
+              record({ text: chosen.text, forgotten: true });
+              record({ text });
+            } else {
+              reply({ ok: false, error: "that memory does not exist, or the text is empty" });
+              return;
+            }
+            await writeMemoryMd(paths.home, foldMemoryMd(current.store.read(current.identity.chainId, 1, 100_000)));
+            clearPrompts();
+          }
+          const facts = read();
+          reply({
+            ok: true,
+            target,
+            entries: facts.map((fact, position) => ({ index: position + 1, text: fact.text })),
+            budget: await memory.budget(target),
+          });
+          return;
+        }
+        if (kind === "memory_edit") {
+          const text = typeof data["text"] === "string" ? data["text"] : "";
+          const index = typeof data["index"] === "number" ? data["index"] : Number.NaN;
+          if (data["action"] === "add") await memory.add(target, text);
+          else if (data["action"] === "replace") await memory.replace(target, index, text);
+          else if (data["action"] === "remove") await memory.remove(target, index);
+          else {
+            reply({ ok: false, error: "action must be add, replace or remove" });
+            return;
+          }
+          clearPrompts();
+          if (ctx.session !== null) {
+            const current = ctx.session;
+            void publishEnv({
+              store: current.store,
+              chain: current.identity.chainId,
+              node: current.identity.nodeId,
+              home: paths.home,
+            }).catch(() => undefined);
+          }
+        }
+        reply({
+          ok: true,
+          target,
+          entries: (await memory.entries(target)).map((entry) => ({ index: entry.index, text: entry.text })),
+          budget: await memory.budget(target),
+        });
+        return;
+      }
+      if (kind === "tools_list") {
+        reply({
+          tools: toolsForTurn().map((tool) => ({ name: tool.name, description: tool.description })),
+        });
+        return;
+      }
+      if (kind === "mcp_list") {
+        // The file is what travels; nothing starts servers from it
+        // yet, and the screen says so instead of implying it does.
+        const file = join(paths.home, "mcp.json");
+        let text = "";
+        try {
+          text = await readFileAsync(file, "utf8");
+        } catch {
+          text = "{\n  \"servers\": {}\n}\n";
+        }
+        reply({ path: file, text, started: false });
+        return;
+      }
+      if (kind === "mcp_save") {
+        const text = typeof data["text"] === "string" ? data["text"] : "";
+        const parsed: unknown = (() => {
+          try {
+            return JSON.parse(text);
+          } catch {
+            return null;
+          }
+        })();
+        if (typeof parsed !== "object" || parsed === null) {
+          reply({ error: "that is not valid JSON" });
+          return;
+        }
+        await writeFileAsync(join(paths.home, "mcp.json"), `${JSON.stringify(parsed, null, 2)}\n`, { mode: 0o600 });
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "providers_list") {
+        const file = await loadProviders(paths);
+        const catalog = await loadCatalog();
+        reply({
+          presets: presetsFromCatalog(catalog),
+          source: catalogSource(catalog),
+          active: file.active,
+          accounts: file.accounts.map((account) => ({
+            id: account.id,
+            label: account.label,
+            baseUrl: account.baseUrl,
+            keySet: account.apiKey.length > 0,
+            preset: account.preset ?? null,
+          })),
+        });
+        return;
+      }
+      if (kind === "tools_state") {
+        // The per-tool screen: everything the model could reach, what the
+        // chain says about it, and which MCP servers are live right now.
+        const current = ctx.session;
+        const events = current === null ? [] : current.store.read(current.identity.chainId, 1, 100_000);
+        const rules = toolRulesFromEvents(events);
+        const approvedList = [...approvedToolsFromEvents(events)];
+        const names = [...tools.map((tool) => tool.name), ...mcp.tools().map((tool) => tool.name)];
+        const configured = mcpServersFromEvents(events);
+        const live = new Set(mcp.serverLabels().map((entry) => entry.id));
+        const liveTools = new Map(mcp.serverLabels().flatMap((entry) => entry.tools.map((name) => [name, entry.label] as const)));
+        reply({
+          ok: true,
+          tools: [...new Set(names)].map((name) => {
+            const rule = rules.get(name) ?? { enabled: true, ask: false };
+            return {
+              name,
+              source: liveTools.get(name) !== undefined ? `mcp: ${String(liveTools.get(name))}` : "built-in",
+              enabled: rule.enabled,
+              ask: rule.ask,
+              approved: approvedList.includes(name),
+            };
+          }),
+          servers: configured.map((server) => ({
+            id: server.id,
+            label: server.label,
+            transport: server.transport,
+            ...(server.url !== undefined ? { url: server.url } : {}),
+            ...(server.command !== undefined ? { command: server.command } : {}),
+            enabled: server.enabled,
+            live: live.has(server.id) && server.enabled,
+          })),
+        });
+        return;
+      }
+      if (kind === "connection_sign_in") {
+        // Starts a browser sign-in: find who signs people in for this
+        // service, introduce Roan, and hand the app the address to open.
+        // The browser comes back to this device on /oauth/callback.
+        const current = ctx.session;
+        const id = typeof data["id"] === "string" ? data["id"].trim() : "";
+        const server =
+          current === null
+            ? undefined
+            : mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)).find((entry) => entry.id === id);
+        if (server === undefined || server.url === undefined) {
+          reply({ ok: false, error: "that connection does not exist, or has no address to sign in to" });
+          return;
+        }
+        const redirectUri = `http://127.0.0.1:${String(PORT)}/oauth/callback`;
+        const endpoints = await discover(server.url);
+        const client = await registerClient(endpoints, redirectUri);
+        const pkce = createPkce();
+        const state = createState();
+        pendingSignIns.set(state, {
+          id,
+          endpoints,
+          client,
+          verifier: pkce.verifier,
+          redirectUri,
+          resource: server.url,
+        });
+        // An unfinished sign-in is forgotten after ten minutes.
+        setTimeout(() => pendingSignIns.delete(state), 600_000).unref();
+        reply({
+          ok: true,
+          url: authorizeUrl(endpoints, {
+            clientId: client.clientId,
+            redirectUri,
+            state,
+            challenge: pkce.challenge,
+            resource: server.url,
+          }),
+        });
+        return;
+      }
+      if (kind === "connections_list" || kind === "connection_token_set" || kind === "connection_token_clear") {
+        // Connections: the services Roan can reach, whether the owner is
+        // signed in to each, and whether this device is connected right
+        // now. A token travels with the config and is never sent to the app.
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain to keep connections on yet" });
+          return;
+        }
+        const read = (): ReturnType<typeof mcpServersFromEvents> =>
+          mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000));
+        if (kind !== "connections_list") {
+          const id = typeof data["id"] === "string" ? data["id"].trim() : "";
+          if (!isConnectionId(id) || !read().some((server) => server.id === id)) {
+            reply({ ok: false, error: "that connection does not exist" });
+            return;
+          }
+          if (kind === "connection_token_set") {
+            const token = typeof data["token"] === "string" ? data["token"].trim() : "";
+            if (token.length === 0) {
+              reply({ ok: false, error: "the token is empty" });
+              return;
+            }
+            await saveConnectionToken(paths.home, id, token);
+          } else {
+            await removeConnectionToken(paths.home, id);
+          }
+          // A sign-in travels like the rest of the config: publish it now.
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+          // Dial again now, so the answer already says whether it worked.
+          await mcp.sync(read());
+        }
+        const servers = read();
+        const connections = await Promise.all(
+          servers.map(async (server) => ({
+            id: server.id,
+            label: server.label,
+            transport: server.transport,
+            address: server.url ?? server.command ?? "",
+            enabled: server.enabled,
+            signedIn: (await loadConnectionToken(paths.home, server.id)) !== null,
+            tools: mcp.toolCount(server.id),
+            connected: mcp.toolCount(server.id) > 0,
+            problem: mcp.failure(server.id),
+          })),
+        );
+        reply({ ok: true, connections });
+        return;
+      }
+      if (kind === "mcp_server_save") {
+        // An MCP server is chain config: the event travels, every instance
+        // folds the same fleet. The id is the app's address for it.
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain to configure MCP servers on yet" });
+          return;
+        }
+        const id = typeof data["id"] === "string" && data["id"].trim().length > 0 ? data["id"].trim() : null;
+        const label = typeof data["label"] === "string" && data["label"].trim().length > 0 ? data["label"].trim() : id;
+        const transport = data["transport"] === "stdio" ? "stdio" : "http";
+        const url = typeof data["url"] === "string" && data["url"].length > 0 ? data["url"] : undefined;
+        const command = typeof data["command"] === "string" && data["command"].length > 0 ? data["command"] : undefined;
+        if (id === null || (transport === "http" && url === undefined) || (transport === "stdio" && command === undefined)) {
+          reply({ ok: false, error: "an id and an url or command are required" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "mcp_server",
+          data: {
+            id,
+            label,
+            transport,
+            ...(url !== undefined ? { url } : {}),
+            ...(command !== undefined ? { command } : {}),
+            enabled: data["enabled"] !== false,
+          },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        void mcp.sync(mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)));
+        reply({ ok: true, id });
+        return;
+      }
+      if (kind === "mcp_server_delete") {
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain to configure MCP servers on yet" });
+          return;
+        }
+        const id = typeof data["id"] === "string" && data["id"].trim().length > 0 ? data["id"].trim() : null;
+        if (id === null) {
+          reply({ ok: false, error: "an id is required" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "mcp_server",
+          data: { id, removed: true },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        void mcp.sync(mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)));
+        reply({ ok: true, id });
+        return;
+      }
+      if (kind === "tool_rule") {
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain for tool rules yet" });
+          return;
+        }
+        const tool = typeof data["tool"] === "string" && data["tool"].trim().length > 0 ? data["tool"].trim() : null;
+        if (tool === null) {
+          reply({ ok: false, error: "a tool name is required" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "tool_rule",
+          data: {
+            tool,
+            ...(typeof data["enabled"] === "boolean" ? { enabled: data["enabled"] } : {}),
+            ...(typeof data["ask"] === "boolean" ? { ask: data["ask"] } : {}),
+          },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true, tool });
+        return;
+      }
+      if (kind === "tool_approve") {
+        // The answer to an approval_request: allow learns for next time,
+        // deny answers this call only.
+        const req = typeof data["req"] === "string" && data["req"].length > 0 ? data["req"] : null;
+        if (req === null) {
+          reply({ ok: false, error: "a req is required" });
+          return;
+        }
+        const allow = data["allow"] !== false;
+        const answered = answerApproval(req, allow);
+        if (answered === null) {
+          reply({ ok: false, error: "no pending approval for that req" });
+          return;
+        }
+        const tool = answered.tool;
+        // A yes to one dangerous call is not a yes to the tool from now on.
+        const learned = allow && answered.learn;
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          // Every answer is recorded so the card closes on every device. Only
+          // "allow" is learned by the fold; "once" and "deny" answer this call.
+          const event = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: "tool_approval",
+            data: { tool, req, decision: learned ? "allow" : allow ? "once" : "deny" },
+          });
+          ctx.control?.broadcast({ t: "append", event });
+        }
+        reply({ ok: true, tool, learned });
+        return;
+      }
+      if (kind === "tool_approval_reset") {
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain for approvals yet" });
+          return;
+        }
+        const tool = typeof data["tool"] === "string" && data["tool"].trim().length > 0 ? data["tool"].trim() : null;
+        if (tool === null) {
+          reply({ ok: false, error: "a tool name is required" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "tool_approval",
+          data: { tool, decision: "reset" },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true, tool });
+        return;
+      }
+      if (kind === "provider_save") {
+        // A preset, or anything with a URL. Several customs can exist at once;
+        // the id is what the rest of the app addresses.
+        const label = typeof data["label"] === "string" ? data["label"].trim() : "";
+        const baseUrl = typeof data["baseUrl"] === "string" ? data["baseUrl"].trim() : "";
+        const apiKey = typeof data["apiKey"] === "string" ? data["apiKey"] : "";
+        const preset = typeof data["preset"] === "string" ? data["preset"] : undefined;
+        const wanted = typeof data["id"] === "string" ? data["id"] : "";
+        if (baseUrl.length === 0 || label.length === 0) {
+          reply({ error: "a provider needs a name and a URL" });
+          return;
+        }
+        if (!/^https?:\/\//.test(baseUrl)) {
+          reply({ error: "the URL has to start with http:// or https://" });
+          return;
+        }
+        const file = await loadProviders(paths);
+        const id = wanted.length > 0 ? wanted : `prov-${String(Date.now())}`;
+        const existing = file.accounts.find((account) => account.id === id);
+        const account: ProviderAccount = {
+          id,
+          label,
+          baseUrl,
+          apiKey: apiKey.length > 0 ? apiKey : (existing?.apiKey ?? ""),
+          ...(preset !== undefined ? { preset } : {}),
+        };
+        await saveProviders(paths, upsertAccount(file, account));
+        ctx.control?.sendState();
+        reply({ ok: true, id, keySet: account.apiKey.length > 0 });
+        return;
+      }
+      if (kind === "take_shared") {
+        // The Android share sheet parks its text in a one-slot inbox next
+        // to the home; one read clears it, so the same text never lands twice.
+        const inbox = join(dirname(paths.home), "shared-inbox.txt");
+        try {
+          const shared = await readFileAsync(inbox, "utf8");
+          await rm(inbox, { force: true });
+          reply({ ok: true, text: shared.slice(0, 20_000) });
+        } catch {
+          reply({ ok: true, text: "" });
+        }
+        return;
+      }
+      if (kind === "export") {
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain to export yet" });
+          return;
+        }
+        const what = typeof data["what"] === "string" ? data["what"] : "";
+        const exports = join(paths.home, "exports");
+        await mkdir(exports, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const allEvents = current.store.read(current.identity.chainId, 1, 100_000);
+        if (what === "chain") {
+          const path = join(exports, `chain-${stamp}.jsonl`);
+          const result = exportChain(current.store, current.identity.chainId, path);
+          // The download window, when the owner opened it: a second copy in
+          // the Android download map, where a phone can share it.
+          const window = join(dirname(paths.home), "downloads");
+          let shared: string | null = null;
+          if (existsSync(window)) {
+            try {
+              shared = join(window, `roan-chain-${stamp}.jsonl`);
+              await copyFile(path, shared);
+            } catch {
+              shared = null;
+            }
+          }
+          reply({ ok: true, path, shared, count: result.count });
+          return;
+        }
+        const known = readSessions(allEvents).all.some((entry) => entry.id === what);
+        if (!known) {
+          reply({ ok: false, error: "unknown conversation" });
+          return;
+        }
+        const markdown = sessionMarkdown(allEvents, what);
+        // The shareable copy: one self-contained file, no scripts, no external requests.
+        const html = renderConversationHtml(allEvents, what, { now: Date.now() });
+        const attachments = sessionAttachments(allEvents, what);
+        const window = join(dirname(paths.home), "downloads");
+        let shared: string | null = null;
+        if (attachments.length > 0) {
+          // A conversation with photos becomes a folder: the story in
+          // conversation.md, the photos beside it in attachments/.
+          const folder = join(exports, `conversation-${stamp}`);
+          await mkdir(join(folder, "attachments"), { recursive: true });
+          const path = join(folder, "conversation.md");
+          await writeFileAsync(path, markdown, "utf8");
+          await writeFileAsync(join(folder, "conversation.html"), html, "utf8");
+          for (const file of attachments) {
+            await writeFileAsync(join(folder, "attachments", file.file), Buffer.from(file.data, "base64"));
+          }
+          if (existsSync(window)) {
+            try {
+              shared = join(window, `roan-conversation-${stamp}`);
+              await cp(folder, shared, { recursive: true });
+            } catch {
+              shared = null;
+            }
+          }
+          reply({ ok: true, path, shared, count: attachments.length });
+          return;
+        }
+        const path = join(exports, `conversation-${stamp}.md`);
+        await writeFileAsync(path, markdown, "utf8");
+        const htmlPath = join(exports, `conversation-${stamp}.html`);
+        await writeFileAsync(htmlPath, html, "utf8");
+        if (existsSync(window)) {
+          try {
+            shared = join(window, `roan-conversation-${stamp}.md`);
+            await copyFile(path, shared);
+          } catch {
+            shared = null;
+          }
+        }
+        reply({ ok: true, path, html: htmlPath, shared, count: 1 });
+        return;
+      }
+      if (kind === "storage_window") {
+        // The Termux pattern: symlinks next to the home, pointing at the
+        // public storages. The daemon lives in the app, so the base is the
+        // app's own files dir — on Android. Elsewhere the probe refuses
+        // honestly instead of inventing a window.
+        const result = await openStorageWindow({
+          base: dirname(paths.home),
+          targets: ANDROID_STORAGE_TARGETS,
+          canWriteShared: sharedStorageProbe("/storage/emulated/0"),
+        });
+        reply({ ok: result.refused === null, ...result });
+        return;
+      }
+      if (kind === "provider_remove") {
+        const id = typeof data["id"] === "string" ? data["id"] : "";
+        const file = await loadProviders(paths);
+        await saveProviders(paths, {
+          accounts: file.accounts.filter((account) => account.id !== id),
+          active: file.active === id ? null : file.active,
+        });
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "provider_pick") {
+        const id = typeof data["id"] === "string" ? data["id"] : "";
+        const model = typeof data["model"] === "string" ? data["model"] : "";
+        const file = await loadProviders(paths);
+        const account = file.accounts.find((item) => item.id === id);
+        if (account === undefined) {
+          reply({ error: "unknown provider" });
+          return;
+        }
+        await saveProviders(paths, { accounts: file.accounts, active: id });
+        await saveSettings(paths, {
+          provider: account.id,
+          baseUrl: account.baseUrl,
+          ...(account.apiKey.length > 0 ? { apiKey: account.apiKey } : {}),
+          ...(model.length > 0 ? { model } : {}),
+        });
+        ctx.settings = await loadSettings(paths);
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        // The model pill on every connected screen follows the state, so a
+        // pick must be announced, not only stored.
+        ctx.control?.sendState();
+        reply({ ok: true, provider: account.id, model: ctx.settings.model });
+        return;
+      }
+      if (kind === "models_list") {
+        const id = typeof data["id"] === "string" ? data["id"] : "";
+        const file = await loadProviders(paths);
+        const account = file.accounts.find((item) => item.id === id);
+        if (account === undefined) {
+          reply({ error: "unknown provider" });
+          return;
+        }
+        const live = await fetchModels(account);
+        reply({ models: live.models, ...(live.error !== undefined ? { error: live.error } : {}) });
+        return;
+      }
+      if (kind === "models_search") {
+        // models.dev is the registry; the bundled snapshot only covers an
+        // offline machine.
+        const catalog = await loadCatalog();
+        const query = (typeof data["query"] === "string" ? data["query"] : "").toLowerCase();
+        const out: { provider: string; providerName: string; model: string; modelName: string; context?: number }[] = [];
+        for (const provider of Object.values(catalog.providers)) {
+          for (const model of Object.values(provider.models)) {
+            const hay = `${provider.name} ${model.id} ${model.name}`.toLowerCase();
+            if (query.length > 0 && !hay.includes(query)) continue;
+            out.push({
+              provider: provider.id,
+              providerName: provider.name,
+              model: model.id,
+              modelName: model.name,
+              ...(model.context !== undefined ? { context: model.context } : {}),
+            });
+            if (out.length >= 200) break;
+          }
+          if (out.length >= 200) break;
+        }
+        reply({ models: out, total: Object.keys(catalog.providers).length, source: catalogSource(catalog) });
+        return;
+      }
+      if (kind === "settings_save") {
+        // The key, the base URL and the model, from the app. This is how a
+        // device that created its own chain becomes able to answer at all,
+        // and how a key reaches the other machines: the saved file is part of
+        // the env, so publishing it puts it in the chain.
+        const patch: Record<string, string> = {};
+        for (const field of ["apiKey", "baseUrl", "model", "provider"] as const) {
+          if (typeof data[field] === "string") patch[field] = data[field] as string;
+        }
+        if (Object.keys(patch).length === 0) {
+          reply({ error: "nothing to save" });
+          return;
+        }
+        await saveSettings(paths, patch);
+        ctx.settings = await loadSettings(paths);
+        // Turning the setting on or off takes effect for the next tool call.
+        setFullDiskAccess(ctx.settings.access.fullDisk);
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        // Never echo the value: a key in a reply is a key in a log.
+        reply({ ok: true, model: ctx.settings.model, provider: ctx.settings.provider, keySet: ctx.settings.apiKey.length > 0 });
+        return;
+      }
+      if (kind === "todo_set") {
+        // The owner ticking a box on the task card is the same change the
+        // agent makes through the todo tool: one chain event either way.
+        const current = ctx.session;
+        const wanted =
+          typeof data["session"] === "string" && data["session"].length > 0
+            ? data["session"]
+            : resolveSession();
+        const op = typeof data["op"] === "string" ? data["op"] : "";
+        if (current === null || wanted === null) {
+          reply({ ok: false, error: "the task list needs a conversation" });
+          return;
+        }
+        if (op !== "done" && op !== "reopen" && op !== "remove" && op !== "clear") {
+          reply({ ok: false, error: "unknown task-list change" });
+          return;
+        }
+        const payload: Record<string, unknown> = { session: wanted, op };
+        if (op !== "clear") {
+          const id = data["id"];
+          if (typeof id !== "number" || !Number.isInteger(id) || id < 1) {
+            reply({ ok: false, error: "that change needs a task id" });
+            return;
+          }
+          payload["id"] = id;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "todo",
+          data: payload,
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "session_model_set") {
+        // A model for one conversation, not for the machine: the choice is a
+        // chain event, so every device shows and answers with the same one.
+        const current = ctx.session;
+        const wanted =
+          typeof data["session"] === "string" && data["session"].length > 0
+            ? data["session"]
+            : resolveSession();
+        const model = typeof data["model"] === "string" ? data["model"].trim() : "";
+        if (current === null || wanted === null || model.length === 0) {
+          reply({ ok: false, error: "a conversation model needs a conversation and a model" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "session_model",
+          data: { session: wanted, model },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true, session: wanted, model });
+        return;
+      }
+      if (kind === "model_set") {
+        const provider = typeof data["provider"] === "string" ? data["provider"] : "";
+        const model = typeof data["model"] === "string" ? data["model"] : "";
+        const entry = (await loadCatalog()).providers[provider];
+        if (entry === undefined || model.length === 0) {
+          reply({ error: "onbekende provider" });
+          return;
+        }
+        const saved = await saveSettings(paths, { model, baseUrl: entry.api });
+        // Picking a model in the app has to take effect in this process; the
+        // settings were read once at boot.
+        ctx.settings = await loadSettings(paths);
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, model: saved.model, baseUrl: saved.baseUrl });
+        return;
+      }
+      if (kind === "side_question") {
+        // A question beside the conversation: its own session id (never in
+        // the drawer), a marker naming the parent message it quotes, and a
+        // normal turn. The parent's transcript and next prompt stay clean.
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain" });
+          return;
+        }
+        if (ctx.activeTurn !== null || sideStarting) {
+          reply({ ok: false, error: "Roan is working: ask aside when this turn is done" });
+          return;
+        }
+        const question = typeof data["text"] === "string" ? data["text"].trim() : "";
+        if (question.length === 0) {
+          reply({ ok: false, error: "a side question needs text" });
+          return;
+        }
+        const wantedParent =
+          typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
+        const parent = wantedParent ?? null;
+        if (parent === null || isSideSession(parent)) {
+          reply({ ok: false, error: "a side question needs a normal conversation to sit beside" });
+          return;
+        }
+        const events = current.store.read(current.identity.chainId, 1, 100_000);
+        let index = 1;
+        for (const event of events) {
+          if (event.type !== "session") continue;
+          const id = (event.data as { id?: unknown } | null)?.id;
+          if (typeof id !== "string" || !id.startsWith(`side:${parent}:`)) continue;
+          const parsed = Number.parseInt(id.slice(`side:${parent}:`.length), 10);
+          if (Number.isInteger(parsed)) index = Math.max(index, parsed + 1);
+        }
+        const sideId = sideSession(parent, index);
+        const quoted = [...events].reverse().find(
+          (event) => event.type === "message" && (event.data as { session?: unknown } | null)?.session === parent,
+        );
+        const started = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "session",
+          data: { id: sideId, title: "Side question", sideOf: parent },
+        });
+        ctx.control?.broadcast({ t: "append", event: started });
+        reply({ ok: true, session: sideId });
+        sideStarting = true;
+        void runMessage(question, sideId, undefined, undefined, {
+          session: parent,
+          seq: quoted?.seq ?? 0,
+        })
+          .catch((error: unknown) => log("side question: " + String(error)))
+          .finally(() => {
+            sideStarting = false;
+          });
+        return;
+      }
+      if (kind === "device_grant") {
+        // The owner allows one other device to ask this node for allowlisted,
+        // read-only commands. The grant is a chain event, so it holds on every
+        // device and can be revoked the same way.
+        const current = ctx.session;
+        const node = typeof data["node"] === "string" ? data["node"].trim() : "";
+        if (current === null || node.length === 0) {
+          reply({ ok: false, error: "a device grant needs a chain and a node" });
+          return;
+        }
+        const enabled = data["enabled"] !== false;
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "device_grant",
+          data: { node, enabled },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true, node, enabled });
+        return;
+      }
+      if (kind === "user_answer") {
+        const id = typeof data["id"] === "string" ? data["id"] : "";
+        const answer = typeof data["answer"] === "string" ? data["answer"].trim() : "";
+        if (!answerOwner(id, answer)) {
+          reply({ ok: false, error: "that question is no longer waiting" });
+          return;
+        }
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "queue_remove") {
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain" });
+          return;
+        }
+        const wanted = typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
+        const index = typeof data["index"] === "number" ? data["index"] : Number.NaN;
+        if (wanted === null) {
+          reply({ ok: false, error: "no conversation" });
+          return;
+        }
+        const removed = queueFor(wanted).removeAt(index);
+        broadcastQueue(wanted);
+        reply({ ok: removed !== undefined, removed: removed ?? null });
+        return;
+      }
+      if (kind === "sync_test") {
+        // A probe on the chain plus a reconnect of every link: each peer's
+        // next hello is its own statement of how far it is.
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain to test" });
+          return;
+        }
+        const probeId = uuid();
+        const at = Date.now();
+        const probe = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "probe",
+          data: { id: probeId, at, by: current.identity.nodeId },
+        });
+        ctx.control?.broadcast({ t: "append", event: probe });
+        const reconnected = reconnectPeers();
+        ctx.control?.sendState();
+        // A hello on the first reconnect reports where the peer was *before*
+        // it applied the probe. One more reconnect after the backlog lands
+        // makes each peer's own statement include it, so a device that is
+        // fine says "confirmed" instead of "one behind".
+        setTimeout(() => {
+          reconnectPeers();
+          ctx.control?.sendState();
+        }, 1_500);
+        reply({ ok: true, probe: { id: probeId, seq: probe.seq, at }, reconnected });
+        return;
+      }
+      if (kind === "doctor" || kind === "health") {
+        // The doctor behind the About screen: what this daemon is, where its
+        // data is, how far the chain is and what it is running on. Health is
+        // built field by field, so no key or token can ever ride along.
+        const { describeHealth } = await import("./health.js");
+        const { collectDiagnostics, formatDiagnostics } = await import("./diagnostics.js");
+        const startedAt = Date.now() - Math.round(process.uptime() * 1000);
+        const health = describeHealth({
+          version: VERSION,
+          head: ctx.session === null ? 0 : ctx.session.store.head(ctx.session.identity.chainId),
+          peers: peerList(),
+          dataPath: paths.home,
+          chain: ctx.session?.identity.chainId ?? null,
+          node: ctx.session?.identity.nodeId ?? null,
+          startedAt,
+        });
+        const diagnostics = collectDiagnostics({
+          appVersion: VERSION,
+          ...(ctx.session === null
+            ? {}
+            : {
+                chainId: ctx.session.identity.chainId,
+                headSeq: ctx.session.store.head(ctx.session.identity.chainId),
+              }),
+          providerId: ctx.settings.provider,
+          model: ctx.settings.model,
+          workspace: paths.workspace,
+          peers: peerList().length,
+        });
+        reply({ ok: true, health, diagnostics, text: formatDiagnostics(diagnostics) });
+        return;
+      }
+      if (kind === "git_status" || kind === "git_commit") {
+        // The Git page of the app: the workspace repository, read here and
+        // committed only when the owner says so. `execFile` (never a shell)
+        // keeps a commit message from becoming a command.
+        const { execFile } = await import("node:child_process");
+        const { promisify } = await import("node:util");
+        const run = promisify(execFile);
+        const repo = paths.workspace;
+        if (kind === "git_status") {
+          try {
+            const { gitStatus } = await import("../tools/git.js");
+            const status = await gitStatus(repo);
+            reply({ ok: true, branch: status.branch, entries: status.entries, workspace: repo });
+          } catch (error) {
+            reply({ ok: false, error: error instanceof Error ? error.message : String(error), workspace: repo });
+          }
+          return;
+        }
+        const message = typeof data["message"] === "string" ? data["message"].trim() : "";
+        if (message.length === 0) {
+          reply({ ok: false, error: "a commit needs a message" });
+          return;
+        }
+        try {
+          await run("git", ["add", "-A"], { cwd: repo });
+          const committed = await run("git", ["commit", "-m", message], { cwd: repo });
+          reply({ ok: true, output: committed.stdout.trim() });
+        } catch (error) {
+          const failure = error as { stdout?: string; stderr?: string; message?: string };
+          reply({
+            ok: false,
+            error: [failure.stdout, failure.stderr, failure.message].filter(Boolean).join("\n").trim() || "git commit failed",
+          });
+        }
+        return;
+      }
+      if (kind === "checkpoints_list") {
+        const list: { seq: number; label: string; ts: number; session?: string }[] = [];
+        if (ctx.session !== null) {
+          for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
+            if (event.type !== "checkpoint") continue;
+            const payload = event.data as { label?: unknown; session?: unknown };
+            list.push({
+              seq: event.seq,
+              label: typeof payload.label === "string" ? payload.label : "checkpoint",
+              ts: event.ts,
+              ...(typeof payload.session === "string" ? { session: payload.session } : {}),
+            });
+          }
+        }
+        reply({ checkpoints: list.reverse() });
+        return;
+      }
+      if (kind === "import_discover" || kind === "import_plan" || kind === "import_apply") {
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain" });
+          return;
+        }
+        const candidates = Array.isArray(data["candidates"])
+          ? (data["candidates"] as unknown[]).filter((entry): entry is string => typeof entry === "string")
+          : [];
+        const found = await discoverInstructionFiles(candidates);
+        if (kind === "import_discover") {
+          reply({ ok: true, files: found });
+          return;
+        }
+        const entries = await toSnapshotEntries(found);
+        const existing = await collectEnvEntries({ home: paths.home });
+        const plan = planImport(existing.map((entry: { path: string }) => entry.path), entries);
+        if (kind === "import_plan") {
+          reply({ ok: true, plan });
+          return;
+        }
+        // Applying needs an explicit confirmation from the owner's screen,
+        // and it writes into the home only the plan's non-conflicting adds.
+        if (data["confirm"] !== true) {
+          reply({ ok: false, error: "import needs confirm: true", plan });
+          return;
+        }
+        const written = await writeImportedEntries(paths.home, plan, true);
+        // The chain carries the env; publishing now makes the import visible
+        // on every other device without waiting for the next env loop.
+        if (written.length > 0) {
+          await publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch((error: unknown) => log("import: env publish failed: " + String(error)));
+        }
+        reply({
+          ok: true,
+          written,
+          conflicts: plan.conflicts.map((conflict) => ({ path: conflict.path, reason: conflict.reason })),
+        });
+        return;
+      }
+      if (kind === "steer") {
+        if (ctx.activeSteer === null) {
+          reply({ ok: false, error: "no turn is running" });
+          return;
+        }
+        const text = typeof data["text"] === "string" ? data["text"] : "";
+        reply({ ok: true, ...ctx.activeSteer.push(text) });
+        return;
+      }
+      if (kind === "session_archive" || kind === "session_delete") {
+        const current = ctx.session;
+        const wanted = typeof data["id"] === "string" ? data["id"] : "";
+        if (current === null || wanted.length === 0) {
+          reply({ ok: false, error: "no chain or session id" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "session",
+          data: kind === "session_delete" ? { id: wanted, deleted: true } : { id: wanted, archived: data["archived"] !== false },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        ctx.control?.sendState();
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "computer_state" || kind === "computer_allow" || kind === "computer_stop") {
+        // The owner's switch for computer use, per conversation and for a
+        // limited time. The grant lives in this daemon and nowhere else.
+        const wanted = typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
+        if (wanted === null) {
+          reply({ ok: false, error: "no conversation to allow computer use for" });
+          return;
+        }
+        if (kind === "computer_allow") {
+          const minutes = typeof data["minutes"] === "number" && data["minutes"] > 0 ? Math.min(data["minutes"], 60) : 10;
+          computerGrants.grantSession(wanted, { ttlMs: minutes * 60_000 });
+          log(`computer: allowed for ${wanted.slice(0, 8)} for ${String(minutes)} minutes`);
+        }
+        if (kind === "computer_stop") {
+          computerGrants.revokeSession(wanted);
+          log(`computer: stopped for ${wanted.slice(0, 8)}`);
+        }
+        const availability = computerDriver.available();
+        const check = computerGrants.check(wanted);
+        reply({
+          ok: true,
+          session: wanted,
+          available: availability.available,
+          reason: availability.available ? null : availability.reason,
+          driver: computerDriver.name,
+          allowed: check.granted,
+          expiresAt: check.granted ? check.grant.expiresAtMs : null,
+        });
+        return;
+      }
+      if (kind === "minis_list" || kind === "mini_stop") {
+        // The Mini Roans of this device, for the screen that shows them work.
+        if (kind === "mini_stop") {
+          const id = typeof data["id"] === "number" ? data["id"] : Number.NaN;
+          if (!Number.isInteger(id)) {
+            reply({ ok: false, error: "mini_stop needs the number of a Mini Roan" });
+            return;
+          }
+          minis.stop(id);
+        }
+        reply({ ok: true, minis: minis.list() });
+        return;
+      }
+      if (kind === "jobs_list" || kind === "job_stop") {
+        // The background jobs of this device, for the screen that shows them.
+        if (kind === "job_stop") {
+          const id = typeof data["id"] === "number" ? data["id"] : Number.NaN;
+          if (!Number.isInteger(id)) {
+            reply({ ok: false, error: "job_stop needs the number of a job" });
+            return;
+          }
+          processes.stop(id);
+        }
+        reply({
+          ok: true,
+          jobs: processes.list().map((job) => ({
+            id: job.id,
+            command: job.command,
+            status: job.status,
+            exitCode: job.exitCode,
+            output: job.output.slice(-4000),
+          })),
+        });
+        return;
+      }
+      if (kind === "auxiliary") {
+        // A model of its own for one job (vision, background). Without a
+        // slot it is a question; an empty model hands the job back to the
+        // main model.
+        if (data["slot"] === undefined) {
+          reply({ ok: true, auxiliary: ctx.settings.auxiliary });
+          return;
+        }
+        if (!isAuxSlot(data["slot"]) || typeof data["model"] !== "string") {
+          reply({ ok: false, error: "auxiliary needs a slot (vision, background or mini) and a model" });
+          return;
+        }
+        const provider = typeof data["provider"] === "string" ? data["provider"] : "";
+        ctx.settings = await saveSettings(paths, {
+          auxiliary: withAuxModel(ctx.settings.auxiliary, data["slot"], data["model"], provider),
+        });
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, auxiliary: ctx.settings.auxiliary });
+        return;
+      }
+      if (kind === "fallback_model") {
+        // The model a turn retries on when the first one fails. Without a
+        // value it is a question; an empty string turns it off.
+        if (data["model"] === undefined) {
+          reply({ ok: true, model: ctx.settings.fallbackModel });
+          return;
+        }
+        if (typeof data["model"] !== "string") {
+          reply({ ok: false, error: "model must be a model id, or empty to turn the fallback off" });
+          return;
+        }
+        ctx.settings = await saveSettings(paths, { fallbackModel: data["model"] });
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, model: ctx.settings.fallbackModel });
+        return;
+      }
+      if (kind === "access") {
+        // Who may reach the UI and the control socket of a device. Without a
+        // value it is a question; with one it is saved, synced to every
+        // device, and applies to the next connection (the gate reads the
+        // setting each time).
+        if (data["deviceOnly"] === undefined) {
+          reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
+          return;
+        }
+        if (typeof data["deviceOnly"] !== "boolean") {
+          reply({ ok: false, error: "deviceOnly must be true or false" });
+          return;
+        }
+        await saveShared({ deviceOnly: data["deviceOnly"] });
+        log(`access: ${ctx.settings.deviceOnly ? "each device only" : "each device and the tailnet"}`);
+        reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
+        return;
+      }
+      if (kind === "skill_approve" || kind === "skill_reject") {
+        // The owner's answer to a skill the agent proposed. A yes writes the
+        // skill to this device; the env loop carries it to the others.
+        const current = ctx.session;
+        const id = typeof data["id"] === "string" ? data["id"].trim() : "";
+        if (current === null || id.length === 0) {
+          reply({ ok: false, error: "no chain, or no proposal id" });
+          return;
+        }
+        const events = current.store.read(current.identity.chainId, 1, 100_000);
+        const proposal = foldSkillProposals(events).find((entry) => entry.id === id);
+        if (proposal === undefined || proposal.status !== "pending") {
+          reply({ ok: false, error: "that proposal is not waiting for an answer" });
+          return;
+        }
+        const approve = kind === "skill_approve";
+        if (approve) {
+          await installSkill(paths.home, {
+            name: proposal.name,
+            description: proposal.description,
+            body: proposal.body,
+          });
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: SKILL_PROPOSAL_EVENT,
+          data: approve
+            ? { kind: SKILL_APPROVAL_KIND, id, status: "approved" }
+            : { kind: SKILL_REJECTION_KIND, id },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        if (approve) {
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, name: proposal.name, saved: approve });
+        return;
+      }
+      if (kind === "command_save" || kind === "command_remove") {
+        // The owner's own slash commands are chain events, so a command
+        // saved on one device works on all of them.
+        const current = ctx.session;
+        const raw = typeof data["name"] === "string" ? data["name"].trim().replace(/^\//, "") : "";
+        const name = parseCommandLine(`/${raw}`)?.name === raw ? raw : null;
+        const prompt = typeof data["prompt"] === "string" ? data["prompt"].trim() : "";
+        if (current === null || name === null) {
+          reply({ ok: false, error: "no chain, or not a usable command name" });
+          return;
+        }
+        if (kind === "command_save" && prompt.length === 0) {
+          reply({ ok: false, error: "a command needs a prompt" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "command",
+          data: kind === "command_save" ? { name, prompt } : { name, removed: true },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true, name });
+        return;
+      }
+      if (kind === "goal") {
+        const current = ctx.session;
+        const text = typeof data["text"] === "string" ? data["text"].trim() : "";
+        if (current === null || text.length === 0) {
+          reply({ ok: false, error: "no chain or empty goal text" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "goal",
+          data: { id: uuid(), text, status: "open", createdAt: Date.now() },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "goal_update") {
+        const current = ctx.session;
+        const goal = typeof data["id"] === "string" ? data["id"] : "";
+        const status = data["status"] === "done" || data["status"] === "cancelled" || data["status"] === "open" ? data["status"] : null;
+        if (current === null || goal.length === 0 || status === null) {
+          reply({ ok: false, error: "goal_update needs an id and a valid status" });
+          return;
+        }
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "goal_update",
+          data: { goal, status, ...(typeof data["note"] === "string" ? { note: data["note"] } : {}) },
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true });
+        return;
+      }
+      if (kind === "theme_set") {
+        // How the app looks is a setting like the model: it travels with the
+        // env, so changing it on the phone changes it on the PC too.
+        if (data["theme"] === undefined) {
+          reply({ ok: true, theme: ctx.settings.theme });
+          return;
+        }
+        const requested = typeof data["theme"] === "string" ? data["theme"] : "";
+        if (!isThemeSetting(requested)) {
+          reply({ ok: false, error: "theme must be dark, light or system" });
+          return;
+        }
+        await saveSettings(paths, { theme: requested });
+        ctx.settings = await loadSettings(paths);
+        ctx.control?.sendState();
+        reply({ ok: true, theme: ctx.settings.theme });
+        return;
+      }
+      if (kind === "effort") {
+        // A preference, not chain state: it appends nothing and only changes
+        // how the next turn is asked. Invalid values are rejected here so a
+        // typo never becomes a request field.
+        // Without a level it is a question: the picker asks what is set.
+        if (data["effort"] === undefined) {
+          reply({ ok: true, effort: ctx.settings.effort });
+          return;
+        }
+        const requested = typeof data["effort"] === "string" ? data["effort"] : "";
+        if (!isEffortLevel(requested)) {
+          reply({ ok: false, error: "effort must be low, normal or high" });
+          return;
+        }
+        ctx.settings = await saveSettings(paths, { effort: requested });
+        // The config travels: the level is part of how the agent behaves, so
+        // the other devices should run their turns the same way. The file is
+        // what publishes it — an `effort` event would be chain state, and
+        // this is not.
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, effort: ctx.settings.effort });
+        return;
+      }
+      if (kind === "plan_mode") {
+        const current = ctx.session;
+        const wanted = typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
+        if (current === null || wanted === null) {
+          reply({ ok: false, error: "no chain or session for plan mode" });
+          return;
+        }
+        const payload = data["approve"] === true ? approvePlan(wanted) : planModeEvent(wanted, data["enabled"] === true);
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: payload.type,
+          data: payload.data,
+        });
+        ctx.control?.broadcast({ t: "append", event });
+        reply({ ok: true, session: wanted, enabled: payload.data.enabled });
+        return;
+      }
+      if (kind === "net_probe") {
+        // A diagnostic for the app: when a model call fails, this answers with
+        // the underlying cause instead of the useless "fetch failed".
+        const url = typeof data["url"] === "string" ? data["url"] : "";
+        if (url.length === 0) {
+          reply({ error: "no url" });
+          return;
+        }
+        try {
+          const response = await fetch(url, { method: "GET" });
+          reply({ ok: true, status: response.status });
+        } catch (error) {
+          const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
+          reply({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+            cause: cause === undefined ? null : String(cause),
+          });
+        }
+        return;
+      }
+      reply({ error: "unknown request: " + kind });
+    } catch (error) {
+      reply({ error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  const onCheckpoint = (label?: string) => {
+    if (ctx.session === null) return;
+    const current = ctx.session;
+    current.store.append(current.identity.chainId, {
+      id: uuid(),
+      node: current.identity.nodeId,
+      type: "checkpoint",
+      data: { label: label ?? "checkpoint", session: resolveSession() },
+    });
+    log("checkpoint: " + (label ?? "checkpoint"));
+  };
+  const onRewind = (seq: number) => {
+    const active = resolveSession();
+    if (active === null) return;
+    // Rewinding never deletes: it opens a new conversation that starts from
+    // that point, so the old one stays readable. The shared workspace is
+    // put back to the same point — the chain already holds every file state,
+    // so this is a replay, not a guess. New file events follow from the sync
+    // loop, which is how every other device learns about the restore.
+    startSession(`Rewind to #${String(seq)}`, { session: active, seq });
+    const current = ctx.session;
+    if (current !== null) {
+      const events = current.store.read(current.identity.chainId, 1, 100_000);
+      void restoreWorkspaceAt(paths.syncedWorkspace, events, seq)
+        .then((outcome) => {
+          // The next scan compares against the disk it finds, not the index
+          // it remembered from before the restore.
+          workspace.forgetIndex();
+          log(
+            "rewind: shared workspace restored (" +
+              String(outcome.written) +
+              " written, " +
+              String(outcome.removed) +
+              " removed" +
+              (outcome.skipped.length > 0 ? ", " + String(outcome.skipped.length) + " skipped" : "") +
+              ")",
+          );
+          ctx.control?.sendState();
+        })
+        .catch((error: unknown) => log("rewind: could not restore the shared workspace: " + String(error)));
+    }
+    log("rewind: new session from " + String(seq));
+  };
+  const onRenameNode = (wanted: string, name: string) => {
+    if (ctx.session === null) return;
+    const current = ctx.session;
+    const roster = readNodes(current.store.read(current.identity.chainId, 1, 100_000));
+    const known = roster.find((entry) => entry.node === wanted);
+    if (known === undefined) return;
+    // The same shape as an announcement, only the name is new: the fold
+    // takes the newest fact per node, so the rename rides the chain and
+    // every device shows the same roster.
+    current.store.append(current.identity.chainId, {
+      id: uuid(),
+      node: current.identity.nodeId,
+      type: "node",
+      data: { node: known.node, name, host: known.host, port: known.port },
+    });
+    ctx.control?.sendState();
+  };
+  const onLeaveChain = () => {
+    if (ctx.session === null) return;
+    try {
+      const archive = leaveChain(paths);
+      log("chain: left — identity and history archived at " + archive + "; restart into onboarding");
+    } catch (error) {
+      log("chain: leave refused — " + String(error));
+      return;
+    }
+    // The identity is gone; this process is a daemon for a chain it no
+    // longer has. The supervisor (systemd, the app shell) restarts it into
+    // onboarding, where a new chain can be created or a code joined.
+    setTimeout(() => void stopDaemon("left the chain"), 250);
+  };
+  const onRenameSession = (wanted: string, title: string) => {
+    if (ctx.session === null) return;
+    const current = ctx.session;
+    const index = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
+    if (!index.all.some((entry) => entry.id === wanted)) return;
+    current.store.append(current.identity.chainId, {
+      id: uuid(),
+      node: current.identity.nodeId,
+      type: "session_title",
+      data: { session: wanted, title },
+    });
+    ctx.control?.sendState();
+  };
+  const onRemoveNode = (wanted: string) => {
+    if (ctx.session === null) {
+      return { ok: false as const, message: "this device is not in a chain yet" };
+    }
+    const current = ctx.session;
+    const removed = removeNode(
+      current.store,
+      current.identity.chainId,
+      current.identity.nodeId,
+      wanted,
+    );
+    if (!removed.ok) return removed;
+    if (removed.event !== null) {
+      // Membership is a chain fact like any other: the event travels to every
+      // device, and the fold is what decides who is still here.
+      ctx.control?.broadcast({ t: "append", event: removed.event });
+      ctx.control?.sendState();
+      log("node: removed " + (removed.name ?? removed.node) + " (" + removed.node + ")");
+    }
+    return { ok: true as const };
+  };
+  const onNewSession = (title?: string, ephemeral?: boolean) => {
+    const id = openNewSession(title, ephemeral);
+    return id;
+  };
+
+  return {
+    onPage,
+    onRequest,
+    onCreate,
+    onJoin,
+    onCheckpoint,
+    onRewind,
+    onRenameNode,
+    onLeaveChain,
+    onRenameSession,
+    onRemoveNode,
+    onNewSession,
+  };
+}
