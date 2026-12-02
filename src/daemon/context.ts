@@ -1,4 +1,8 @@
 import type { EventStore } from "../chain/store.js";
+import type { Tool } from "../types.js";
+import type { MemoryStore } from "../context/memory.js";
+import type { SkillLibrary } from "../context/skills.js";
+import type { SteerInbox } from "../turn/index.js";
 import type { ControlServer } from "./control.js";
 import type { Identity } from "./identity.js";
 import type { RoanPaths } from "./paths.js";
@@ -14,6 +18,15 @@ export const PORT = Number(process.env["ROAN_PORT"] ?? process.env["ROAN_CONTROL
 // Listen on every interface: an app on a phone, a laptop and a server has to be
 // reachable from the same machine (loopback) and from the tailnet at once.
 export const HOST = process.env["ROAN_HOST"] ?? process.env["ROAN_CONTROL_HOST"] ?? "0.0.0.0";
+
+/** Everything this device knows before the first token: memory, skills, tools. */
+export interface AgentContext {
+  readonly memory: MemoryStore;
+  readonly skills: SkillLibrary;
+  readonly tools: readonly Tool[];
+  /** Base prompt plus everything this device has learned, rebuilt every turn. */
+  prompt(): Promise<string>;
+}
 
 /** The chain this process is running, once an identity exists on this disk. */
 export interface Session {
@@ -39,4 +52,8 @@ export interface DaemonContext {
   syncTargetHead: number | null;
   /** Null until the one control server has started. */
   control: ControlServer | null;
+  /** The turn in flight, so "stop" has something to abort. */
+  activeTurn: AbortController | null;
+  /** Set the moment a turn is running, so a steering message has somewhere to go. */
+  activeSteer: SteerInbox | null;
 }

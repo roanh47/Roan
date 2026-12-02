@@ -1,0 +1,948 @@
+import type { ComputerDriver } from "../computer/actions.js";
+import type { GrantStore } from "../computer/grant.js";
+import { randomUUID } from "node:crypto";
+import { EventStore } from "../chain/store.js";
+import type { ChainResponse } from "./control-protocol.js";
+import { decodeJoinCode } from "./control-protocol.js";
+import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
+import { createDaemonState, peerBind } from "./state.js";
+import { createEnvSync } from "./env-sync.js";
+import { createReplication } from "./replication.js";
+import { createWorkspaceSync } from "./workspace-sync.js";
+import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
+import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
+import { leaveChain } from "./leave.js";
+import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
+import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
+import { compactMessages } from "../chain/compaction.js";
+import { isThemeSetting, loadSettings } from "./settings.js";
+import { startControlServer } from "./control.js";
+import { mayControl, mayLoadUi } from "./device-access.js";
+import type { SettingsPatch } from "./settings-write.js";
+import { addPeer, peers as peerList, reconnectPeers, sendDeviceRequest, stopPeers } from "./peers.js";
+import { testReport } from "./sync-test.js";
+import { grantsFromEvents } from "../sync/device-control.js";
+import { createDeviceTool } from "../tools/device-tools.js";
+import { createToolSearchTool } from "../tools/tool-search.js";
+import { probe } from "./discovery.js";
+import { readNodes } from "../chain/nodes.js";
+import { runTurn } from "./turn-runner.js";
+import {
+  createChartTool,
+  createGenerationTool,
+  createGithubTools,
+  createResearchTool,
+  createWebhookTool,
+} from "./integration-tools.js";
+import { loadBundledGenerationPlugins } from "../generate/bundled.js";
+import { generationRegistry } from "../generate/runtime.js";
+import { loadGenerateConfig, setGenerateConfigSource } from "../generate/config.js";
+import { allTools } from "../tools.js";
+import { loadWebConfig, setWebConfigSource } from "../web/config.js";
+import { loadPlugins } from "../plugins/index.js";
+import { contextTools } from "../tools/context-tools.js";
+import { MemoryStore } from "../context/memory.js";
+import { SkillLibrary } from "../context/skills.js";
+import { buildSystemPrompt } from "../context/prompt.js";
+import { adoptEnvEvent, publishEnv } from "./env-sync.js";
+import { dirname, join, resolve } from "node:path";
+import { createRunOnNodeTool, type RelayOptions } from "./relay.js";
+import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
+import { modelForSession } from "../chain/session-model.js";
+import { ChainTodoList } from "../chain/todo-list.js";
+import { restoreWorkspaceAt } from "../workspace/snapshot.js";
+import { openSession } from "./session-open.js";
+import { removeNode } from "./membership.js";
+import { foldGoals, goalContext } from "../chain/goals.js";
+import { parseCommandLine, resolveMessage } from "../chain/commands.js";
+import {
+  SKILL_APPROVAL_KIND,
+  SKILL_PROPOSAL_EVENT,
+  SKILL_REJECTION_KIND,
+  foldSkillProposals,
+} from "../skills/fold.js";
+import { createSkillProposeTool, installSkill } from "../skills/propose-tool.js";
+import { searchStoreMemories } from "../knowledge/search.js";
+import { createMemorySearchTool, createTodoTool } from "../tools/recall-tools.js";
+import { ProcessRegistry, createProcessTool, finishedJobsNote } from "../tools/processes.js";
+import { distilMemories, memoryTexts } from "../memory/index.js";
+import { foldFacts } from "../memory/distil.js";
+import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
+import { approvePlan, planModeEnabled, planModeEvent } from "./plan.js";
+import { createSteerInbox, type SteerInbox } from "../turn/index.js";
+import { MessageQueue } from "../side/queue.js";
+import { isSideSession, sideSession } from "../side/side-question.js";
+import { ASK_TIMEOUT_MS, createAskUserTool } from "../tools/ask-user.js";
+import { chat } from "../provider.js";
+import { discoverInstructionFiles } from "../import/discover.js";
+import { toSnapshotEntries } from "../import/parse.js";
+import { planImport, writeImportedEntries } from "../import/apply.js";
+import { collectEnvEntries } from "../env/pack.js";
+import { listWorkspace, readWorkspaceFile } from "../workspace/library.js";
+import { renderConversationHtml } from "../chain/export-html.js";
+import { VERSION } from "../version.js";
+import { parsePolicy, type Policy } from "../tools/policy.js";
+import { setFullDiskAccess } from "../tools.js";
+import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
+import { exportChain } from "../chain/export.js";
+import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
+import { hashContent, scanWorkspace } from "../workspace/scan.js";
+import { randomUUID as uuid } from "node:crypto";
+import { existsSync } from "node:fs";
+import { copyFile, cp, mkdir, readFile as readFileAsync, rm, writeFile as writeFileAsync } from "node:fs/promises";
+import { runHooks, type HookConfig } from "../hooks/run.js";
+import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
+import { dueJobs, loadCron, unparseableSchedule } from "../cron/jobs.js";
+import { isEffortLevel } from "../providers/effort.js";
+import { runMiniRoan } from "./mini.js";
+import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
+import { condense } from "../context/condense.js";
+import { placesPrompt } from "../context/places.js";
+import { normaliseSkillName } from "../skills/parse.js";
+import { skillUsage, skillVerdict } from "../skills/usage.js";
+import {
+  isConnectionId,
+  loadConnectionSignIn,
+  loadConnectionToken,
+  removeConnectionToken,
+  saveConnectionSignIn,
+  saveConnectionToken,
+} from "./connection-tokens.js";
+import {
+  authorizeUrl,
+  createPkce,
+  createState,
+  discover,
+  exchangeCode,
+  refreshToken,
+  registerClient,
+  type OAuthClient,
+  type OAuthEndpoints,
+} from "../mcp/oauth.js";
+import { settingsGrantStore } from "../computer/synced-grants.js";
+import { createLinuxDriver } from "../computer/driver-linux.js";
+import { createWindowsDriver } from "../computer/driver-windows.js";
+import { createMacDriver } from "../computer/driver-macos.js";
+import { createComputerTool, describeScreenPrompt, unavailableDriver } from "../computer/tool.js";
+import { buildAdapter } from "../agent.js";
+import type { ProviderConfig } from "../providers/adapter.js";
+import {
+  describeImagePrompt,
+  isAuxSlot,
+  resolveAux,
+  withAuxModel,
+  withImageDescription,
+  type AuxSlot,
+} from "./auxiliary.js";
+import { McpRuntime } from "./mcp-runtime.js";
+import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
+import type { Tool } from "../types.js";
+import { catalogSource, loadCatalog } from "../providers/live.js";
+import { presetsFromCatalog, fetchModels, loadProviders, saveProviders, upsertAccount, type ProviderAccount } from "./providers.js";
+import { saveSettings } from "./settings-write.js";
+/** What turn execution needs from the daemon around it. */
+export interface TurnsDeps {
+  /** Memory and skills as this device knows them, for the prompt. */
+  agentContext: AgentContext;
+  memory: MemoryStore;
+  skills: SkillLibrary;
+  /** The base toolset; the chain's rules and the MCP fleet are added per turn. */
+  tools: readonly Tool[];
+  mcp: McpRuntime;
+  processes: ProcessRegistry;
+  /** Mini Roans and the background jobs belong to this daemon run. */
+  minis: MiniRegistry;
+  /** Computer use grants and the driver of this machine. */
+  computerGrants: GrantStore;
+  computerDriver: ComputerDriver;
+  /** The owner's policy file, when there is one. */
+  ownerPolicy: Policy | null;
+  /** The relay's options for `run_on_node`; null before a chain exists. */
+  relayOptions: () => RelayOptions | null;
+  /** Waits for a result that arrives on the chain from another device. */
+  waitDeviceResult: (node: string, command: string, timeoutMs: number) => Promise<string>;
+}
+
+/** What the rest of the daemon asks of turn execution. */
+export interface Turns {
+  runMessage: (
+    text: string,
+    wanted?: string,
+    echoId?: string,
+    image?: { mime: string; data: string },
+    sideOf?: { session: string; seq: number },
+  ) => Promise<void>;
+  resolveSession: (wanted?: string) => string | null;
+  startSession: (title?: string, branchOf?: { session: string; seq: number }, ephemeral?: boolean) => string | null;
+  openNewSession: (title?: string, ephemeral?: boolean) => string | null;
+  toolsForTurn: (hooks?: HookConfig | null, hookEnv?: Record<string, string>) => readonly Tool[];
+  /** The owner's answer to an approval request, or null when it expired. */
+  answerApproval: (req: string, allow: boolean) => { tool: string; learn: boolean } | null;
+  /** The owner's answer to a waiting question; false when it is no longer waiting. */
+  answerOwner: (id: string, answer: string) => boolean;
+  /** A skill or memory change makes every held system prompt stale. */
+  clearPrompts: () => void;
+  /** A create or join starts a new chain: the issued ids mean nothing there. */
+  resetNewSessionIssued: () => void;
+  /** One issued id becomes adoptable again (the seeded empty chat). */
+  forgetIssued: (id: string) => void;
+  queueFor: (sessionId: string) => MessageQueue;
+  broadcastQueue: (sessionId: string) => void;
+}
+
+/**
+ * Turn execution: the queues, approvals and questions of a conversation, the
+ * toolset the chain and this machine allow, and `runMessage` itself. It is a
+ * factory over the daemon context, so the per-conversation state belongs to
+ * this process and nowhere else.
+ */
+export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
+  const log = ctx.log;
+  const paths = ctx.paths;
+  const {
+    agentContext,
+    memory,
+    skills,
+    tools,
+    mcp,
+    processes,
+    minis,
+    computerGrants,
+    computerDriver,
+    ownerPolicy,
+    relayOptions,
+    waitDeviceResult,
+  } = deps;
+
+  /** Messages typed while a turn runs: one queue per conversation, FIFO. */
+  const queues = new Map<string, MessageQueue>();
+  /** Questions the owner has not answered yet, keyed by request id. */
+  const pendingAsks = new Map<string, { resolve: (answer: string | null) => void; timer: NodeJS.Timeout }>();
+  const queueFor = (sessionId: string): MessageQueue => {
+    let queue = queues.get(sessionId);
+    if (queue === undefined) {
+      queue = new MessageQueue();
+      queues.set(sessionId, queue);
+    }
+    return queue;
+  };
+  const broadcastQueue = (sessionId: string): void => {
+    ctx.control?.broadcast({ t: "queue", session: sessionId, items: queues.get(sessionId)?.toArray() ?? [] });
+  };
+
+
+  /** Hooks come from a file next to the agent, so they travel with the env. */
+  const loadHooks = async (): Promise<HookConfig | null> => {
+    try {
+      const raw = await readFileAsync(join(paths.home, "hooks.json"), "utf8");
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const clean: Record<string, string[]> = {};
+      for (const [point, value] of Object.entries(parsed)) {
+        if (Array.isArray(value)) clean[point] = value.filter((item): item is string => typeof item === "string");
+      }
+      return clean;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Permission a tool asks for before it runs. The request becomes a chain
+   * event — the app shows it with Approve/Deny — and the answer arrives as a
+   * `tool_approve` frame. An allow is learned (the next call does not ask), a
+   * deny answers this call only, a timeout refuses honestly.
+   */
+  const APPROVAL_TIMEOUT_MS = 180_000;
+  const pendingApprovals = new Map<
+    string,
+    { tool: string; learn: boolean; resolve: (decision: ApprovalAnswer) => void }
+  >();
+  /**
+   * A `reason` means the question is about this one call (a dangerous shell
+   * line): the card shows why, and a yes is never learned for the whole tool.
+   */
+  const askPermission = (
+    tool: string,
+    args: Record<string, unknown>,
+    reason?: string,
+  ): Promise<ApprovalAnswer> => {
+    if (ctx.session === null) return Promise.resolve("deny");
+    const current = ctx.session;
+    const req = uuid();
+    const request = current.store.append(current.identity.chainId, {
+      id: uuid(),
+      node: current.identity.nodeId,
+      type: "approval_request",
+      data: { req, tool, args, ...(reason !== undefined ? { reason, once: true } : {}) },
+    });
+    ctx.control?.broadcast({ t: "append", event: request });
+    return new Promise((resolve) => {
+      pendingApprovals.set(req, { tool, learn: reason === undefined, resolve });
+      setTimeout(() => {
+        if (pendingApprovals.delete(req)) resolve("timeout");
+      }, APPROVAL_TIMEOUT_MS);
+    });
+  };
+  const answerApproval = (req: string, allow: boolean): { tool: string; learn: boolean } | null => {
+    const pending = pendingApprovals.get(req);
+    if (pending === undefined) return null;
+    pendingApprovals.delete(req);
+    pending.resolve(allow ? "allow" : "deny");
+    return { tool: pending.tool, learn: pending.learn };
+  };
+
+  /** The `before_tool` / `after_tool` hooks of one turn, with its env. */
+  const toolHooks = (
+    hooks: HookConfig | null,
+    extra: Record<string, string>,
+  ): Pick<GuardOptions, "beforeTool" | "afterTool"> => {
+    const fire = async (point: "before_tool" | "after_tool", more: Record<string, string>): Promise<void> => {
+      const results = await runHooks(hooks, point, { cwd: paths.syncedWorkspace, extra: { ...extra, ...more } });
+      for (const result of results) {
+        if (result.exitCode !== 0) log(`hook ${point} failed (${String(result.exitCode)}): ${result.command}`);
+      }
+    };
+    return {
+      beforeTool: (tool) => fire("before_tool", { ROAN_TOOL: tool }),
+      afterTool: (tool, ok) => fire("after_tool", { ROAN_TOOL: tool, ROAN_TOOL_OK: ok ? "1" : "0" }),
+    };
+  };
+
+  /** How to reach the model of an auxiliary slot, or null for "the main model". */
+  const auxProvider = async (slot: AuxSlot): Promise<ProviderConfig | null> => {
+    if (ctx.settings.auxiliary[slot] === null) return null;
+    const accounts = (await loadProviders(paths).catch(() => ({ accounts: [] }))).accounts;
+    return resolveAux(
+      ctx.settings.auxiliary,
+      slot,
+      { baseUrl: ctx.settings.baseUrl, apiKey: ctx.settings.apiKey, model: ctx.settings.model, providerId: ctx.settings.provider },
+      accounts,
+    );
+  };
+  /** The prompt each conversation started with, held still for its lifetime. */
+  const sessionPrompts = new Map<string, { orders: string; prompt: string }>();
+  /** Summaries of the older part of long conversations, by where they were cut. */
+  const sessionDigests = new Map<string, string>();
+  /**
+   * One non-streaming model call for the tools that need prose in and prose
+   * out (research planning and the report). The main provider is used; a
+   * failure is the tool's failure, not the turn's.
+   */
+  const askModel = async (prompt: string): Promise<string> => {
+    const answer = await buildAdapter({
+      baseUrl: ctx.settings.baseUrl,
+      apiKey: ctx.settings.apiKey,
+      model: ctx.settings.model,
+      providerId: ctx.settings.provider,
+    }).send([{ role: "user", content: prompt }], { maxTokens: 1500 });
+    return typeof answer.message.content === "string" ? answer.message.content : "";
+  };
+
+  /** Puts one question to the owner's screens and waits for the answer. */
+  const askOwner = (request: { question: string; options: readonly string[] }): Promise<string | null> =>
+    new Promise<string | null>((resolve) => {
+      const id = uuid();
+      const settle = (answer: string | null): void => {
+        const pending = pendingAsks.get(id);
+        if (pending === undefined) return;
+        clearTimeout(pending.timer);
+        pendingAsks.delete(id);
+        resolve(answer);
+      };
+      const timer = setTimeout(() => settle(null), ASK_TIMEOUT_MS);
+      timer.unref?.();
+      pendingAsks.set(id, { resolve: settle, timer });
+      ctx.control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
+    });
+
+  /** Find a tool by purpose among the tools this turn actually has. */
+  const withToolSearch = (tools: readonly Tool[]): readonly Tool[] => [
+    ...tools,
+    createToolSearchTool(() => tools),
+  ];
+
+  /**
+   * The tools for one turn. The chain decides what exists: rules turn tools
+   * off, ask-flags gate them behind an approval, MCP servers add theirs. A
+   * config that arrived from a peer dials here, at the next look.
+   */
+  const toolsForTurn = (
+    hooks: HookConfig | null = null,
+    hookEnv: Record<string, string> = {},
+  ): readonly Tool[] => {
+    let rules = new Map<string, { enabled: boolean; ask: boolean }>();
+    let approved = new Set<string>();
+    let fleet: readonly Tool[] = [];
+    if (ctx.session !== null) {
+      const current = ctx.session;
+      const events = current.store.read(current.identity.chainId, 1, 100_000);
+      const servers = mcpServersFromEvents(events);
+      if (!mcp.matches(servers)) void mcp.sync(servers);
+      rules = toolRulesFromEvents(events);
+      approved = approvedToolsFromEvents(events);
+      fleet = mcp.tools();
+    }
+    // A tool that cannot work here is not offered: a model that is shown a
+    // browser with no browser behind it will try it and lose a step finding out.
+    const unusable = new Set<string>();
+    if ((process.env["BROWSER_CDP_URL"] ?? "").length === 0) unusable.add("browser");
+    if (!computerDriver.available().available) unusable.add("computer");
+    if (ctx.session !== null && readNodes(ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)).length < 2) {
+      unusable.add("run_on_node");
+    }
+    const visible = [...tools, ...fleet].filter(
+      (tool) => rules.get(tool.name)?.enabled !== false && !unusable.has(tool.name),
+    );
+    // Every tool passes the guard: it asks when the chain says so, always asks
+    // before a dangerous shell line, and fires the tool hooks around the call.
+    // An owner policy file narrows that further; a tool it does not name keeps
+    // the chain's rules (so MCP and plugin tools are not denied by omission).
+    const around = toolHooks(hooks, hookEnv);
+    const gatedPolicy =
+      ownerPolicy === null
+        ? undefined
+        : (() => {
+            const tools = { ...ownerPolicy.tools };
+            for (const tool of visible) if (!(tool.name in tools)) tools[tool.name] = "allow";
+            return { ...ownerPolicy, tools };
+          })();
+    const gated = visible.map((tool) => {
+      const rule = rules.get(tool.name);
+      const ask = rule !== undefined && rule.ask && !approved.has(tool.name);
+      return guardTool(tool, {
+        ask,
+        askPermission,
+        ...around,
+        ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }),
+      });
+    });
+    const relayNow = relayOptions();
+    if (relayNow === null) return withToolSearch(gated);
+    const every: Tool[] = [
+      ...gated,
+      // Guarded like the rest: a risky shell line for another device asks
+      // here first, because here is where the owner can answer.
+      guardTool(
+        createRunOnNodeTool(relayNow, () => {
+          if (ctx.session === null) return [];
+          const current = ctx.session;
+          return readNodes(current.store.read(current.identity.chainId, 1, 100_000));
+        }),
+        { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
+      ),
+      // Computer use: mouse and keyboard of this device, only for a
+      // conversation the owner allowed, and only for a few minutes.
+      guardTool(
+        createComputerTool({
+          session: () => hookEnv["ROAN_SESSION"] ?? "",
+          grants: computerGrants,
+          driver: computerDriver,
+          describe: async (shot, size, question) => {
+            const seeing = (await auxProvider("vision")) ?? {
+              baseUrl: ctx.settings.baseUrl,
+              apiKey: ctx.settings.apiKey,
+              model: ctx.settings.model,
+              providerId: ctx.settings.provider,
+            };
+            const answer = await buildAdapter(seeing).send(
+              [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: describeScreenPrompt(size, question) },
+                    { type: "image_url", image_url: { url: `data:${shot.mimeType};base64,${shot.base64}` } },
+                  ],
+                },
+              ],
+              { maxTokens: 1500 },
+            );
+            return typeof answer.message.content === "string" ? answer.message.content : "";
+          },
+        }),
+        { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
+      ),
+      // Deep research, image generation, charts and signed webhooks: modules
+      // that existed with no door.
+      createResearchTool(askModel),
+      createGenerationTool("image", () => loadGenerateConfig(paths.home, ctx.settings.apiKey)),
+      createChartTool(),
+      // The missing turn shape: a question that waits for the person.
+      createAskUserTool(askOwner),
+      // One read-only command on another device of the chain.
+      createDeviceTool({
+        send: (node, command) =>
+          ctx.session === null
+            ? { sent: false, reason: "no chain" }
+            : sendDeviceRequest(node, command, ctx.session.identity.chainId),
+        wait: waitDeviceResult,
+      }),
+      ...createGithubTools(async () => {
+        try {
+          const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "github.json"), "utf8"));
+          const value = (raw as { token?: unknown } | null)?.token;
+          return { ...(typeof value === "string" ? { token: value } : {}) };
+        } catch {
+          return null;
+        }
+      }),
+      createWebhookTool(async () => {
+        try {
+          const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "webhooks.json"), "utf8"));
+          const outbound = (raw as { outbound?: unknown } | null)?.outbound;
+          if (typeof outbound !== "object" || outbound === null) return null;
+          const record = outbound as { url?: unknown; secret?: unknown };
+          return {
+            ...(typeof record.url === "string" ? { url: record.url } : {}),
+            ...(typeof record.secret === "string" ? { secret: record.secret } : {}),
+          };
+        } catch {
+          return null;
+        }
+      }),
+      // Recall: the agent looks up what was said and learned before, itself.
+      createMemorySearchTool((query, limit) => {
+        if (ctx.session === null) return [];
+        return searchStoreMemories(ctx.session.store, ctx.session.identity.chainId, query, limit);
+      }),
+      // The task list is chain state: every change is an event, so a restart
+      // keeps it and every device shows what Roan is working on.
+      createTodoTool(() => {
+        const wanted = hookEnv["ROAN_SESSION"] ?? null;
+        if (ctx.session === null || wanted === null) throw new Error("no conversation for the task list");
+        const current = ctx.session;
+        return new ChainTodoList({
+          session: wanted,
+          events: () => current.store.read(current.identity.chainId, 1, 100_000),
+          append: (data) => {
+            const event = current.store.append(current.identity.chainId, {
+              id: uuid(),
+              node: current.identity.nodeId,
+              type: "todo",
+              data,
+            });
+            ctx.control?.broadcast({ t: "append", event });
+          },
+        });
+      }),
+      // Self-improvement: the agent may propose a skill, only the owner saves it.
+      createSkillProposeTool({
+        newId: () => uuid().slice(0, 8),
+        append: (proposal) => {
+          if (ctx.session === null) return;
+          const current = ctx.session;
+          const event = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: proposal.type,
+            data: proposal.data,
+          });
+          ctx.control?.broadcast({ t: "append", event });
+        },
+      }),
+    ];
+    const shared = every.filter((tool) => !unusable.has(tool.name));
+    return withToolSearch([
+      ...shared,
+      {
+        name: "delegate",
+        description:
+          "Hand a self-contained task to a Mini Roan: yourself, with the same skills, memory and tools, " +
+          "in a context of its own. Only its summary comes back. " +
+          "Use it for work that would flood this conversation.",
+        parameters: {
+          type: "object",
+          properties: {
+            task: { type: "string", description: "What the Mini Roan must do, complete enough to stand alone" },
+            cwd: { type: "string", description: "Folder to work in; the workspace by default" },
+            background: {
+              type: "boolean",
+              description:
+                "True to let it work while you carry on: you get its number now and its summary at the start of a later turn. Start several this way for work that can be done side by side.",
+            },
+          },
+          required: ["task"],
+        },
+        async run(args, toolCtx) {
+          const task = String(args["task"] ?? "").trim();
+          if (task.length === 0) throw new Error("task is required");
+          const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
+          const background = args["background"] === true;
+          // A Mini Roan may run on a model of its own; empty means the main one.
+          const provider = (await auxProvider("mini")) ?? {
+            baseUrl: ctx.settings.baseUrl,
+            apiKey: ctx.settings.apiKey,
+            model: ctx.settings.model,
+            providerId: ctx.settings.provider,
+          };
+          const systemPrompt = await agentContext.prompt();
+          // Roan's own loop: the Mini Roan is the same agent and passes the
+          // same guard, in a context nobody else reads. It is registered
+          // either way, so the owner can watch it work and stop it.
+          const started = minis.start(task, background, (handle) => {
+            // Waited for, it also stops when the turn that asked is stopped;
+            // one in the background outlives the turn on purpose.
+            if (!background) {
+              toolCtx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
+            }
+            return runMiniRoan(
+              {
+                provider,
+                systemPrompt,
+                tools: shared,
+                cwd: dir,
+                effort: ctx.settings.effort,
+                signal: handle.signal,
+                onActivity: handle.note,
+              },
+              task,
+            );
+          });
+          if (background) {
+            return `Mini Roan ${String(started.id)} is working on it in the background; its summary arrives at the start of a later turn`;
+          }
+          return await started.finished;
+        },
+      },
+    ]);
+  };
+
+  /**
+   * Which conversation this belongs to. A chain with no session yet gets one
+   * named after the first thing that was said, so the list is never empty.
+   */
+  const resolveSession = (wanted?: string): string | null => {
+    if (ctx.session === null) return null;
+    const current = ctx.session;
+    const index = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
+    if (wanted !== undefined && index.all.some((entry) => entry.id === wanted)) return wanted;
+    const active = index.active;
+    if (active !== null) return active.id;
+    return null;
+  };
+
+  /**
+   * The ids this process already handed out for a "new chat". It is what keeps
+   * two presses of that button two conversations while still letting the first
+   * one adopt an untouched chat that is already there.
+   */
+  const newSessionIssued = new Set<string>();
+
+  const startSession = (
+    title?: string,
+    branchOf?: { session: string; seq: number },
+    ephemeral?: boolean,
+  ): string | null => {
+    if (ctx.session === null) return null;
+    const current = ctx.session;
+    return openSession(
+      current.store,
+      current.identity.chainId,
+      current.identity.nodeId,
+      newSessionIssued,
+      {
+        ...(title === undefined ? {} : { title }),
+        ...(branchOf === undefined ? {} : { branchOf }),
+        ...(ephemeral === true ? { ephemeral: true } : {}),
+      },
+    ).id;
+  };
+
+  /** A new chat from the app: adopt an untouched one, otherwise start one. */
+  const openNewSession = (title?: string, ephemeral?: boolean): string | null => {
+    if (ctx.session === null) return null;
+    const current = ctx.session;
+    const opened = openSession(
+      current.store,
+      current.identity.chainId,
+      current.identity.nodeId,
+      newSessionIssued,
+      ephemeral === true
+        ? { ...(title === undefined ? {} : { title }), ephemeral: true }
+        : {
+            ...(title === undefined ? {} : { title }),
+            reuseEmpty: true,
+          },
+    );
+    if (opened.event !== null) ctx.control?.broadcast({ t: "append", event: opened.event });
+    log(`session: ${opened.created ? "started" : "adopted"} ${opened.id.slice(0, 8)}`);
+    ctx.control?.sendState();
+    return opened.id;
+  };
+
+  const runMessage = async (
+    text: string,
+    wanted?: string,
+    echoId?: string,
+    image?: { mime: string; data: string },
+    sideOf?: { session: string; seq: number },
+  ): Promise<void> => {
+    if (!ctx.session) return;
+    const current = ctx.session;
+    const sessionId = resolveSession(wanted) ?? startSession(text.slice(0, 60));
+    if (sessionId === null) return;
+    // A turn owns the chain until it ends. Typing while it runs is not an
+    // error: the message waits in order and starts as soon as this turn is
+    // done, which is what the queue strip above the composer shows.
+    if (ctx.activeTurn !== null) {
+      if (image !== undefined) log("queue: a photo cannot wait in the queue; it was not sent");
+      queueFor(sessionId).enqueue(text);
+      broadcastQueue(sessionId);
+      return;
+    }
+    // A slash command the chain defines becomes its prompt here: `text` in
+    // the event is what the model reads, `typed` is what the owner wrote.
+    const resolved = resolveMessage(text, current.store.read(current.identity.chainId, 1, 100_000));
+    const prompt = resolved.prompt;
+    const stored = current.store.append(current.identity.chainId, {
+      // The app's own event id, when it sent one: its pending bubble clears
+      // the moment this echo arrives, instead of a second copy appearing.
+      id: echoId !== undefined && echoId.length > 0 ? echoId : uuid(),
+      node: current.identity.nodeId,
+      type: "message",
+      data: {
+        text: prompt,
+        ...(resolved.typed !== undefined ? { typed: resolved.typed } : {}),
+        session: sessionId,
+        ...(image !== undefined ? { image } : {}),
+        ...(sideOf === undefined ? {} : { sideOf }),
+      },
+    });
+    ctx.control?.broadcast({ t: "append", event: stored });
+    // The first turn names the conversation after what was asked: a default
+    // title is a placeholder, and the rename rides the chain like any other.
+    const indexAfter = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
+    const infoAfter = indexAfter.sessions.find((entry) => entry.id === sessionId);
+    if (infoAfter !== undefined && infoAfter.messages <= 1) {
+      const autoTitle = autoTitleFor(infoAfter.title, text);
+      if (autoTitle !== null) {
+        const named = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "session_title",
+          data: { session: sessionId, title: autoTitle },
+        });
+        ctx.control?.broadcast({ t: "append", event: named });
+        ctx.control?.sendState();
+      }
+    }
+    // Standing orders ride the system prompt of every new turn: they are the
+    // owner's own words, folded from the chain like everything else.
+    const orders = goalContext(foldGoals(current.store.read(current.identity.chainId, 1, 100_000)));
+    // The prompt of a conversation is written once and then held still: a
+    // provider only reuses its work on a request that starts exactly like the
+    // last one. What changed since (a new memory, a new skill) is picked up by
+    // the next conversation; standing orders are the exception, because the
+    // owner changing one means it now.
+    const frozen = sessionPrompts.get(sessionId);
+    const basePrompt = frozen !== undefined && frozen.orders === orders ? frozen.prompt : await agentContext.prompt();
+    sessionPrompts.set(sessionId, { orders, prompt: basePrompt });
+    const systemPrompt = [orders, basePrompt].filter((part) => part.length > 0).join("\n\n");
+    // A background job that ended while nobody was looking is told once, in
+    // the turn's own message, so the prompt above stays untouched.
+    const endedJobs = processes.takeFinished();
+    const finished = finishedJobsNote(endedJobs);
+    if (endedJobs.length > 0) {
+      // The owner should learn it too, not only the model: a job ending while
+      // a screen is open becomes a notice there.
+      ctx.control?.broadcast({
+        t: "jobs_finished",
+        jobs: endedJobs.map((job) => ({ id: job.id, command: job.command, status: job.status })),
+      });
+    }
+    const hooks = await loadHooks();
+    const started = await runHooks(hooks, "turn_start", {
+      cwd: paths.syncedWorkspace,
+      extra: { ROAN_CHAIN: current.identity.chainId, ROAN_SESSION: sessionId },
+    });
+    for (const result of started) {
+      if (result.exitCode !== 0) log(`hook turn_start failed (${String(result.exitCode)}): ${result.command}`);
+    }
+    const controller = new AbortController();
+    const inbox = createSteerInbox();
+    ctx.activeTurn = controller;
+    ctx.activeSteer = inbox;
+    // A main model that cannot see gets the image as words: the vision slot
+    // looks at it first. When the slot is empty, or the look fails, the image
+    // goes to the main model as before.
+    const minisDone = finishedMinisNote(minis.takeFinished());
+    let turnText = [prompt, finished, minisDone].filter((part) => part.length > 0).join("\n\n");
+    let turnImage = image;
+    if (image !== undefined) {
+      const vision = await auxProvider("vision");
+      if (vision !== null) {
+        try {
+          const seen = await buildAdapter(vision).send(
+            [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: describeImagePrompt(prompt) },
+                  { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } },
+                ],
+              },
+            ],
+            { maxTokens: 1200, signal: controller.signal },
+          );
+          const description = typeof seen.message.content === "string" ? seen.message.content.trim() : "";
+          if (description.length > 0) {
+            turnText = withImageDescription(turnText, description, vision.model);
+            turnImage = undefined;
+          }
+        } catch (error) {
+          log("vision: " + (error instanceof Error ? error.message : String(error)));
+        }
+      }
+    }
+    // A conversation may answer with its own model; the chain is the truth,
+    // so the choice is folded here, not held in this process.
+    const conversationEvents = current.store.read(current.identity.chainId, 1, 100_000);
+    const turnModel = modelForSession(conversationEvents, sessionId, ctx.settings.model);
+    await runTurn(
+      {
+        ...(turnImage !== undefined ? { image: turnImage } : {}),
+        signal: controller.signal,
+        // The app draws the answer as it arrives; the chain still gets the
+        // finished assistant event, so a dropped link loses nothing durable.
+        onStream: (part) => {
+          ctx.control?.broadcast({
+            t: "stream",
+            session: sessionId,
+            kind: part.kind,
+            text: part.text,
+          });
+        },
+        store: current.store,
+        chain: current.identity.chainId,
+        node: current.identity.nodeId,
+        provider: {
+          baseUrl: ctx.settings.baseUrl,
+          apiKey: ctx.settings.apiKey,
+          model: turnModel,
+          // The id decides the adapter and how effort is spelled on the wire.
+          providerId: ctx.settings.provider,
+        },
+        effort: ctx.settings.effort,
+        fallbackModel: ctx.settings.fallbackModel,
+        // The older part of a long conversation, summarised once per step by
+        // the background model and remembered until the boundary moves again.
+        condenseOlder: async (older) => {
+          const key = `${sessionId}:${String(older.length)}`;
+          const known = sessionDigests.get(key);
+          if (known !== undefined) return known;
+          const written = await condense(older, async (ask) => {
+            const cheap = (await auxProvider("background")) ?? {
+              baseUrl: ctx.settings.baseUrl,
+              apiKey: ctx.settings.apiKey,
+              model: ctx.settings.model,
+            };
+            const reply = await chat(cheap, [{ role: "user", content: ask }], { maxTokens: 900 });
+            return typeof reply.content === "string" ? reply.content : "";
+          });
+          sessionDigests.set(key, written);
+          return written;
+        },
+        cwd: paths.syncedWorkspace,
+        systemPrompt,
+        tools: toolsForTurn(hooks, { ROAN_CHAIN: current.identity.chainId, ROAN_SESSION: sessionId }),
+        planMode: planModeEnabled(current.store.read(current.identity.chainId, 1, 100_000), sessionId),
+        steer: inbox,
+        session: sessionId,
+        onAppend: (event) => {
+          ctx.control?.broadcast({ t: "append", event });
+          // Skills and memory are copies on every device: an env event that
+          // arrives from a peer is written here, not fetched later.
+          if (event.type === "env") {
+            void adoptEnvEvent(event, paths.home).then(async (applied) => {
+              if (!applied) return;
+              log("env: applied a snapshot from the chain");
+              // Everything is synced: a setting another device changed has
+              // to hold here from now on, not after a restart.
+              ctx.settings = await loadSettings(paths);
+              setFullDiskAccess(ctx.settings.access.fullDisk);
+            });
+          }
+        },
+      },
+      turnText,
+    );
+    ctx.activeTurn = null;
+    ctx.activeSteer = null;
+    // The Android service tails the log for this line: a closed app still
+    // learns that the turn of its owner is done.
+    log("notify:turn-done");
+    const ended = await runHooks(hooks, "turn_end", {
+      cwd: paths.syncedWorkspace,
+      extra: { ROAN_CHAIN: current.identity.chainId, ROAN_SESSION: sessionId },
+    });
+    for (const result of ended) {
+      if (result.exitCode !== 0) log(`hook turn_end failed (${String(result.exitCode)}): ${result.command}`);
+    }
+    // Distil at most three durable facts from the finished session. A failed
+    // distil never breaks the turn; the fold is a no-op when nothing changed.
+    try {
+      const all = current.store.read(current.identity.chainId, 1, 100_000);
+      const facts = await distilMemories(
+        { session: sessionId, messages: sessionMessages(all, sessionId) },
+        memoryTexts(all),
+        async (prompt) => {
+          // Nobody reads this live, so the background slot does it when set.
+          const background = await auxProvider("background");
+          const answer = await chat(
+            background ?? { baseUrl: ctx.settings.baseUrl, apiKey: ctx.settings.apiKey, model: ctx.settings.model },
+            [{ role: "user", content: prompt }],
+            { maxTokens: 300 },
+          );
+          return typeof answer.content === "string" ? answer.content : "";
+        },
+      );
+      for (const fact of facts) {
+        const event = current.store.append(current.identity.chainId, {
+          id: uuid(),
+          node: current.identity.nodeId,
+          type: "memory",
+          data: fact,
+        });
+        ctx.control?.broadcast({ t: "append", event });
+      }
+      await writeMemoryMd(paths.home, foldMemoryMd(current.store.read(current.identity.chainId, 1, 100_000)));
+    } catch (error) {
+      log(`memory: distil failed: ${String(error)}`);
+    }
+    // The turn is over and the lock is free: hand over the oldest queued
+    // message. One at a time, in order; the strip updates as it leaves.
+    const nextQueued = queueFor(sessionId).shift();
+    if (nextQueued !== undefined) {
+      broadcastQueue(sessionId);
+      setTimeout(() => {
+        void runMessage(nextQueued, sessionId).catch((error: unknown) => log("queue: " + String(error)));
+      }, 0);
+    }
+  };
+
+
+  /**
+   * The owner's answer to a waiting question. False means the request id is no
+   * longer waiting (it timed out), which the app shows as a refusal.
+   */
+  const answerOwner = (id: string, answer: string): boolean => {
+    const pending = pendingAsks.get(id);
+    if (pending === undefined) return false;
+    pending.resolve(answer === "" ? null : answer);
+    return true;
+  };
+
+  return {
+    runMessage,
+    resolveSession,
+    startSession,
+    openNewSession,
+    toolsForTurn,
+    answerApproval,
+    answerOwner,
+    clearPrompts: () => sessionPrompts.clear(),
+    resetNewSessionIssued: () => newSessionIssued.clear(),
+    forgetIssued: (id) => newSessionIssued.delete(id),
+    queueFor,
+    broadcastQueue,
+  };
+}
