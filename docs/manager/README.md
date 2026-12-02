@@ -2,7 +2,8 @@
 
 The owner changed the shape of the team on 2026-12-02: the manager owns
 integration, architecture and the release gate; three leads (Core, Tools, App)
-own the paths in `docs/manager/ownership.md` and run their own developers.
+will own the paths in `docs/manager/ownership.md` (phase 4, written later) and
+run their own developers.
 This file is the operating manual. It changes only through a reviewed merge.
 
 ## The line
