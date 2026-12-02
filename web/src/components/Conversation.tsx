@@ -1,0 +1,59 @@
+import type { ReactElement } from "react";
+import type { ChainEvent, ChainSnapshot, PendingMessage } from "../chain.js";
+import { Transcript } from "./Transcript.js";
+
+export interface ConversationProps {
+  events: readonly ChainEvent[];
+  pending: readonly PendingMessage[];
+  node: string;
+  /** The answer or reasoning stream that is arriving, if any. */
+  stream: ChainSnapshot["stream"];
+  activeSession: string | null;
+  onRegenerate: (seq: number) => void;
+  onCheckpoint: () => void;
+  onApprove: (req: string, allow: boolean) => void;
+  onEditMessage: (text: string) => void;
+}
+
+/** The chat itself: the transcript, plus the answer that is still streaming. */
+export function Conversation({
+  events,
+  pending,
+  node,
+  stream,
+  activeSession,
+  onRegenerate,
+  onCheckpoint,
+  onApprove,
+  onEditMessage,
+}: ConversationProps): ReactElement {
+  return (
+    <>
+      <Transcript
+        events={events}
+        pending={pending}
+        node={node}
+        onRegenerate={onRegenerate}
+        onCheckpoint={onCheckpoint}
+        onApprove={onApprove}
+        onEditMessage={onEditMessage}
+      />
+      {stream !== null &&
+      (stream.session === null || stream.session === activeSession) ? (
+        <div
+          className={
+            stream.kind === "reasoning"
+              ? "live-answer live-answer--reasoning"
+              : "live-answer"
+          }
+          aria-live="polite"
+        >
+          {stream.kind === "reasoning" ? (
+            <span className="live-answer__label">Thinking</span>
+          ) : null}
+          {stream.text}
+        </div>
+      ) : null}
+    </>
+  );
+}

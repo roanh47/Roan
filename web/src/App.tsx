@@ -8,7 +8,6 @@ import { Composer } from "./components/Composer.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
 import { SkillProposals } from "./components/SkillProposals.js";
-import { Transcript } from "./components/Transcript.js";
 import { CommandPalette, type CommandAction } from "./components/CommandPalette.js";
 import { Shortcuts } from "./components/Shortcuts.js";
 import QueueBar from "./components/QueueBar.js";
@@ -19,6 +18,7 @@ import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { AskCard } from "./components/AskCard.js";
 import { TitleBar } from "./components/TitleBar.js";
 import { Rail } from "./components/Rail.js";
+import { Conversation } from "./components/Conversation.js";
 import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
 import { SettingsView } from "./screens/SettingsView.js";
@@ -594,42 +594,26 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
       <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
         {view === "chat" ? (
-          <>
-            <Transcript
-              events={visible}
-              pending={snapshot.pending}
-              node={snapshot.node}
-              onRegenerate={regenerate}
-              onCheckpoint={() => {
-                const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
-                client.checkpoint(title);
-              }}
-              onApprove={(req, allow) => {
-                void client
-                  .request("tool_approve", { req, allow })
-                  .catch(() => {
-                    /* the banner keeps its buttons; the next refresh tells the truth */
-                  });
-              }}
-              onEditMessage={(text) => setShared({ text, at: Date.now() })}
-            />
-            {snapshot.stream !== null &&
-            (snapshot.stream.session === null || snapshot.stream.session === activeSession) ? (
-              <div
-                className={
-                  snapshot.stream.kind === "reasoning"
-                    ? "live-answer live-answer--reasoning"
-                    : "live-answer"
-                }
-                aria-live="polite"
-              >
-                {snapshot.stream.kind === "reasoning" ? (
-                  <span className="live-answer__label">Thinking</span>
-                ) : null}
-                {snapshot.stream.text}
-              </div>
-            ) : null}
-          </>
+          <Conversation
+            events={visible}
+            pending={snapshot.pending}
+            node={snapshot.node}
+            stream={snapshot.stream}
+            activeSession={activeSession}
+            onRegenerate={regenerate}
+            onCheckpoint={() => {
+              const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
+              client.checkpoint(title);
+            }}
+            onApprove={(req, allow) => {
+              void client
+                .request("tool_approve", { req, allow })
+                .catch(() => {
+                  /* the banner keeps its buttons; the next refresh tells the truth */
+                });
+            }}
+            onEditMessage={(text) => setShared({ text, at: Date.now() })}
+          />
         ) : (
           <SettingsView
             page={settingsPage}
