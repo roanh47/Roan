@@ -54,25 +54,24 @@ const SYSTEM_PROMPT = [
   "Run the build or the tests after changing something, and report what actually happened.",
 ].join("\n");
 
-/**
- * The daemon's output goes to stderr (the Android service tails it) and to a
- * bounded ring, which `/log` serves over the same port as everything else.
- * There is no log server and no log port: one process, one listener.
- */
-const logRing: string[] = [];
-let logRingChars = 0;
-
-function log(message: string): void {
-  process.stderr.write(message + "\n");
-  logRing.push(message);
-  logRingChars += message.length + 1;
-  while (logRingChars > LOG_RING_CHARS && logRing.length > 1) {
-    const dropped = logRing.shift() ?? "";
-    logRingChars -= dropped.length + 1;
-  }
-}
-
 async function main(): Promise<void> {
+  /**
+   * The daemon's output goes to stderr (the Android service tails it) and to a
+   * bounded ring, which `/log` serves over the same port as everything else.
+   * There is no log server and no log port: one process, one listener.
+   */
+  const logRing: string[] = [];
+  let logRingChars = 0;
+  const log = (message: string): void => {
+    process.stderr.write(message + "\n");
+    logRing.push(message);
+    logRingChars += message.length + 1;
+    while (logRingChars > LOG_RING_CHARS && logRing.length > 1) {
+      const dropped = logRing.shift() ?? "";
+      logRingChars -= dropped.length + 1;
+    }
+  };
+
   const paths = resolvePaths();
   // The capital-R move happens before anything opens the database, so an
   // upgrade from a pre-capital install keeps its chain without noticing.
