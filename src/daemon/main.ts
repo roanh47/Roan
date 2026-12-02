@@ -5,6 +5,7 @@ import { decodeJoinCode } from "./control-protocol.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import { createDaemonState, peerBind } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
+import { createReplication } from "./replication.js";
 import { createWorkspaceSync } from "./workspace-sync.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
@@ -16,15 +17,13 @@ import { isThemeSetting, loadSettings } from "./settings.js";
 import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
 import type { SettingsPatch } from "./settings-write.js";
-import { ChainNodeStore } from "./peer-store.js";
-import { addPeer, peerLinks, peers as peerList, PEER_PATH, reconnectPeers, sendDeviceRequest, startPeers, stopPeers } from "./peers.js";
+import { addPeer, peers as peerList, reconnectPeers, sendDeviceRequest, stopPeers } from "./peers.js";
 import { testReport } from "./sync-test.js";
 import { grantsFromEvents } from "../sync/device-control.js";
 import { createDeviceTool } from "../tools/device-tools.js";
 import { createToolSearchTool } from "../tools/tool-search.js";
-import { probe, startDiscovery } from "./discovery.js";
-import { nodesFromEvents, readNodes } from "../chain/nodes.js";
-import type { Logger } from "../sync/types.js";
+import { probe } from "./discovery.js";
+import { readNodes } from "../chain/nodes.js";
 import { runTurn } from "./turn-runner.js";
 import {
   createChartTool,
@@ -45,7 +44,7 @@ import { SkillLibrary } from "../context/skills.js";
 import { buildSystemPrompt } from "../context/prompt.js";
 import { adoptEnvEvent, publishEnv } from "./env-sync.js";
 import { dirname, join, resolve } from "node:path";
-import { createRunOnNodeTool, serveDelegation, type RelayOptions } from "./relay.js";
+import { createRunOnNodeTool, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
 import { modelForSession } from "../chain/session-model.js";
 import { ChainTodoList } from "../chain/todo-list.js";
@@ -149,16 +148,6 @@ const SYSTEM_PROMPT = [
   "Read a file before you change it. Never invent file contents.",
   "Run the build or the tests after changing something, and report what actually happened.",
 ].join("\n");
-
-/** Discovery belongs to the process, not to a session: it has to stop on shutdown. */
-let stopDiscovery: (() => void) | null = null;
-
-const peerLogger: Logger = {
-  debug: () => undefined,
-  info: (message, meta) => log("peer: " + message + (meta === undefined ? "" : " " + JSON.stringify(meta))),
-  warn: (message, meta) => log("peer: " + message + (meta === undefined ? "" : " " + JSON.stringify(meta))),
-  error: (message, meta) => log("peer: " + message + (meta === undefined ? "" : " " + JSON.stringify(meta))),
-};
 
 /**
  * The daemon's output goes to stderr (the Android service tails it) and to a
@@ -365,8 +354,6 @@ async function main(): Promise<void> {
   const pendingAsks = new Map<string, { resolve: (answer: string | null) => void; timer: NodeJS.Timeout }>();
   /** Set the moment a side question is accepted, before its turn marks itself active. */
   let sideStarting = false;
-  /** Device answers that arrived from the chain, keyed by node and command. */
-  const pendingDeviceResults = new Map<string, (output: string) => void>();
   let activeSteer: SteerInbox | null = null;
   const queueFor = (sessionId: string): MessageQueue => {
     let queue = messageQueues.get(sessionId);
@@ -379,13 +366,28 @@ async function main(): Promise<void> {
   const broadcastQueue = (sessionId: string): void => {
     ctx.control?.broadcast({ t: "queue", session: sessionId, items: messageQueues.get(sessionId)?.toArray() ?? [] });
   };
-  let replicating = false;
 
-  /**
-   * Opens the peer link for the chain in `session`. Runs once per process: the
-   * replication layer keeps a single listener, and starting it twice would mean
-   * two servers on the same port.
-   */
+  const replication = createReplication(ctx, {
+    presenceNow,
+    announceNode: env.announceNode,
+    workspace,
+    // The relay's options read the tools and the chain; both exist by the time
+    // a peer sends the first request.
+    relayOptions: () => relayOptions(),
+  });
+  const { startReplication, waitDeviceResult } = replication;
+
+  // The process-wide way out: discovery and the peer links belong to this
+  // daemon run, so the handler that stops them is registered with it.
+  const shutdown = (): void => {
+    replication.stopDiscovery();
+    void stopPeers()
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
   /**
    * The honest way out. On a supervised shell (systemd, the Android service)
    * exiting is fine; on the Android shell `process.exit` from the node thread
@@ -405,129 +407,6 @@ async function main(): Promise<void> {
     if (process.env["ROAN_SHELL"] === "android") return;
     process.exit(0);
   };
-
-  const startReplication = async (): Promise<void> => {
-    if (ctx.session === null || replicating) return;
-    const node = new ChainNodeStore(ctx.session.store, ctx.session.identity.nodeId, ctx.session.identity.chainId);
-    // A tool request that another device addressed to us arrives as a replicated
-    // event; it is carried out here, on this machine, and answered in the chain.
-    node.watchApplied((event) => {
-      // A peer that just appended is alive, and its event says how far it is.
-      presenceNow()?.seeEvent(event);
-      // Everything a peer appends is as real here as on the device that wrote
-      // it: the app windows on this machine see the message live, and session
-      // metadata (a new conversation, a rename) also refreshes the drawer.
-      const chainEvent = event as unknown as import("../protocol/types.js").Event;
-      ctx.control?.broadcast({ t: "append", event: chainEvent });
-      if (
-        chainEvent.type === "session" ||
-        chainEvent.type === "session_title" ||
-        chainEvent.type === "node" ||
-        chainEvent.type === "node_remove" ||
-        chainEvent.type === "probe"
-      ) {
-        ctx.control?.sendState();
-      }
-      if (chainEvent.type === "node_remove") {
-        // A tombstone is a statement about a device that stopped answering. If
-        // it names this device, then this device is answering right now, so it
-        // announces itself again: a live device is not a ghost. That is also
-        // how a machine that was removed while it was away comes back the
-        // moment it connects and catches up.
-        const target = (chainEvent.data as { node?: unknown } | null)?.node;
-        if (typeof target === "string" && target === ctx.session?.identity.nodeId) {
-          void env.announceNode().catch((error: unknown) => log("node: " + String(error)));
-        }
-      }
-      if (chainEvent.type === "device_result") {
-        const payload = chainEvent.data as { node?: unknown; command?: unknown; accepted?: unknown; output?: unknown; reason?: unknown } | null;
-        const node = typeof payload?.node === "string" ? payload.node : "";
-        const command = typeof payload?.command === "string" ? payload.command : "";
-        const resolve = pendingDeviceResults.get(`${node}|${command}`);
-        if (resolve !== undefined) {
-          resolve(
-            payload?.accepted === true
-              ? typeof payload.output === "string"
-                ? payload.output
-                : ""
-              : `refused: ${typeof payload?.reason === "string" ? payload.reason : "no reason given"}`,
-          );
-        }
-      }
-      if (event.type === "blob") {
-        workspace.addBlob(chainEvent);
-        return;
-      }
-      if (event.type === "workspace") {
-        workspace.applyEvent(chainEvent);
-      }
-      const relayNow = relayOptions();
-      if (relayNow === null) return;
-      void serveDelegation(relayNow, event as unknown as import("../protocol/types.js").Event).catch((error: unknown) =>
-        log("relay: " + String(error)),
-      );
-    });
-    await startPeers({
-      store: node,
-      token: ctx.session.identity.token,
-      logger: peerLogger,
-      onError: (error) => log("peer error: " + error.message),
-      // Peers ride the same port as the app: `/peer` on the control server,
-      // no second listener.
-      mount: (handler) => ctx.control?.mountUpgrade(PEER_PATH, handler) ?? (() => undefined),
-    });
-    replicating = true;
-    log("peer: mounted on " + HOST + ":" + String(PORT) + PEER_PATH);
-    // Every machine finds the other via Tailscale. That way nobody has to paste
-    // a code and the cluster comes back after a restart or a new IP too.
-    if (process.env["ROAN_DISCOVERY"] !== "off" && stopDiscovery === null) {
-      stopDiscovery = startDiscovery({
-        port: PORT,
-        logger: peerLogger,
-        onCandidate: (host) => {
-          try {
-            addPeer(`${host}:${String(PORT)}`);
-          } catch (error: unknown) {
-            log("discovery: could not add peer: " + String(error));
-          }
-        },
-      });
-    }
-    seedPeersFromRoster();
-  };
-
-  /**
-   * After a restart the invite is gone: the process only knows the chain's own
-   * node announcements. Dial the announced address of every other node, or a
-   * restarted device would sit on a stale copy forever. The reconnect loop
-   * already backs off, so a machine that is off is retried without spinning.
-   */
-  const seedPeersFromRoster = (): void => {
-    if (ctx.session === null) return;
-    const current = ctx.session;
-    let roster;
-    try {
-      roster = nodesFromEvents(current.store.read(current.identity.chainId, 1, 100_000));
-    } catch {
-      return;
-    }
-    for (const node of roster) {
-      if (node.node === current.identity.nodeId) continue;
-      const host = node.host.trim();
-      if (host.length === 0) continue;
-      // A loopback address is this machine, not a peer that means anything.
-      if (host === "localhost" || host === "127.0.0.1" || host === "::1") continue;
-      const port = node.port > 0 ? node.port : PORT;
-      try {
-        addPeer(`${host}:${String(port)}`);
-      } catch {
-        // Peering is not running yet; the next session start tries again.
-      }
-    }
-  };
-
-  // Peer sync is mounted on the control server, so it starts once that server
-  // exists — at the end of main(), next to `startControlServer`.
 
   /** Hooks come from a file next to the agent, so they travel with the env. */
   const loadHooks = async (): Promise<HookConfig | null> => {
@@ -750,27 +629,6 @@ async function main(): Promise<void> {
       timer.unref?.();
       pendingAsks.set(id, { resolve: settle, timer });
       ctx.control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
-    });
-
-  /**
-   * Waits for one `device_result` event from the target device. The request
-   * itself went out over a socket; the answer comes back on the chain, so this
-   * resolves even if the link that carried the ask dropped.
-   */
-  const waitDeviceResult = (node: string, command: string, timeoutMs: number): Promise<string> =>
-    new Promise<string>((resolve, reject) => {
-      const key = `${node}|${command}`;
-      const finish = (output: string): void => {
-        pendingDeviceResults.delete(key);
-        clearTimeout(timer);
-        resolve(output);
-      };
-      const timer = setTimeout(() => {
-        pendingDeviceResults.delete(key);
-        reject(new Error(`device ${node} did not answer "${command}" within ${String(Math.round(timeoutMs / 1000))}s`));
-      }, timeoutMs);
-      timer.unref?.();
-      pendingDeviceResults.set(key, finish);
     });
 
   /** Find a tool by purpose among the tools this turn actually has. */
@@ -3210,16 +3068,6 @@ async function main(): Promise<void> {
           ")",
   );
 }
-
-const shutdown = (): void => {
-  stopDiscovery?.();
-  stopDiscovery = null;
-  void stopPeers()
-    .catch(() => undefined)
-    .finally(() => process.exit(0));
-};
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
 
 main().catch((err: unknown) => {
   process.stderr.write((err instanceof Error ? err.message : String(err)) + "\n");
