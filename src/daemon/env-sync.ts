@@ -1,9 +1,17 @@
+import { createHash, randomUUID as uuid } from "node:crypto";
 import { existsSync } from "node:fs";
+import os from "node:os";
 import type { EventStore } from "../chain/store.js";
+import { foldNodeRoster } from "../chain/nodes.js";
 import { applyEnvSnapshot } from "../env/apply.js";
 import { packEnv } from "../env/pack.js";
 import type { EnvSnapshot } from "../env/types.js";
 import type { Event } from "../protocol/types.js";
+import { advertiseHost } from "./advertise.js";
+import { PORT, type DaemonContext } from "./context.js";
+import { tailscaleHosts } from "./discovery.js";
+import { loadSettings } from "./settings.js";
+import { peerBind } from "./state.js";
 
 /**
  * The agent travels with the chain.
@@ -100,4 +108,113 @@ export async function adoptEnv(
   if (!existsSync(home)) return { applied: false, hash: snapshot.hash };
   const result = await applyEnvSnapshot(snapshot, { home });
   return { applied: result.applied, hash: result.hash };
+}
+
+/**
+ * The env loop around the publish/adopt functions above: keeps this device's
+ * copy equal to the chain, announces the node, and reloads the settings when a
+ * snapshot from a peer lands. It is a factory over the daemon context, so the
+ * timers belong to this process and nowhere else.
+ */
+export interface EnvSync {
+  /** Writes this node's announcement, once per address change. */
+  announceNode: () => Promise<void>;
+  /** Adopts a newer copy from a peer, then publishes this device's changes. */
+  syncEnv: () => Promise<void>;
+  /** Starts on boot or on create/join, then quietly every ten seconds. */
+  startEnvLoop: () => Promise<void>;
+}
+
+export function createEnvSync(ctx: DaemonContext): EnvSync {
+  /**
+   * Tells the chain who this machine is: a name a person would say, and the
+   * address a peer can dial. One event per change, so a moved address shows up
+   * and a restart does not fill the chain with the same announcement.
+   */
+  const announceNode = async (): Promise<void> => {
+    if (ctx.session === null) return;
+    const current = ctx.session;
+    const chain = current.identity.chainId;
+    // One source of truth for "where can you call me": the same address the
+    // invites carry. The tailscale scan stays for the discovery list; the
+    // announcement uses the dialable host, tailnet first.
+    const bind = peerBind();
+    let host = advertiseHost(bind, os.networkInterfaces());
+    if (host.length === 0 && bind.kind !== "loopback") {
+      // A loopback-only daemon has no address a peer could dial, and naming the
+      // tailnet address anyway would be a route to a door that is not there.
+      const found = await tailscaleHosts().catch(() => ({ self: null, hosts: [] as string[] }));
+      host = found.self ?? "";
+    }
+    const data = { node: current.identity.nodeId, name: os.hostname(), host, port: PORT };
+    const id = `node-${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
+    const events = current.store.read(chain, 1, 100_000);
+    const announced = events.some((event) => event.id === id);
+    // A restart must not fill the chain with the same announcement again, but a
+    // removal must not outlive a live device either: when this node is
+    // tombstoned the same fact is written once more under a fresh event id, and
+    // the fold takes the newest statement. That is how a device that was removed
+    // while it was away comes back the moment it runs (and connects) again.
+    if (announced && !foldNodeRoster(events).removed.has(data.node)) return;
+    const event = current.store.append(chain, {
+      id: announced ? uuid() : id,
+      node: current.identity.nodeId,
+      type: "node",
+      data,
+    });
+    ctx.control?.broadcast({ t: "append", event });
+    ctx.control?.sendState();
+    ctx.log(
+      `node: announced ${data.name}${host.length > 0 ? " at " + host : " without an address"}` +
+        (announced ? " (back in the chain)" : ""),
+    );
+  };
+
+  /**
+   * Keeps this device's copy equal to the chain: adopt what is newer, publish
+   * what changed here. Runs on start and then quietly on a timer, so editing a
+   * skill is enough — no command, no restart.
+   */
+  const syncEnv = async (): Promise<void> => {
+    if (ctx.session === null) return;
+    const current = ctx.session;
+    const chain = current.identity.chainId;
+    const known = latestEnv(current.store, chain);
+    // A snapshot this device wrote itself is older than what is on its disk by
+    // definition: adopting it would delete the edit that made it stale. Only a
+    // peer's snapshot is allowed to overwrite what is here.
+    if (known !== null && known.nodeId !== current.identity.nodeId) {
+      const result = await adoptEnv(known, ctx.paths.home);
+      if (result.applied) {
+        ctx.log("env: adopted the chain's copy");
+        // `config.json` arrived with the chain, so the provider, the model and
+        // the key it carries have to work from now on — not after a restart.
+        ctx.settings = await loadSettings(ctx.paths);
+        ctx.log("env: settings reloaded from the chain");
+      }
+    }
+    await announceNode().catch((error: unknown) => ctx.log("node: " + String(error)));
+    const result = await publishEnv({
+      store: current.store,
+      chain,
+      node: current.identity.nodeId,
+      home: ctx.paths.home,
+    });
+    if (result.published) ctx.log("env: published " + result.hash.slice(0, 12));
+  };
+
+  // Started on boot when there is already a chain, and again the moment one is
+  // created or joined — a fresh install must not wait for a restart to sync.
+  let envTimer: NodeJS.Timeout | null = null;
+  const startEnvLoop = async (): Promise<void> => {
+    if (ctx.session === null) return;
+    await syncEnv().catch((error: unknown) => ctx.log("env: " + String(error)));
+    if (envTimer !== null) return;
+    envTimer = setInterval(() => {
+      void syncEnv().catch((error: unknown) => ctx.log("env: " + String(error)));
+    }, 10_000);
+    envTimer.unref();
+  };
+
+  return { announceNode, syncEnv, startEnvLoop };
 }

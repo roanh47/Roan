@@ -4,10 +4,10 @@ import type { ChainResponse } from "./control-protocol.js";
 import { decodeJoinCode } from "./control-protocol.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import { createDaemonState, peerBind } from "./state.js";
+import { createEnvSync } from "./env-sync.js";
 import { createWorkspaceSync } from "./workspace-sync.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
-import { advertiseHost } from "./advertise.js";
 import { leaveChain } from "./leave.js";
 import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
@@ -22,10 +22,8 @@ import { testReport } from "./sync-test.js";
 import { grantsFromEvents } from "../sync/device-control.js";
 import { createDeviceTool } from "../tools/device-tools.js";
 import { createToolSearchTool } from "../tools/tool-search.js";
-import { probe, startDiscovery, tailscaleHosts } from "./discovery.js";
-import { foldNodeRoster, nodesFromEvents, readNodes } from "../chain/nodes.js";
-import os from "node:os";
-import { createHash } from "node:crypto";
+import { probe, startDiscovery } from "./discovery.js";
+import { nodesFromEvents, readNodes } from "../chain/nodes.js";
 import type { Logger } from "../sync/types.js";
 import { runTurn } from "./turn-runner.js";
 import {
@@ -45,7 +43,7 @@ import { contextTools } from "../tools/context-tools.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { buildSystemPrompt } from "../context/prompt.js";
-import { adoptEnv, adoptEnvEvent, latestEnv, publishEnv } from "./env-sync.js";
+import { adoptEnvEvent, publishEnv } from "./env-sync.js";
 import { dirname, join, resolve } from "node:path";
 import { createRunOnNodeTool, serveDelegation, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
@@ -357,6 +355,7 @@ async function main(): Promise<void> {
   // late so a create or join mid-run is visible to the next caller.
   const { state, joinCode, presenceNow } = createDaemonState(ctx);
   const workspace = createWorkspaceSync(ctx);
+  const env = createEnvSync(ctx);
 
   /** The turn in flight, so "stop" has something to abort. */
   let activeTurn: AbortController | null = null;
@@ -437,7 +436,7 @@ async function main(): Promise<void> {
         // moment it connects and catches up.
         const target = (chainEvent.data as { node?: unknown } | null)?.node;
         if (typeof target === "string" && target === ctx.session?.identity.nodeId) {
-          void announceNode().catch((error: unknown) => log("node: " + String(error)));
+          void env.announceNode().catch((error: unknown) => log("node: " + String(error)));
         }
       }
       if (chainEvent.type === "device_result") {
@@ -530,96 +529,6 @@ async function main(): Promise<void> {
   // Peer sync is mounted on the control server, so it starts once that server
   // exists — at the end of main(), next to `startControlServer`.
 
-  /**
-   * Keeps this device's copy equal to the chain: adopt what is newer, publish
-   * what changed here. Runs on start and then quietly on a timer, so editing a
-   * skill is enough — no command, no restart.
-   */
-  /**
-   * Tells the chain who this machine is: a name a person would say, and the
-   * address a peer can dial. One event per change, so a moved address shows up
-   * and a restart does not fill the chain with the same announcement.
-   */
-  const announceNode = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    const current = ctx.session;
-    const chain = current.identity.chainId;
-    // One source of truth for "where can you call me": the same address the
-    // invites carry. The tailscale scan stays for the discovery list; the
-    // announcement uses the dialable host, tailnet first.
-    const bind = peerBind();
-    let host = advertiseHost(bind, os.networkInterfaces());
-    if (host.length === 0 && bind.kind !== "loopback") {
-      // A loopback-only daemon has no address a peer could dial, and naming the
-      // tailnet address anyway would be a route to a door that is not there.
-      const found = await tailscaleHosts().catch(() => ({ self: null, hosts: [] as string[] }));
-      host = found.self ?? "";
-    }
-    const data = { node: current.identity.nodeId, name: os.hostname(), host, port: PORT };
-    const id = `node-${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
-    const events = current.store.read(chain, 1, 100_000);
-    const announced = events.some((event) => event.id === id);
-    // A restart must not fill the chain with the same announcement again, but a
-    // removal must not outlive a live device either: when this node is
-    // tombstoned the same fact is written once more under a fresh event id, and
-    // the fold takes the newest statement. That is how a device that was removed
-    // while it was away comes back the moment it runs (and connects) again.
-    if (announced && !foldNodeRoster(events).removed.has(data.node)) return;
-    const event = current.store.append(chain, {
-      id: announced ? uuid() : id,
-      node: current.identity.nodeId,
-      type: "node",
-      data,
-    });
-    ctx.control?.broadcast({ t: "append", event });
-    ctx.control?.sendState();
-    log(
-      `node: announced ${data.name}${host.length > 0 ? " at " + host : " without an address"}` +
-        (announced ? " (back in the chain)" : ""),
-    );
-  };
-
-  const syncEnv = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    const current = ctx.session;
-    const chain = current.identity.chainId;
-    const known = latestEnv(current.store, chain);
-    // A snapshot this device wrote itself is older than what is on its disk by
-    // definition: adopting it would delete the edit that made it stale. Only a
-    // peer's snapshot is allowed to overwrite what is here.
-    if (known !== null && known.nodeId !== current.identity.nodeId) {
-      const result = await adoptEnv(known, paths.home);
-      if (result.applied) {
-        log("env: adopted the chain's copy");
-        // `config.json` arrived with the chain, so the provider, the model and
-        // the key it carries have to work from now on — not after a restart.
-        ctx.settings = await loadSettings(paths);
-        log("env: settings reloaded from the chain");
-      }
-    }
-    await announceNode().catch((error: unknown) => log("node: " + String(error)));
-    const result = await publishEnv({
-      store: current.store,
-      chain,
-      node: current.identity.nodeId,
-      home: paths.home,
-    });
-    if (result.published) log("env: published " + result.hash.slice(0, 12));
-  };
-
-  // Started on boot when there is already a chain, and again the moment one is
-  // created or joined — a fresh install must not wait for a restart to sync.
-  let envTimer: NodeJS.Timeout | null = null;
-  const startEnvLoop = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    await syncEnv().catch((error: unknown) => log("env: " + String(error)));
-    if (envTimer !== null) return;
-    envTimer = setInterval(() => {
-      void syncEnv().catch((error: unknown) => log("env: " + String(error)));
-    }, 10_000);
-    envTimer.unref();
-  };
-
   /** Hooks come from a file next to the agent, so they travel with the env. */
   const loadHooks = async (): Promise<HookConfig | null> => {
     try {
@@ -694,7 +603,7 @@ async function main(): Promise<void> {
 
   // Both loops start here, after their definitions, for a chain that already exists.
   if (ctx.session !== null) {
-    await startEnvLoop();
+    await env.startEnvLoop();
     await workspace.startWorkspaceLoop();
     // The first cron tick uses the session helpers, which are declared below.
     setTimeout(() => {
@@ -1444,7 +1353,7 @@ async function main(): Promise<void> {
     newSessionIssued.clear();
     const invite = joinCode(created);
     await startReplication();
-    await startEnvLoop();
+    await env.startEnvLoop();
     await workspace.startWorkspaceLoop();
     await startCron();
     // The first conversation exists from the start: an empty session list in
@@ -1500,7 +1409,7 @@ async function main(): Promise<void> {
       void (async () => {
         // A joiner takes the chain's files as its own before it publishes any.
         await workspace.applyChainWorkspace(paths.syncedWorkspace);
-        await startEnvLoop();
+        await env.startEnvLoop();
         await workspace.startWorkspaceLoop();
         await startCron();
       })().catch((error: unknown) => log("join: " + String(error)));
