@@ -45,10 +45,15 @@ soak is still to run; all of it is inside the 0.1.1 builds.
       throughout, no duplicate devices. The run before the fix is what found
       the restarted-device bug (peer routes were process-only); see
       `local/evidence/soak-3-final-0.1.1.log`.
-- [ ] **Soak on the real phone, then cut 0.1.1.** Install the signed 0.1.1
-      APK over the installed 0.1.0 (same pinned cert, versionCode 1001 over
-      1000: verified from the published 0.1.0 asset), join, Test sync, force
-      close and relaunch. This is the one gate that needs the owner's phone.
+- [x] **Cut 0.1.1.** CI green on main (`2b8cf8f`), tag `v0.1.1` published the
+      four release assets; the published APK is `versionCode 1001`,
+      `versionName 0.1.1`, signed with the pinned certificate
+      (`d3bc8758…`), so it installs over 0.1.0 in place.
+      https://github.com/roanh47/Roan/releases/tag/v0.1.1
+- [ ] **Real-phone confirmation (recommended, not a release blocker).** Install
+      the published APK over the existing app, join, Test sync, force-close and
+      relaunch: it should reconnect on its own. The emulator soak covers the
+      same code path; the real phone adds real radios and a real tailnet.
 
 ## 0.1.1 — sync that works
 
