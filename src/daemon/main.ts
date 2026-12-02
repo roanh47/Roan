@@ -9,7 +9,7 @@ import { leaveChain } from "./leave.js";
 import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { compactMessages } from "../chain/compaction.js";
-import { loadSettings } from "./settings.js";
+import { isThemeSetting, loadSettings } from "./settings.js";
 import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
 import type { SettingsPatch } from "./settings-write.js";
@@ -403,6 +403,7 @@ async function main(): Promise<void> {
     return {
       model: settings.model,
       provider: settings.provider,
+      theme: settings.theme,
       onboarding: session === null,
       sessions:
         session === null
@@ -3033,6 +3034,24 @@ async function main(): Promise<void> {
           });
           control?.broadcast({ t: "append", event });
           reply({ ok: true });
+          return;
+        }
+        if (kind === "theme_set") {
+          // How the app looks is a setting like the model: it travels with the
+          // env, so changing it on the phone changes it on the PC too.
+          if (data["theme"] === undefined) {
+            reply({ ok: true, theme: settings.theme });
+            return;
+          }
+          const requested = typeof data["theme"] === "string" ? data["theme"] : "";
+          if (!isThemeSetting(requested)) {
+            reply({ ok: false, error: "theme must be dark, light or system" });
+            return;
+          }
+          await saveSettings(paths, { theme: requested });
+          settings = await loadSettings(paths);
+          control?.sendState();
+          reply({ ok: true, theme: settings.theme });
           return;
         }
         if (kind === "effort") {

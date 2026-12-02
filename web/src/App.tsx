@@ -106,6 +106,7 @@ type SettingsPage =
   | "agent"
   | "workspace"
   | "git"
+  | "appearance"
   | "import"
   | "schedules"
   | "checkpoints"
@@ -125,6 +126,7 @@ const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["tools", "Tools & rules", "on or off, ask first, MCP servers"],
   ["workspace", "Workspace", "files shared across devices"],
   ["git", "Git", "the workspace repository: changes, and a commit"],
+  ["appearance", "Appearance", "dark, light, or follow the system"],
   ["import", "Import", "bring instructions over from other agents"],
   ["schedules", "Schedules", "tasks that run later"],
   ["minis", "Mini Roans", "tasks Roan handed to itself, and what they are doing"],
@@ -364,6 +366,25 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     setSettingsPage(page);
     setMenuOpen(false);
   }
+
+  // The theme is a setting and travels; "system" follows the operating system.
+  useEffect(() => {
+    // A test environment or an old shell may not have matchMedia; the theme
+    // then follows the explicit setting only instead of crashing the app.
+    const media =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: light)")
+        : null;
+    const apply = (): void => {
+      const light =
+        snapshot.theme === "light" || (snapshot.theme === "system" && media?.matches === true);
+      document.documentElement.setAttribute("data-theme", light ? "light" : "dark");
+    };
+    apply();
+    if (media === null || snapshot.theme !== "system") return;
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [snapshot.theme]);
 
   /** Everything the palette can do: the same places the rail and Settings reach. */
   const paletteActions = useMemo<readonly CommandAction[]>(
@@ -700,6 +721,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
               setView("chat");
             }}
           />
+        ) : settingsPage === "appearance" ? (
+          <AppearancePage client={client} current={snapshot.theme} />
         ) : settingsPage === "import" ? (
           <ImportPage client={client} />
         ) : settingsPage === "git" ? (
@@ -1533,6 +1556,66 @@ function ImportPage({ client }: { client: ChainClient }): ReactElement {
           onImport={apply}
         />
       ) : null}
+    </section>
+  );
+}
+
+/** Dark, light, or follow the operating system. A setting, so it travels. */
+function AppearancePage({
+  client,
+  current,
+}: {
+  client: ChainClient;
+  current: "dark" | "light" | "system";
+}): ReactElement {
+  const [choice, setChoice] = useState<"dark" | "light" | "system">(current);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => setChoice(current), [current]);
+
+  const pick = (value: "dark" | "light" | "system"): void => {
+    setChoice(value);
+    setStatus(null);
+    client
+      .request<{ ok?: boolean; theme?: string; error?: string }>("theme_set", { theme: value })
+      .then((reply) => {
+        if (reply.ok === false) setStatus(reply.error ?? "could not save the theme");
+      })
+      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : "could not save the theme"));
+  };
+
+  const options: readonly { value: "dark" | "light" | "system"; label: string; hint: string }[] = [
+    { value: "system", label: "System", hint: "follow the operating system" },
+    { value: "dark", label: "Dark", hint: "the one this app shipped with" },
+    { value: "light", label: "Light", hint: "for daylight and projectors" },
+  ];
+
+  return (
+    <section className="panel">
+      <header className="panel__head">
+        <h2 className="panel__title">Appearance</h2>
+      </header>
+      <p className="panel__sub">The choice travels with the chain: every device of yours looks the same.</p>
+      <ul className="panel__list">
+        {options.map((option) => (
+          <li key={option.value} className="panel__item">
+            <span className="panel__path">{option.label}</span>
+            <span className="panel__src">
+              {option.hint}
+              {choice === option.value ? " · selected" : ""}
+            </span>
+            <button
+              type="button"
+              className="panel__secondary"
+              disabled={choice === option.value}
+              onClick={() => pick(option.value)}
+            >
+              Use
+            </button>
+          </li>
+        ))}
+      </ul>
+      {status !== null ? <p className="panel__sub">{status}</p> : null}
     </section>
   );
 }

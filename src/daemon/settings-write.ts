@@ -3,7 +3,7 @@ import { chmod, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
-import { loadSettings, parseComputerGrants, type Settings } from "./settings.js";
+import { isThemeSetting, loadSettings, parseComputerGrants, type Settings, type ThemeSetting } from "./settings.js";
 import { parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 
 /**
@@ -21,6 +21,7 @@ const SETTINGS_KEYS = [
   "fallbackModel",
   "auxiliary",
   "deviceOnly",
+  "theme",
   "computerGrants",
 ] as const satisfies readonly (keyof Settings)[];
 
@@ -42,6 +43,8 @@ export interface SettingsPatch {
   /** The whole auxiliary object; the caller merges one slot with `withAuxModel`. */
   auxiliary?: AuxiliarySettings;
   deviceOnly?: boolean;
+  /** dark, light, or follow the operating system. */
+  theme?: ThemeSetting;
   /** The whole map; the caller adds or removes one conversation. */
   computerGrants?: Record<string, number>;
 }
@@ -97,6 +100,11 @@ function parsePatch(input: unknown): SettingsPatch {
     if (key === "deviceOnly") {
       if (typeof value !== "boolean") throw new Error("setting deviceOnly must be a boolean");
       patch.deviceOnly = value;
+      continue;
+    }
+    if (key === "theme") {
+      if (!isThemeSetting(value)) throw new Error("theme must be dark, light or system");
+      patch.theme = value;
       continue;
     }
     if (key === "computerGrants") {

@@ -80,6 +80,7 @@ export interface DaemonStateFrame {
     invite?: string | null;
     model?: string;
     provider?: string;
+    theme?: "dark" | "light" | "system";
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number }[];
@@ -217,6 +218,8 @@ export interface ChainSnapshot {
   pending: readonly PendingMessage[];
   lastSeq: number;
   error: string | null;
+  /** How the app looks: dark, light or system. */
+  theme: "dark" | "light" | "system";
   /** The model this device answers with. */
   model?: string;
   /** The provider that model belongs to, as the daemon configured it. */
@@ -457,6 +460,8 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const activeSession = typeof data.activeSession === "string" ? data.activeSession : null;
     const model = typeof data.model === "string" ? data.model : undefined;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
+    const theme =
+      data.theme === "dark" || data.theme === "light" || data.theme === "system" ? data.theme : undefined;
     const rawSync = data.sync;
     const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
     const syncPeers = Array.isArray(rawPeers)
@@ -514,6 +519,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(sync !== undefined ? { sync } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(provider !== undefined ? { provider } : {}),
+        ...(theme !== undefined ? { theme } : {}),
         activeSession,
       },
     };
@@ -696,6 +702,7 @@ export class ChainClient {
       activeSession: null,
       queued: null,
       stream: null,
+      theme: "system",
     };
   }
 
@@ -997,6 +1004,7 @@ export class ChainClient {
         ...(frame.data.sync !== undefined ? { sync: frame.data.sync } : {}),
         ...(frame.data.model !== undefined ? { model: frame.data.model } : {}),
         ...(frame.data.provider !== undefined ? { provider: frame.data.provider } : {}),
+        ...(frame.data.theme !== undefined ? { theme: frame.data.theme } : {}),
         // Follow the daemon's newest session only when this device has not
         // chosen one itself.
         ...(this.snapshot.activeSession === null && frame.data.activeSession

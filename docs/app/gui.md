@@ -6,7 +6,7 @@ Tauri desktop shell and by the Android WebView, and both talk only to the daemon
 on the same machine over `ws://127.0.0.1:6769/ws`, which is also the port that
 serves the page.
 
-The desktop window is 1180 × 780, minimum 760 × 520, dark, with normal
+The desktop window is 1180 × 780, minimum 760 × 520, with normal
 decorations (`src-tauri/tauri.conf.json`). The title bar carries
 `data-tauri-drag-region`, so the top strip drags the window.
 
@@ -41,7 +41,10 @@ sidebar element, so the running window is the two-column version in
 `styles.css`: transcript plus a 300 px rail on the right, composer under the
 transcript. Under 900 px everything is one column.
 
-The palette is fixed and dark (`web/src/theme.ts`, projected into `:root` by
+The palette has two sides, dark and light, chosen by the synced `theme` setting
+(dark, light or system) via `data-theme` on the root; `web/src/theme.ts` and
+`:root[data-theme="light"]` in `web/src/styles.css` hold the tokens. The dark
+palette (`web/src/theme.ts`, projected into `:root` by
 `styles.css`): background `#0b0c0f`, surface `#13161b`, line `#262b33`, text
 `#e9edf1`, muted `#9aa4af`, accent `#8fd6b4`, warning `#f0c674`, danger
 `#ff8f8f`.

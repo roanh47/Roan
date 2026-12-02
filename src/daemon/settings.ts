@@ -17,6 +17,13 @@ export interface AccessSettings {
 }
 
 /** What the user picked in the app. Never environment variables. */
+/** How the app looks: a setting, so it is the same on every device (rule 9). */
+export type ThemeSetting = "dark" | "light" | "system";
+
+export function isThemeSetting(value: unknown): value is ThemeSetting {
+  return value === "dark" || value === "light" || value === "system";
+}
+
 export interface Settings {
   readonly baseUrl: string;
   readonly model: string;
@@ -43,6 +50,8 @@ export interface Settings {
    * devices of the chain.
    */
   readonly deviceOnly: boolean;
+  /** dark, light, or follow the operating system. */
+  readonly theme: ThemeSetting;
   /**
    * Computer use permissions: conversation id → the moment it ends, in
    * milliseconds. Synced, so a permission given on one device counts on the
@@ -61,6 +70,7 @@ const DEFAULTS: Settings = {
   fallbackModel: "",
   auxiliary: NO_AUXILIARY,
   deviceOnly: false,
+  theme: "system",
   computerGrants: {},
 };
 
@@ -110,6 +120,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       fallbackModel: typeof parsed["fallbackModel"] === "string" ? parsed["fallbackModel"].trim() : "",
       auxiliary: parseAuxiliary(parsed["auxiliary"]),
       deviceOnly: parsed["deviceOnly"] === true,
+      theme: isThemeSetting(parsed["theme"]) ? parsed["theme"] : DEFAULTS.theme,
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
     };
   } catch {

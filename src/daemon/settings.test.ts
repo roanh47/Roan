@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { RoanPaths } from "./paths.js";
-import { loadSettings } from "./settings.js";
+import { loadSettings, type ThemeSetting } from "./settings.js";
 import { saveSettings } from "./settings-write.js";
 
 let home = "";
@@ -85,5 +85,26 @@ describe("access.fullDisk setting", () => {
     await assert.rejects(saveSettings(paths, { access: { fullDisk: "yes" } }), /must be a boolean/);
     await assert.rejects(saveSettings(paths, { access: { everything: true } }), /unknown access setting/);
     await assert.rejects(saveSettings(paths, { access: true }), /must be an object/);
+  });
+});
+
+describe("theme", () => {
+  it("defaults to system, saves a choice, and refuses a typo", async () => {
+    const paths = pathsAt("theme");
+    assert.equal((await loadSettings(paths)).theme, "system");
+
+    const saved = await saveSettings(paths, { theme: "light" });
+    assert.equal(saved.theme, "light");
+    assert.equal((await loadSettings(paths)).theme, "light");
+
+    await assert.rejects(saveSettings(paths, { theme: "dunkel" }), /dark, light or system/);
+    // A hand-edited bad value falls back instead of reaching the app.
+    const raw = JSON.parse(readFileSync(paths.configFile, "utf8")) as Record<string, unknown>;
+    raw["theme"] = "neon";
+    writeFileSync(paths.configFile, JSON.stringify(raw), "utf8");
+    assert.equal((await loadSettings(paths)).theme, "system");
+    // The type is exported so the daemon and the settings writer agree.
+    const agreed: ThemeSetting = "system";
+    assert.equal(agreed, "system");
   });
 });
