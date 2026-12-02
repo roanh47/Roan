@@ -18,6 +18,7 @@ import { TodoSheet } from "./components/TodoSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { AskCard } from "./components/AskCard.js";
 import { TitleBar } from "./components/TitleBar.js";
+import { Rail } from "./components/Rail.js";
 import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
 import { SettingsView } from "./screens/SettingsView.js";
@@ -136,13 +137,23 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const [sheetOpen, setSheetOpen] = useState(false);
   const [joinCode, setJoinCode] = useState("");
   const [logText, setLogText] = useState<string | null>(null);
-  const [sessionQuery, setSessionQuery] = useState("");
-  /** The chat being renamed, with its draft title; null when not editing. */
-  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** Where the last export landed, shown until the next thing happens. */
   const [exportNote, setExportNote] = useState<string | null>(null);
+
+  /** Export one conversation as markdown; the note under the search box says where it landed. */
+  function exportSession(id: string): void {
+    void client
+      .request<{ ok?: boolean; path?: string; shared?: string | null; error?: string }>("export", { what: id })
+      .then((answer) => {
+        setExportNote(
+          answer.ok === true && answer.path !== undefined
+            ? `Exported to ${answer.path}${answer.shared !== null && answer.shared !== undefined ? ` and ${answer.shared}` : ""}`
+            : `Export failed: ${answer.error ?? "the daemon did not answer"}`,
+        );
+      })
+      .catch(() => setExportNote("Export failed: the daemon did not answer"));
+  }
   /** Text the Android share sheet parked for us, with a fresh stamp per share. */
   const [shared, setShared] = useState<{ text: string; at: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -635,226 +646,36 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         )}
       </main>
 
-      {menuOpen ? (
-        <button
-          type="button"
-          className="rail__scrim"
-          aria-label="Close menu"
-          onClick={() => setMenuOpen(false)}
-        />
-      ) : null}
-
-      <aside id="rail" className={menuOpen ? "rail rail--open" : "rail"} aria-label="Conversations">
-        <div className="rail__brand">
-          <span className="rail__mark" aria-hidden="true" />
-          <span className="rail__name">Roan</span>
-        </div>
-
-        <button
-          type="button"
-          className="rail__new"
-          disabled={disabled}
-          onClick={newChat}
-        >
-          ＋ New chat
-        </button>
-        <button
-          type="button"
-          className="rail__new rail__new--temporary"
-          disabled={disabled}
-          title="A chat that ends when you start another one; it is not kept in history"
-          onClick={() => {
-            client.newSession(undefined, true);
-            setView("chat");
-          }}
-        >
-          ◌ Temporary chat
-        </button>
-        <button
-          type="button"
-          className="rail__new rail__new--tasks"
-          disabled={activeSession === null}
-          title="The task list Roan keeps for this conversation"
-          onClick={() => setTodoOpen(true)}
-        >
-          ☑ Task list{tasks.length > 0 ? ` · ${String(tasks.filter((task) => !task.done).length)} open` : ""}
-        </button>
-
-        <input
-          ref={searchRef}
-          className="rail__search"
-          placeholder="Search chats  ·  Ctrl-K"
-          value={sessionQuery}
-          onChange={(event) => setSessionQuery(event.target.value)}
-        />
-
-        {exportNote !== null ? <p className="rail__exportnote">{exportNote}</p> : null}
-        <div className="rail__sessions">
-          <ul className="rail__list">
-            {sessions
-              .filter((session) => {
-                const needle = sessionQuery.trim().toLowerCase();
-                if (needle.length === 0) return true;
-                if (session.title.toLowerCase().includes(needle)) return true;
-                return (sessionText.get(session.id) ?? "").includes(needle);
-              })
-              .map((session) => (
-                <li key={session.id}>
-                  {renaming !== null && renaming.id === session.id ? (
-                    <input
-                      className="rail__rename"
-                      autoFocus
-                      aria-label="Rename chat"
-                      // Typing replaces the old name instead of appending to it.
-                      onFocus={(event) => event.target.select()}
-                      value={renaming.draft}
-                      onChange={(event) => setRenaming({ id: session.id, draft: event.target.value })}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          const title = renaming.draft.trim();
-                          if (title.length > 0) client.renameSession(session.id, title);
-                          setRenaming(null);
-                        } else if (event.key === "Escape") {
-                          setRenaming(null);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <div
-                      className={
-                        session.id === activeSession ? "rail__row rail__row--active" : "rail__row"
-                      }
-                    >
-                      <button
-                        type="button"
-                        className="rail__session"
-                        aria-current={session.id === activeSession ? "true" : undefined}
-                        onClick={() => {
-                          client.selectSession(session.id);
-                          setView("chat");
-                          setMenuOpen(false);
-                        }}
-                        title={`${session.title} — ${String(session.messages)} messages`}
-                      >
-                        {session.title}
-                      </button>
-                      <button
-                        type="button"
-                        className="rail__edit"
-                        aria-label={`Rename ${session.title}`}
-                        title="Rename"
-                        onClick={() => setRenaming({ id: session.id, draft: session.title })}
-                      >
-                        ✎
-                      </button>
-                      <button
-                        type="button"
-                        className="rail__edit"
-                        aria-label={`Export ${session.title}`}
-                        title="Export as markdown"
-                        onClick={() => {
-                          void client
-                            .request<{ ok?: boolean; path?: string; shared?: string | null; error?: string }>("export", { what: session.id })
-                            .then((answer) => {
-                              setExportNote(
-                                answer.ok === true && answer.path !== undefined
-                                  ? `Exported to ${answer.path}${answer.shared !== null && answer.shared !== undefined ? ` and ${answer.shared}` : ""}`
-                                  : `Export failed: ${answer.error ?? "the daemon did not answer"}`,
-                              );
-                            })
-                            .catch(() => setExportNote("Export failed: the daemon did not answer"));
-                        }}
-                      >
-                        ⤓
-                      </button>
-                      <button
-                        type="button"
-                        className="rail__edit"
-                        aria-label={`Archive ${session.title}`}
-                        title="Archive"
-                        onClick={() => {
-                          void client.archiveSession(session.id);
-                        }}
-                      >
-                        ▣
-                      </button>
-                      <button
-                        type="button"
-                        className="rail__edit"
-                        aria-label={`Delete ${session.title}`}
-                        title="Delete"
-                        onClick={() => {
-                          if (confirm(`Delete "${session.title}"? It cannot be undone.`)) {
-                            void client.deleteSession(session.id);
-                          }
-                        }}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-          </ul>
-          {snapshot.archivedSessions.length > 0 ? (
-            <div className="rail__archived">
-              <button
-                type="button"
-                className="rail__archivetoggle"
-                aria-expanded={showArchived}
-                onClick={() => setShowArchived((value) => !value)}
-              >
-                {showArchived ? "Hide archived" : `Archived (${String(snapshot.archivedSessions.length)})`}
-              </button>
-              {showArchived ? (
-                <ul className="rail__list">
-                  {snapshot.archivedSessions.map((session) => (
-                    <li key={session.id}>
-                      <div className="rail__row">
-                        <span className="rail__session rail__session--archived" title={session.title}>
-                          {session.title}
-                        </span>
-                        <button
-                          type="button"
-                          className="rail__edit"
-                          aria-label={`Unarchive ${session.title}`}
-                          title="Unarchive"
-                          onClick={() => {
-                            void client.archiveSession(session.id, false);
-                          }}
-                        >
-                          ↺
-                        </button>
-                        <button
-                          type="button"
-                          className="rail__edit"
-                          aria-label={`Delete ${session.title}`}
-                          title="Delete"
-                          onClick={() => {
-                            if (confirm(`Delete "${session.title}"? It cannot be undone.`)) {
-                              void client.deleteSession(session.id);
-                            }
-                          }}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <button
-          type="button"
-          className={view === "settings" ? "rail__footer rail__footer--active" : "rail__footer"}
-          onClick={() => openSettings()}
-        >
-          ⚙ Settings
-        </button>
-      </aside>
+      <Rail
+        menuOpen={menuOpen}
+        disabled={disabled}
+        activeSession={activeSession}
+        sessions={sessions}
+        archivedSessions={snapshot.archivedSessions}
+        sessionText={sessionText}
+        tasks={tasks}
+        exportNote={exportNote}
+        settingsActive={view === "settings"}
+        searchRef={searchRef}
+        onCloseMenu={() => setMenuOpen(false)}
+        onNewChat={newChat}
+        onTemporaryChat={() => {
+          client.newSession(undefined, true);
+          setView("chat");
+        }}
+        onOpenTasks={() => setTodoOpen(true)}
+        onOpenSettings={() => openSettings()}
+        onSelect={(id) => {
+          client.selectSession(id);
+          setView("chat");
+          setMenuOpen(false);
+        }}
+        onRename={(id, title) => client.renameSession(id, title)}
+        onExport={exportSession}
+        onArchive={(id) => void client.archiveSession(id)}
+        onUnarchive={(id) => void client.archiveSession(id, false)}
+        onDelete={(id) => void client.deleteSession(id)}
+      />
 
       <footer className={view === "chat" ? "dock" : "dock dock--hidden"}>
         {turn !== null ? (
