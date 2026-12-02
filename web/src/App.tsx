@@ -39,6 +39,11 @@ import { linkFromLocation, type AppLink } from "./deeplinks.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { TodoSheet } from "./components/TodoSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
+import { AskCard } from "./components/AskCard.js";
+import { SideCard } from "./components/SideCard.js";
+import { DoctorCard } from "./components/DoctorCard.js";
+import { InviteBlock } from "./components/InviteBlock.js";
+import { AppearancePage } from "./screens/AppearancePage.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 
 /**
@@ -1573,36 +1578,6 @@ function AboutPage({
   );
 }
 
-/** The invite is a long string that is only interesting once, so it stays shut. */
-function InviteBlock({ code }: { code: string }): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="rail__invite">
-      <button type="button" className="panel__secondary" onClick={() => setOpen((value) => !value)}>
-        {open ? "Hide the invite" : "Invite a device"}
-      </button>
-      {open ? (
-        <>
-          <code className="onboarding__code">{code}</code>
-          <button
-            type="button"
-            className="rail__invitecopy"
-            onClick={() => {
-              void navigator.clipboard?.writeText(code).then(
-                () => setCopied(true),
-                () => setCopied(false),
-              );
-            }}
-          >
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 /** The workspace repository: changed files and a commit box, straight from git. */
 interface GitStatusReply {
   ok?: boolean;
@@ -1689,33 +1664,6 @@ function GitPage({ client }: { client: ChainClient }): ReactElement {
         Refresh
       </button>
     </section>
-  );
-}
-
-/** The doctor, on the About screen: what this device and the chain look like. */
-function DoctorCard({ client }: { client: ChainClient }): ReactElement {
-  const [text, setText] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="panel__item">
-      <span className="panel__path">Diagnostics</span>
-      <button
-        type="button"
-        className="panel__secondary"
-        disabled={busy}
-        onClick={() => {
-          setBusy(true);
-          client
-            .request<{ ok?: boolean; text?: string; error?: string }>("doctor")
-            .then((reply) => setText(reply.ok === true ? (reply.text ?? "no diagnostics") : (reply.error ?? "doctor failed")))
-            .catch((cause: unknown) => setText(cause instanceof Error ? cause.message : "doctor failed"))
-            .finally(() => setBusy(false));
-        }}
-      >
-        Run diagnostics
-      </button>
-      {text !== null ? <pre className="onboarding__code onboarding__log">{text}</pre> : null}
-    </div>
   );
 }
 
@@ -1819,147 +1767,6 @@ function ImportPage({ client }: { client: ChainClient }): ReactElement {
           onImport={apply}
         />
       ) : null}
-    </section>
-  );
-}
-
-/** Dark, light, or follow the operating system. A setting, so it travels. */
-function AppearancePage({
-  client,
-  current,
-}: {
-  client: ChainClient;
-  current: "dark" | "light" | "system";
-}): ReactElement {
-  const [choice, setChoice] = useState<"dark" | "light" | "system">(current);
-  const [status, setStatus] = useState<string | null>(null);
-
-  useEffect(() => setChoice(current), [current]);
-
-  const pick = (value: "dark" | "light" | "system"): void => {
-    setChoice(value);
-    setStatus(null);
-    client
-      .request<{ ok?: boolean; theme?: string; error?: string }>("theme_set", { theme: value })
-      .then((reply) => {
-        if (reply.ok === false) setStatus(reply.error ?? "could not save the theme");
-      })
-      .catch((cause: unknown) => setStatus(cause instanceof Error ? cause.message : "could not save the theme"));
-  };
-
-  const options: readonly { value: "dark" | "light" | "system"; label: string; hint: string }[] = [
-    { value: "system", label: "System", hint: "follow the operating system" },
-    { value: "dark", label: "Dark", hint: "the one this app shipped with" },
-    { value: "light", label: "Light", hint: "for daylight and projectors" },
-  ];
-
-  return (
-    <section className="panel">
-      <header className="panel__head">
-        <h2 className="panel__title">Appearance</h2>
-      </header>
-      <p className="panel__sub">The choice travels with the chain: every device of yours looks the same.</p>
-      <ul className="panel__list">
-        {options.map((option) => (
-          <li key={option.value} className="panel__item appearance__row">
-            <span className="panel__path">{option.label}</span>
-            <span className="panel__src">
-              {option.hint}
-              {choice === option.value ? " · selected" : ""}
-            </span>
-            <button
-              type="button"
-              className="panel__secondary"
-              disabled={choice === option.value}
-              onClick={() => pick(option.value)}
-            >
-              Use
-            </button>
-          </li>
-        ))}
-      </ul>
-      {status !== null ? <p className="panel__sub">{status}</p> : null}
-    </section>
-  );
-}
-
-/**
- * A question from the agent, answered in the app. It sits where the composer
- * would be, so the turn waits on a real screen instead of guessing.
- */
-function AskCard({
-  question,
-  options,
-  onAnswer,
-}: {
-  question: string;
-  options: readonly string[];
-  onAnswer: (answer: string) => void;
-}): ReactElement {
-  const [answer, setAnswer] = useState("");
-  return (
-    <section className="panel ask" aria-label="A question from Roan">
-      <p className="ask__question">{question}</p>
-      {options.length > 0 ? (
-        <div className="ask__options">
-          {options.map((option) => (
-            <button key={option} type="button" className="panel__secondary" onClick={() => onAnswer(option)}>
-              {option}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <form
-        className="ask__form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onAnswer(answer.trim());
-        }}
-      >
-        <input
-          className="onboarding__input"
-          value={answer}
-          aria-label="Your answer"
-          placeholder="Type an answer"
-          onChange={(event) => setAnswer(event.target.value)}
-          spellCheck={false}
-        />
-        <button type="submit" className="panel__secondary">
-          Answer
-        </button>
-        <button type="button" className="panel__secondary" onClick={() => onAnswer("")}>
-          Skip
-        </button>
-      </form>
-    </section>
-  );
-}
-
-/** The answer to a `/btw` question: beside the chat, never inside it. */
-function SideCard({
-  question,
-  answer,
-  done,
-  onClose,
-}: {
-  question: string;
-  answer: string;
-  done: boolean;
-  onClose: () => void;
-}): ReactElement {
-  return (
-    <section className="panel ask" aria-label="A side question">
-      <p className="ask__question">
-        <strong>Aside:</strong> {question}
-      </p>
-      <p className="panel__sub">
-        {answer.length > 0 ? answer : done ? "(no answer)" : "Thinking beside the conversation…"}
-      </p>
-      <div className="ask__options">
-        <button type="button" className="panel__secondary" onClick={onClose}>
-          Dismiss
-        </button>
-      </div>
     </section>
   );
 }
