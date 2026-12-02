@@ -4,6 +4,7 @@ import type { ChainResponse } from "./control-protocol.js";
 import { decodeJoinCode } from "./control-protocol.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import { createDaemonState, peerBind } from "./state.js";
+import { createWorkspaceSync } from "./workspace-sync.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
 import { advertiseHost } from "./advertise.js";
@@ -86,9 +87,7 @@ import { setFullDiskAccess } from "../tools.js";
 import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
 import { exportChain } from "../chain/export.js";
 import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
-import { diffWorkspace, hashContent, scanWorkspace, type FileEntry } from "../workspace/scan.js";
-import { applyWorkspaceEvent } from "../workspace/sync.js";
-import { blobChunks, BlobSlate, hashBuffer, parseBlobEvent } from "../workspace/blob.js";
+import { hashContent, scanWorkspace } from "../workspace/scan.js";
 import { randomUUID as uuid } from "node:crypto";
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile as readFileAsync, rm, writeFile as writeFileAsync } from "node:fs/promises";
@@ -357,6 +356,7 @@ async function main(): Promise<void> {
   // The state builder and the invite read the context, not a copy: both load
   // late so a create or join mid-run is visible to the next caller.
   const { state, joinCode, presenceNow } = createDaemonState(ctx);
+  const workspace = createWorkspaceSync(ctx);
 
   /** The turn in flight, so "stop" has something to abort. */
   let activeTurn: AbortController | null = null;
@@ -456,17 +456,11 @@ async function main(): Promise<void> {
         }
       }
       if (event.type === "blob") {
-        blobSlate.add(chainEvent);
+        workspace.addBlob(chainEvent);
         return;
       }
       if (event.type === "workspace") {
-        void applyWorkspaceEvent(paths.syncedWorkspace, event as never, blobSlate)
-          .then((outcome) => {
-            if (outcome.kind === "conflict") {
-              log(`workspace: conflict on ${outcome.path}, both versions kept`);
-            }
-          })
-          .catch((error: unknown) => log("workspace: " + String(error)));
+        workspace.applyEvent(chainEvent);
       }
       const relayNow = relayOptions();
       if (relayNow === null) return;
@@ -626,131 +620,6 @@ async function main(): Promise<void> {
     envTimer.unref();
   };
 
-  /**
-   * Files travel the same way the env does: as content in the chain, written
-   * out on every device. The scan is what notices an edit, so nothing in the
-   * app has to know a file changed.
-   */
-  let workspaceKnown: Map<string, FileEntry> | null = null;
-  let workspaceTimer: NodeJS.Timeout | null = null;
-  /** Chunks that arrived, waiting for the put that points at them. */
-  const blobSlate = new BlobSlate();
-  let blobKnown: Map<string, FileEntry> = new Map();
-
-  const publishWorkspace = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    const current = ctx.session;
-    const root = paths.syncedWorkspace;
-    const scanned = await scanWorkspace(root);
-    if (workspaceKnown === null) {
-      workspaceKnown = scanned.files;
-      blobKnown = new Map(scanned.blobs);
-      return;
-    }
-    const before = workspaceKnown;
-    const { puts, deletes } = diffWorkspace(before, scanned.files);
-    for (const entry of puts) {
-      const content = await readFileAsync(join(root, entry.path), "utf8");
-      const base = before.get(entry.path)?.hash;
-      current.store.append(current.identity.chainId, {
-        id: uuid(),
-        node: current.identity.nodeId,
-        type: "workspace",
-        data: { op: "put", path: entry.path, content, hash: entry.hash, ...(base !== undefined ? { base } : {}) },
-      });
-    }
-    for (const path of deletes) {
-      const gone = before.get(path)?.hash;
-      current.store.append(current.identity.chainId, {
-        id: uuid(),
-        node: current.identity.nodeId,
-        type: "workspace",
-        data: { op: "delete", path, ...(gone !== undefined ? { base: gone } : {}) },
-      });
-    }
-    // The blob channel: big or binary files travel as hashed chunks with the
-    // put pointing at them, so sharing does not stop at the text cap.
-    const { puts: blobPuts } = diffWorkspace(blobKnown, scanned.blobs);
-    for (const entry of blobPuts) {
-      const buffer = await readFileAsync(join(root, entry.path));
-      const hash = hashBuffer(buffer);
-      for (const part of blobChunks(buffer)) {
-        const chunkEvent = current.store.append(current.identity.chainId, {
-          id: uuid(),
-          node: current.identity.nodeId,
-          type: "blob",
-          data: { hash, path: entry.path, ...part },
-        });
-        ctx.control?.broadcast({ t: "append", event: chunkEvent });
-      }
-      const putEvent = current.store.append(current.identity.chainId, {
-        id: uuid(),
-        node: current.identity.nodeId,
-        type: "workspace",
-        data: { op: "put", path: entry.path, blobHash: hash, bytes: buffer.length },
-      });
-      ctx.control?.broadcast({ t: "append", event: putEvent });
-    }
-    blobKnown = new Map(scanned.blobs);
-    workspaceKnown = scanned.files;
-  };
-
-  /** Replays every file event in the chain onto this disk, oldest first. */
-  const applyChainWorkspace = async (root: string): Promise<void> => {
-    if (ctx.session === null) return;
-    const events = ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000);
-    const slate = new BlobSlate();
-    for (const event of events) {
-      if (event.type === "blob") slate.add(event);
-    }
-    for (const event of events) {
-      if (event.type !== "workspace") continue;
-      await applyWorkspaceEvent(root, event as never, slate);
-    }
-  };
-
-  /** What the chain already says each file is, so a first scan does not repeat it. */
-  const chainWorkspaceIndex = (): Map<string, FileEntry> => {
-    const index = new Map<string, FileEntry>();
-    for (const [path, entry] of chainBlobIndex()) index.set(path, entry);
-    if (ctx.session === null) return index;
-    for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
-      if (event.type !== "workspace") continue;
-      const data = event.data as { op?: unknown; path?: unknown; hash?: unknown; blobHash?: unknown };
-      if (typeof data.path !== "string") continue;
-      if (data.op === "delete") index.delete(data.path);
-      else if (typeof data.hash === "string") index.set(data.path, { path: data.path, hash: data.hash, bytes: 0 });
-      else if (typeof data.blobHash === "string") index.set(data.path, { path: data.path, hash: data.blobHash, bytes: 0 });
-    }
-    return index;
-  };
-
-  /** What the chain already says each blob file is, keyed the same way. */
-  const chainBlobIndex = (): Map<string, FileEntry> => {
-    const index = new Map<string, FileEntry>();
-    if (ctx.session === null) return index;
-    for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
-      if (event.type !== "workspace") continue;
-      const data = event.data as { op?: unknown; path?: unknown; blobHash?: unknown };
-      if (typeof data.path !== "string") continue;
-      if (data.op === "delete") index.delete(data.path);
-      else if (typeof data.blobHash === "string") index.set(data.path, { path: data.path, hash: data.blobHash, bytes: 0 });
-    }
-    return index;
-  };
-
-  const startWorkspaceLoop = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    if (workspaceKnown === null) workspaceKnown = chainWorkspaceIndex();
-    if (blobKnown.size === 0) blobKnown = chainBlobIndex();
-    await publishWorkspace().catch((error: unknown) => log("workspace: " + String(error)));
-    if (workspaceTimer !== null) return;
-    workspaceTimer = setInterval(() => {
-      void publishWorkspace().catch((error: unknown) => log("workspace: " + String(error)));
-    }, 5_000);
-    workspaceTimer.unref();
-  };
-
   /** Hooks come from a file next to the agent, so they travel with the env. */
   const loadHooks = async (): Promise<HookConfig | null> => {
     try {
@@ -826,7 +695,7 @@ async function main(): Promise<void> {
   // Both loops start here, after their definitions, for a chain that already exists.
   if (ctx.session !== null) {
     await startEnvLoop();
-    await startWorkspaceLoop();
+    await workspace.startWorkspaceLoop();
     // The first cron tick uses the session helpers, which are declared below.
     setTimeout(() => {
       void startCron().catch((error: unknown) => log("cron: " + String(error)));
@@ -1576,7 +1445,7 @@ async function main(): Promise<void> {
     const invite = joinCode(created);
     await startReplication();
     await startEnvLoop();
-    await startWorkspaceLoop();
+    await workspace.startWorkspaceLoop();
     await startCron();
     // The first conversation exists from the start: an empty session list in
     // the drawer reads as a bug, and every reference app opens a conversation
@@ -1630,9 +1499,9 @@ async function main(): Promise<void> {
     setTimeout(() => {
       void (async () => {
         // A joiner takes the chain's files as its own before it publishes any.
-        await applyChainWorkspace(paths.syncedWorkspace);
+        await workspace.applyChainWorkspace(paths.syncedWorkspace);
         await startEnvLoop();
-        await startWorkspaceLoop();
+        await workspace.startWorkspaceLoop();
         await startCron();
       })().catch((error: unknown) => log("join: " + String(error)));
     }, 2_500);
@@ -1797,7 +1666,7 @@ async function main(): Promise<void> {
           });
           // Tell the scanner this hash is already in the chain, or it would
           // publish the same file again a few seconds later.
-          workspaceKnown?.set(path, { path, hash, bytes: content.length });
+          workspace.noteWritten(path, hash, content.length);
           reply({ ok: true, hash });
           return;
         }
@@ -3323,7 +3192,7 @@ async function main(): Promise<void> {
           .then((outcome) => {
             // The next scan compares against the disk it finds, not the index
             // it remembered from before the restore.
-            workspaceKnown = null;
+            workspace.forgetIndex();
             log(
               "rewind: shared workspace restored (" +
                 String(outcome.written) +
