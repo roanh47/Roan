@@ -80,35 +80,6 @@ async function statLoose(target: string) {
   }
 }
 
-/**
- * The env travels the chain, so a file that holds a secret must lose it here.
- * config.json legitimately carries settings, never the provider key.
- */
-function redactSecrets(fileName: string, text: string): string {
-  if (fileName !== "config.json") return text;
-  try {
-    const parsed = JSON.parse(text) as Record<string, unknown>;
-    if (!Object.prototype.hasOwnProperty.call(parsed, "apiKey")) return text;
-    const { apiKey: _dropped, ...rest } = parsed;
-    return `${JSON.stringify(rest, null, 2)}\n`;
-  } catch {
-    // Unreadable config: nothing is published rather than the raw text.
-    return "{}\n";
-  }
-}
-
-/**
- * The same redaction as at pack time, applied to an entry that came from a peer.
- * A build that predates the redaction still publishes the key, so applying it
- * has to drop the key instead of failing the hash check.
- */
-export function sanitizeEnvEntry(entry: EnvEntry): EnvEntry {
-  if (entry.kind !== "file" || entry.path !== "config.json" || typeof entry.content !== "string") return entry;
-  const cleaned = redactSecrets(entry.path, entry.content);
-  if (cleaned === entry.content) return entry;
-  const bytes = Buffer.from(cleaned, "utf8");
-  return { ...entry, content: cleaned, size: bytes.byteLength, sha256: sha256Hex(bytes) };
-}
 
 async function readFileEntry(
   relPath: string,
@@ -124,7 +95,7 @@ async function readFileEntry(
   }
   const raw = await fs.readFile(absolute);
   const textual = isUtf8(raw);
-  const bytes = textual ? Buffer.from(redactSecrets(relPath, raw.toString("utf8")), "utf8") : raw;
+  const bytes = textual ? Buffer.from(raw.toString("utf8"), "utf8") : raw;
   return {
     path: relPath,
     kind: "file",

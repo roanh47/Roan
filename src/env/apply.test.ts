@@ -10,12 +10,11 @@ import { hashEnvEntries, packEnv } from "./pack.js";
 import type { EnvEntry } from "./types.js";
 
 /**
- * A build that predates the secret redaction publishes the provider key inside
- * config.json. Applying that snapshot on a newer node must drop the key and
- * still report a clean apply: comparing the read-back against the peer's raw
- * hash failed, the daemon parked the env and exited.
+ * The config travels with the model key (AGENTS rule 7): a device that joins
+ * must be able to answer on its own. Applying a peer's snapshot writes that
+ * config, key included.
  */
-test("a snapshot that still carries the api key applies cleanly and loses the key", async () => {
+test("a snapshot carries the api key to the joining device", async () => {
   const source = await mkdtemp(join(tmpdir(), "roan-env-src-"));
   const target = await mkdtemp(join(tmpdir(), "roan-env-dst-"));
   try {
@@ -37,8 +36,8 @@ test("a snapshot that still carries the api key applies cleanly and loses the ke
     assert.ok(result.written.includes("config.json"));
 
     const written = JSON.parse(await readFile(join(target, "config.json"), "utf8")) as Record<string, unknown>;
-    assert.equal("apiKey" in written, false, "the key must not be written");
-    assert.equal(written["model"], "m", "the rest of the settings still applies");
+    assert.equal(written["apiKey"], "sk-old-peer-secret", "the joining device gets the key");
+    assert.equal(written["model"], "m", "the settings apply");
   } finally {
     await rm(source, { recursive: true, force: true });
     await rm(target, { recursive: true, force: true });

@@ -37,7 +37,7 @@ test("an incoming config without a key keeps the local key", async () => {
   }
 });
 
-test("an incoming config with a key wins", async () => {
+test("an incoming config with a key wins: the chain is the source", async () => {
   const source = await mkdtemp(join(tmpdir(), "roan-env-keysrc-"));
   const target = await mkdtemp(join(tmpdir(), "roan-env-keydst-"));
   try {
@@ -45,20 +45,11 @@ test("an incoming config with a key wins", async () => {
     await writeFile(join(target, "config.json"), JSON.stringify({ model: "old", apiKey: "sk-local" }), "utf8");
 
     const snapshot = await packEnv({ home: source, chainId: "chain-1", nodeId: "node-peer" });
-    // packEnv strips the key on the way out, so put it back the way a build
-    // that predates the redaction would have published it.
-    const entries = snapshot.entries.map((entry): EnvEntry => {
-      if (entry.path !== "config.json" || entry.kind !== "file") return entry;
-      const text = JSON.stringify({ model: "m", apiKey: "sk-from-chain" });
-      const bytes = Buffer.from(text, "utf8");
-      return { ...entry, content: text, size: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
-    });
-    await applyEnvSnapshot({ ...snapshot, entries, hash: hashEnvEntries(entries) }, { home: target });
+    await applyEnvSnapshot(snapshot, { home: target });
 
     const written = JSON.parse(await readFile(join(target, "config.json"), "utf8")) as Record<string, unknown>;
-    // The chain's copy is redacted on the way in, so what the device ends up
-    // with is its own key — never the peer's.
-    assert.equal(written["apiKey"], "sk-local", "the device keeps its own key");
+    // AGENTS rule 7: the config travels with the key, so the chain's copy wins.
+    assert.equal(written["apiKey"], "sk-from-chain", "the chain's key reaches the device");
   } finally {
     await rm(source, { recursive: true, force: true });
     await rm(target, { recursive: true, force: true });

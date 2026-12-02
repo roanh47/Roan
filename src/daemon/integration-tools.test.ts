@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { createGenerationTool, createResearchTool, GENERATED_DIR } from "./integration-tools.js";
+import { createChartTool, createGenerationTool, createResearchTool, createWebhookTool, GENERATED_DIR } from "./integration-tools.js";
 import { generationRegistry } from "../generate/runtime.js";
 
 /** A provider that answers with three bytes and a mime type, no network. */
@@ -51,4 +51,26 @@ test("research reports what it could not find instead of throwing", async (t) =>
   const report = await tool.run({ question: "What is Roan?" }, { cwd: dir });
   assert.match(report, /What is Roan\?/);
   assert.match(report, /stopped: no-sources/);
+});
+
+test("chart validates a spec and returns a readable table", async () => {
+  const tool = createChartTool();
+  const out = await tool.run(
+    { type: "bar", title: "Tests", labels: ["mon", "tue"], values: [3, 5] },
+    { cwd: "/tmp" },
+  );
+  assert.match(out, /Tests/);
+  assert.match(out, /mon/);
+  assert.match(out, /5/);
+  await assert.rejects(
+    () => tool.run({ type: "bar", title: "bad", labels: ["a"], values: [1, 2] }, { cwd: "/tmp" }),
+    /same length|labels/i,
+  );
+});
+
+test("send_webhook explains what is missing instead of pretending", async () => {
+  const tool = createWebhookTool(async () => null);
+  await assert.rejects(() => tool.run({ event: "ping" }, { cwd: "/tmp" }), /no webhook configured/);
+  const keyless = createWebhookTool(async () => ({ url: "https://example.com/hook" }));
+  await assert.rejects(() => keyless.run({ event: "ping" }, { cwd: "/tmp" }), /secret is missing/);
 });

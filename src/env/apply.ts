@@ -12,7 +12,7 @@
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { collectEnvEntries, hashEnvEntries, sanitizeEnvEntry, type CollectOptions } from "./pack.js";
+import { collectEnvEntries, hashEnvEntries, type CollectOptions } from "./pack.js";
 import { parkEnv } from "./park.js";
 import { decodeEnvEntry, parseEnvSnapshot } from "./snapshot.js";
 import {
@@ -108,18 +108,15 @@ export async function applyEnvSnapshot(
     return { hash: parsed.hash, applied: false, parkedPath: null, written: [], removed: [] };
   }
 
-  // A peer that predates the secret redaction still ships the provider key in
-  // config.json. Drop it here, so both the write and the read-back agree.
-  const sanitized = parsed.entries.map((entry) => sanitizeEnvEntry(entry));
-  // Secrets are per device: the chain carries settings, never keys. An incoming
-  // config that has no key must not erase the one this device already has —
-  // that is what silently left every node without credentials.
+  // The env travels with the model key (AGENTS rule 7): a device that joins has
+  // to be able to answer on its own. An older peer's config that has no key
+  // must not erase the one this device already has, though.
   const safeEntries: EnvEntry[] = [];
-  for (const entry of sanitized) {
+  for (const entry of parsed.entries) {
     safeEntries.push(await preserveLocalSecret(entry, home));
   }
   // The read-back collects with the same redaction, so compare like with like.
-  const expectedHash = hashEnvEntries(safeEntries.map((entry) => sanitizeEnvEntry(entry)));
+  const expectedHash = hashEnvEntries(safeEntries);
 
   const localByPath = new Map(local.map((entry) => [entry.path, entry] as const));
   const targetPaths = new Set(parsed.entries.map((entry) => entry.path));

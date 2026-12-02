@@ -19,10 +19,11 @@ the chain today is the first section.
 
 ## 1. What travels, and what stays
 
-The env is the part of `~/.Roan` that goes into the chain: nine root files
+The env is the part of `~/.Roan` that goes into the chain: the root files
 (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `MEMORY.md`, `config.json`,
-`cron.json`, `hooks.json`, `providers.json`) plus everything under `memory/`,
-`skills/`, `mcp/` and `imported/`. That list is
+`cron.json`, `hooks.json`, `providers.json`, `policy.json`, `webhooks.json`,
+`generate.json`) plus everything under `memory/`, `skills/`, `mcp/` and
+`imported/`. That list is
 `ENV_ROOT_FILES`/`ENV_ROOT_DIRS` in `src/env/types.ts`, and it is exhaustive: the
 comment there says `secrets/`, `workspace/` and `synced-workspace/` are never
 read, written or moved by anything in `src/env/`, and `collectEnvEntries` in
@@ -35,18 +36,15 @@ started by `main.ts`), so the env really does travel now.
 `src/daemon/identity.ts` writes it with mode `0600` and chmods it to `0600`
 afterwards, so the chain token is not world-readable.
 
-**Does not cover — and this one is live:** exclusion is by *filename*, not by
-content, and `config.json` is in the travelling set. `src/daemon/settings.ts`
-reads an `apiKey` field out of it, `saveSettings` writes that field back
-verbatim when the app sends one (`settings_save` → `src/daemon/settings-write.ts`,
-atomic write at `0600`), and `readFileEntry` in `src/env/pack.ts` copies the
-bytes with no scan. So an API key entered in the app ends up in `config.json`,
-in the next env snapshot, in every device's `chain.db` and in the chain's
-history — the same file the agent itself can read with `read_file`. The key is
-not encrypted at rest either; the file is plain JSON at `0600`. Until the key
-moves to `secrets/` (or the packer learns to strip it), "keys never enter the
-chain" is a rule the code does not hold. Directory permissions on `secrets/` are
-not checked, only the file's.
+**The model key travels on purpose** (AGENTS rule 7): `config.json` carries the
+base URL, model, provider and the API key, and it is part of the env snapshot.
+That is what lets a device that joins answer on its own. Consequences, stated
+plainly: the key is in every device's `chain.db` and in the chain's history, it
+is not encrypted at rest (the file is plain JSON at `0600`), and anyone who can
+read a `chain.db` or the chain's export can read the key. Treat a chain copy as
+being as sensitive as the provider key itself. `providers.json` saves keys the
+same way. `secrets/` keeps only the node id and the peer token, which never
+travel.
 
 ## 2. What a leak would look like
 
@@ -299,15 +297,15 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 | secrets scanner | `src/tools/secrets-scan.ts` | its own test |
 | sandbox | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell` call in the detected sandbox (bwrap/landlock/sandbox-exec); an unsupported host refuses the call with the reason instead of running free |
 | untrusted blocks, elevation, audit log | `src/safety/{untrusted,elevation,audit-log}.ts` | nothing |
-| signed webhooks in and out | `src/webhooks/dispatch.ts`, `src/webhooks/sign.ts` | nothing — no HTTP route in the daemon, no trigger kind |
+| signed webhooks out | `src/webhooks/dispatch.ts`, `src/webhooks/sign.ts` | the model's `send_webhook` tool (https-only, signed); no inbound HTTP trigger yet |
 | GitHub connector | `src/connectors/github.ts` | nothing — no route and no tool; the token is read from `secrets/` |
 | device control | `src/sync/device-control.ts` | nothing — no `device_req` frame |
 | health + diagnostics snapshot | `src/daemon/health.ts`, `src/daemon/diagnostics.ts` | nothing and no test |
 
-**Does not hold:** an API key entered in the app is written into `config.json`,
-which is part of the env the daemon publishes into the chain (section 1). So
-today the one guarantee the README states — keys never enter the chain — is not
-enforced anywhere in the code.
+**Keys in the chain are the design, not a leak** (section 1): the env carries the
+model key so a joining device can answer. What must stay out is `secrets/` (the
+node id and peer token) and the workspace. The docs that said "keys never enter
+the chain" describe the earlier design and are wrong for this one.
 
 So the guarantees that are actually enforced at runtime are narrow and worth
 stating plainly: `secrets/` is outside the set the env packer walks, the identity

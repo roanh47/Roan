@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import type { Logger } from "../sync/types.js";
 import { Presence } from "../sync/presence.js";
 import { runTurn } from "./turn-runner.js";
-import { createGenerationTool, createResearchTool } from "./integration-tools.js";
+import { createChartTool, createGenerationTool, createResearchTool, createWebhookTool } from "./integration-tools.js";
 import { loadBundledGenerationPlugins } from "../generate/bundled.js";
 import { generationRegistry } from "../generate/runtime.js";
 import { loadGenerateConfig, setGenerateConfigSource } from "../generate/config.js";
@@ -1103,9 +1103,25 @@ async function main(): Promise<void> {
         }),
         { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
       ),
-      // Deep research and image generation: modules that existed with no door.
+      // Deep research, image generation, charts and signed webhooks: modules
+      // that existed with no door.
       createResearchTool(askModel),
       createGenerationTool("image", () => loadGenerateConfig(paths.home, settings.apiKey)),
+      createChartTool(),
+      createWebhookTool(async () => {
+        try {
+          const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "webhooks.json"), "utf8"));
+          const outbound = (raw as { outbound?: unknown } | null)?.outbound;
+          if (typeof outbound !== "object" || outbound === null) return null;
+          const record = outbound as { url?: unknown; secret?: unknown };
+          return {
+            ...(typeof record.url === "string" ? { url: record.url } : {}),
+            ...(typeof record.secret === "string" ? { secret: record.secret } : {}),
+          };
+        } catch {
+          return null;
+        }
+      }),
       // Recall: the agent looks up what was said and learned before, itself.
       createMemorySearchTool((query, limit) => {
         if (session === null) return [];

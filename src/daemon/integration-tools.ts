@@ -5,6 +5,8 @@ import { runResearch } from "../research/run.js";
 import { runGeneration } from "../generate/runtime.js";
 import { isGeneratedBytes, type GenerationConfig, type GenerationKind } from "../generate/types.js";
 import { runExtract, runSearch } from "../web/runtime.js";
+import { sendWebhook } from "../webhooks/dispatch.js";
+import { chartMarkdown, parseChartSpec, type ChartType } from "../charts/spec.js";
 
 /**
  * The integration tools: things the model can do that are not files, shell or
@@ -124,6 +126,98 @@ export function createGenerationTool(
       const file = path.join(dir, `${String(Date.now())}.${extensionFor(result.mime)}`);
       await fs.writeFile(file, result.bytes);
       return `saved ${kind} to ${path.relative(ctx.cwd, file)} (${String(result.bytes.byteLength)} bytes, ${result.mime})`;
+    },
+  };
+}
+
+/** The outbound webhook settings a tool reads from `<home>/webhooks.json`. */
+export interface WebhookSettings {
+  readonly url?: string;
+  readonly secret?: string;
+}
+
+/**
+ * `send_webhook`: sign one payload with the owner's webhook secret and POST it.
+ * The settings travel with the env (rule 9), so every device sends to the same
+ * place with the same secret.
+ */
+export function createWebhookTool(loadSettings: () => Promise<WebhookSettings | null>): Tool {
+  return {
+    name: "send_webhook",
+    description:
+      "Send one signed JSON event to the owner's configured webhook (from webhooks.json). " +
+      "Reports the HTTP status; a network failure is an error, not a silent success.",
+    parameters: {
+      type: "object",
+      properties: {
+        event: { type: "string", description: "Event name, e.g. \"build.finished\"" },
+        payload: { type: "object", description: "JSON payload to deliver" },
+      },
+      required: ["event"],
+    },
+    async run(args) {
+      const event = required(args, "event");
+      const settings = await loadSettings();
+      if (settings === null || typeof settings.url !== "string" || settings.url.trim() === "") {
+        throw new Error("no webhook configured: add { \"outbound\": { \"url\", \"secret\" } } to webhooks.json");
+      }
+      if (typeof settings.secret !== "string" || settings.secret === "") {
+        throw new Error("webhook secret is missing in webhooks.json");
+      }
+      const delivery = await sendWebhook(
+        settings.url.trim(),
+        { event, payload: args["payload"] ?? null, sentAt: Date.now() },
+        { secret: settings.secret },
+      );
+      if (!delivery.ok) {
+        throw new Error(`webhook delivery failed (status ${String(delivery.status)}): ${delivery.error ?? delivery.body}`);
+      }
+      return `webhook "${event}" delivered (status ${String(delivery.status)})`;
+    },
+  };
+}
+
+/**
+ * `chart`: validate a small chart spec and return it as a markdown table, so
+ * the answer carries readable numbers even where nothing draws charts yet.
+ */
+export function createChartTool(): Tool {
+  return {
+    name: "chart",
+    description:
+      "Turn a short table into a chart specification, and get a markdown table back. " +
+      "type is line/bar/pie; labels and values must be the same length (at most 50 points).",
+    parameters: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["line", "bar", "pie"] },
+        title: { type: "string" },
+        labels: { type: "array", items: { type: "string" } },
+        values: { type: "array", items: { type: "number" } },
+      },
+      required: ["type", "title", "labels", "values"],
+    },
+    async run(args) {
+      const type = required(args, "type");
+      if (type !== "line" && type !== "bar" && type !== "pie") {
+        throw new Error('chart type must be "line", "bar" or "pie"');
+      }
+      const title = required(args, "title");
+      if (!Array.isArray(args["labels"]) || !args["labels"].every((label) => typeof label === "string")) {
+        throw new Error("chart labels must be a list of strings");
+      }
+      if (!Array.isArray(args["values"]) || !args["values"].every((value) => typeof value === "number")) {
+        throw new Error("chart values must be a list of numbers");
+      }
+      const spec = {
+        type: type as ChartType,
+        title,
+        labels: args["labels"] as string[],
+        values: args["values"] as number[],
+      };
+      const parsed = parseChartSpec(JSON.stringify(spec));
+      if (!parsed.ok) throw new Error(parsed.error);
+      return chartMarkdown(parsed.spec);
     },
   };
 }

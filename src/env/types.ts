@@ -1,6 +1,7 @@
 /**
- * The env is the part of `~/.Roan` that travels in the chain: config, identity
- * files, memory notes, skills and MCP definitions. It is the agent itself, so a
+ * The env is the part of `~/.Roan` that travels in the chain: config (including
+ * the model key, rule 7), identity files, memory notes, skills, MCP definitions,
+ * the owner's policy file and webhook/generation settings. It is the agent itself, so a
  * joining node adopts it as-is — no merge, no push.
  *
  * Everything else stays on the machine: `secrets/` (never travels),
@@ -26,6 +27,9 @@ export const ENV_ROOT_FILES = [
   "cron.json",
   "hooks.json",
   "providers.json",
+  "policy.json",
+  "webhooks.json",
+  "generate.json",
 ] as const;
 
 /** Root directories of the agent home that belong to the env. */

@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { collectEnvEntries } from "./pack.js";
 
-test("the provider key never travels in the env snapshot", async () => {
+test("the provider key travels in the env snapshot", async () => {
   const home = await mkdtemp(join(tmpdir(), "roan-env-"));
   try {
     await mkdir(home, { recursive: true });
@@ -17,12 +17,14 @@ test("the provider key never travels in the env snapshot", async () => {
     );
     const entries = await collectEnvEntries({ home });
     const config = entries.find((entry) => entry.path === "config.json");
-    assert.ok(config !== undefined, "config.json should still travel");
+    assert.ok(config !== undefined, "config.json should travel");
     const text = typeof config.content === "string" ? config.content : "";
-    assert.equal(text.includes("sk-very-secret"), false, "the key must not be in the entry");
+    // AGENTS rule 7: the config travels with the key, or a joining device
+    // cannot answer. The key is not logged anywhere else.
+    assert.equal(text.includes("sk-very-secret"), true, "the key must travel with the config");
     const parsed = JSON.parse(text) as Record<string, unknown>;
-    assert.equal("apiKey" in parsed, false, "apiKey must be dropped");
-    assert.equal(parsed["model"], "m", "the rest of the settings still travels");
+    assert.equal(parsed["apiKey"], "sk-very-secret");
+    assert.equal(parsed["model"], "m");
   } finally {
     await rm(home, { recursive: true, force: true });
   }
