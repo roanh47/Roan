@@ -525,24 +525,42 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
       <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
         {view === "chat" ? (
-          <Transcript
-            events={visible}
-            pending={snapshot.pending}
-            node={snapshot.node}
-            onRegenerate={regenerate}
-            onCheckpoint={() => {
-              const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
-              client.checkpoint(title);
-            }}
-            onApprove={(req, allow) => {
-              void client
-                .request("tool_approve", { req, allow })
-                .catch(() => {
-                  /* the banner keeps its buttons; the next refresh tells the truth */
-                });
-            }}
-            onEditMessage={(text) => setShared({ text, at: Date.now() })}
-          />
+          <>
+            <Transcript
+              events={visible}
+              pending={snapshot.pending}
+              node={snapshot.node}
+              onRegenerate={regenerate}
+              onCheckpoint={() => {
+                const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
+                client.checkpoint(title);
+              }}
+              onApprove={(req, allow) => {
+                void client
+                  .request("tool_approve", { req, allow })
+                  .catch(() => {
+                    /* the banner keeps its buttons; the next refresh tells the truth */
+                  });
+              }}
+              onEditMessage={(text) => setShared({ text, at: Date.now() })}
+            />
+            {snapshot.stream !== null &&
+            (snapshot.stream.session === null || snapshot.stream.session === activeSession) ? (
+              <div
+                className={
+                  snapshot.stream.kind === "reasoning"
+                    ? "live-answer live-answer--reasoning"
+                    : "live-answer"
+                }
+                aria-live="polite"
+              >
+                {snapshot.stream.kind === "reasoning" ? (
+                  <span className="live-answer__label">Thinking</span>
+                ) : null}
+                {snapshot.stream.text}
+              </div>
+            ) : null}
+          </>
         ) : settingsPage === "menu" ? (
           <section className="panel settings">
             {SETTINGS_ROWS.map(([id, label, hint]) => (

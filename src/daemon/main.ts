@@ -1290,6 +1290,16 @@ async function main(): Promise<void> {
       {
         ...(turnImage !== undefined ? { image: turnImage } : {}),
         signal: controller.signal,
+        // The app draws the answer as it arrives; the chain still gets the
+        // finished assistant event, so a dropped link loses nothing durable.
+        onStream: (part) => {
+          control?.broadcast({
+            t: "stream",
+            session: sessionId,
+            kind: part.kind,
+            text: part.text,
+          });
+        },
         store: current.store,
         chain: current.identity.chainId,
         node: current.identity.nodeId,

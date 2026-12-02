@@ -58,6 +58,12 @@ export interface TurnRunnerOptions {
   readonly steer?: SteerInbox;
   /** Called for every event the run produces, after it is durable. */
   readonly onAppend: (event: Event) => void;
+  /**
+   * Called for each fragment the model streams, before the turn closes. The
+   * durable answer is still the `assistant` event at the end; this hook is how
+   * the app shows it arriving instead of waiting for a silent turn.
+   */
+  readonly onStream?: (part: { readonly kind: "assistant" | "reasoning"; readonly text: string }) => void;
   /** Aborts the turn; set by the cancel request the app sends. */
   readonly signal?: AbortSignal;
   /** The loop's step budget; omitted means the loop's own default. */
@@ -251,9 +257,11 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
         switch (event.type) {
           case "assistant_text":
             answer += event.text;
+            options.onStream?.({ kind: "assistant", text: event.text });
             break;
           case "reasoning":
             thought.add(event.text);
+            options.onStream?.({ kind: "reasoning", text: event.text });
             break;
           case "tool_start":
             append({ type: "tool_call", data: { name: event.name, args: event.args } });

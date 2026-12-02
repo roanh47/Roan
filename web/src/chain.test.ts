@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { openTurn, turnPhase, turnQuietMs } from "./chain.js";
+import { openTurn, parseFrame, turnPhase, turnQuietMs } from "./chain.js";
 import type { ChainEvent, OpenTurn } from "./chain.js";
 
 let seq = 0;
@@ -82,5 +82,27 @@ describe("turnQuietMs", () => {
     ];
     const turn = openTurn(events);
     expect(turnQuietMs(events, turn, 2_000)).toBe(1_000);
+  });
+});
+
+describe("stream frames", () => {
+  test("a fragment of the answer parses with its session and kind", () => {
+    expect(
+      parseFrame(JSON.stringify({ t: "stream", session: "s1", kind: "assistant", text: "Hello" })),
+    ).toEqual({ t: "stream", session: "s1", kind: "assistant", text: "Hello" });
+  });
+
+  test("a global fragment (no session) is allowed", () => {
+    expect(parseFrame(JSON.stringify({ t: "stream", kind: "reasoning", text: "hmm" }))).toEqual({
+      t: "stream",
+      session: null,
+      kind: "reasoning",
+      text: "hmm",
+    });
+  });
+
+  test("an unknown kind or empty text is refused rather than drawn", () => {
+    expect(parseFrame(JSON.stringify({ t: "stream", kind: "thought", text: "x" }))).toBeNull();
+    expect(parseFrame(JSON.stringify({ t: "stream", kind: "assistant", text: "" }))).toBeNull();
   });
 });

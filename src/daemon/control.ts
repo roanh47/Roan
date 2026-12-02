@@ -100,12 +100,21 @@ export interface ControlServer {
    * Returns the unmount, which removes the route if it is still the one there.
    */
   mountUpgrade(path: string, handler: UpgradeHandler): () => void;
-  /** Push a chain event to every connected app window. */
-  broadcast(frame: TransportFrame): void;
+  /** Push a chain event or a local frame to every connected app window. */
+  broadcast(frame: ControlPush): void;
   /** Push a whole-state reply (used after create/join). */
   sendState(): void;
   close(): Promise<void>;
 }
+
+/**
+ * A frame the daemon pushes to app windows. Chain frames go to peers too; a
+ * stream fragment is local by design: the durable answer is the `assistant`
+ * event, and only this device's screens need the text arriving early.
+ */
+export type ControlPush =
+  | TransportFrame
+  | { readonly t: "stream"; readonly session: string | null; readonly kind: "assistant" | "reasoning"; readonly text: string };
 
 /** A polite refusal on a socket that was about to become a WebSocket. */
 function refuseUpgrade(socket: Duplex, status: number, reason: string, body: string): void {
@@ -235,8 +244,8 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     if (backlog.length > 0) send(socket, encodeFrame({ t: "events", events: backlog }));
   };
 
-  const broadcast = (frame: TransportFrame): void => {
-    const text = encodeFrame(frame);
+  const broadcast = (frame: ControlPush): void => {
+    const text = JSON.stringify(frame);
     for (const client of clients) if (client.readyState === client.OPEN) client.send(text);
   };
 

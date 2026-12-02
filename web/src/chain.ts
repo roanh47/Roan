@@ -115,7 +115,16 @@ export type ServerFrame =
   | DaemonStateFrame
   | ControlErrorFrame
   | NewSessionFrame
+  | StreamFrame
   | ReplyFrame;
+
+/** A fragment of the answer or the reasoning, pushed while a turn runs. */
+export interface StreamFrame {
+  t: "stream";
+  session: string | null;
+  kind: "assistant" | "reasoning";
+  text: string;
+}
 
 export interface ClientHelloFrame {
   t: "hello";
@@ -195,6 +204,12 @@ export interface ChainSnapshot {
     upToDate: boolean;
     peers?: readonly SyncPeerLink[];
   };
+  /** Text a turn is streaming right now; null between turns. */
+  stream: {
+    session: string | null;
+    kind: "assistant" | "reasoning";
+    text: string;
+  } | null;
 }
 
 export interface NodeSummary {
@@ -310,6 +325,17 @@ export function parseFrame(raw: unknown): ServerFrame | null {
   if (value.t === "append") {
     if (!isChainEvent(value.event)) return null;
     return { t: "append", event: value.event };
+  }
+
+  if (value.t === "stream") {
+    if (value.kind !== "assistant" && value.kind !== "reasoning") return null;
+    if (typeof value.text !== "string" || value.text.length === 0) return null;
+    return {
+      t: "stream",
+      session: typeof value.session === "string" ? value.session : null,
+      kind: value.kind,
+      text: value.text,
+    };
   }
 
   if (value.t === "reply") {
@@ -584,6 +610,7 @@ export class ChainClient {
       peers: [],
       nodes: [],
       activeSession: null,
+      stream: null,
     };
   }
 
@@ -871,6 +898,18 @@ export class ChainClient {
       return;
     }
 
+    if (frame.t === "stream") {
+      const current = this.snapshot.stream;
+      const same =
+        current !== null && current.kind === frame.kind && (current.session === frame.session || frame.session === null);
+      this.update({
+        stream: same
+          ? { session: frame.session ?? current.session, kind: frame.kind, text: current.text + frame.text }
+          : { session: frame.session, kind: frame.kind, text: frame.text },
+      });
+      return;
+    }
+
     if (frame.t === "new_session") {
       // The daemon owns the id; until it answers, nothing may guess.
       if (typeof frame.session === "string") this.update({ activeSession: frame.session });
@@ -945,10 +984,15 @@ export class ChainClient {
   private commit(events: readonly ChainEvent[]): void {
     this.events = events;
     const last = events[events.length - 1];
+    const settled =
+      last !== undefined &&
+      (last.type === "assistant" || last.type === "turn_end" || last.type === "turn_start");
     this.update({
       events,
       pending: this.pending,
       lastSeq: last ? last.seq : this.snapshot.lastSeq,
+      // The answer is durable now, so the live copy has nothing left to show.
+      ...(settled ? { stream: null } : {}),
     });
   }
 
