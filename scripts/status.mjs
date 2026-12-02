@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Writes `docs/status.md`: what exists, what is tested and what is proven,
+ * Prints what exists, what is tested and what is proven to stdout. The curated
+ * truth list is `docs/manager/truth.md`; this script no longer writes a file.
  * derived from the tree instead of from memory. Markdown, because that reads on
  * a phone; no generated file the owner has to open a browser for.
  *
@@ -8,7 +9,7 @@
  * so nobody edits it by hand and watches it drift.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 
 const root = path.resolve(new URL("..", import.meta.url).pathname);
@@ -184,8 +185,8 @@ ${allOpen
   .join("\n")}
 `;
 
-writeFileSync(path.join(root, "docs", "status.md"), markdown);
+process.stdout.write(markdown);
 console.log(
-  `docs/status.md: ${sourceFiles.length} source files, ${sourceTests.length} tests, ` +
+  `${sourceFiles.length} source files, ${sourceTests.length} tests, ` +
     `${panels.length} screens, ${allOpen.length} open items, tag ${latestTag || "none"}`,
 );

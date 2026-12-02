@@ -48,8 +48,8 @@ is not listed here does not belong here.
 | `research/hermes-findings.md` | what Hermes' source code does and Roan does not |
 | `research/ideas.md` | features only this architecture can have |
 | `research/reference-apps-apk-analysis.md` | how other apps build their apk |
-| `feature-parity.md` | the comparison with mainstream agents, per-feature reasoning |
-| `feature-gaps.md` | the verified missing-feature registry: what Roan does not have, code-checked |
+| `manager/truth.md` | the single status list: every claim with its code/test/device proof |
+| `manager/README.md` | how the team works: branches, review gate, phases |
 
 ## History
 

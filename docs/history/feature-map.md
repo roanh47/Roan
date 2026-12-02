@@ -11,7 +11,7 @@ Roan/
 ├── PLAN.md                     starting order + proof standards
 ├── docs/
 │   ├── feature-groups.md       114 concepts, 23 surfaces, two lanes
-│   ├── feature-parity.md      status per feature
+│   ├── feature-parity.md      status per feature (superseded by manager/truth.md)
 │   ├── research/features/      1,024 sourced rows from 23 harnesses
 │   ├── protocol.md + chain.md  frames, chain, append-only, req correlation
 │   ├── invite-flow.md         join v1/v2, hosts list, handshake
