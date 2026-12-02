@@ -36,6 +36,7 @@ import { ModelSheet } from "./components/ModelSheet.js";
 import { TodoSheet } from "./components/TodoSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { AskCard } from "./components/AskCard.js";
+import { TitleBar } from "./components/TitleBar.js";
 import { SideCard } from "./components/SideCard.js";
 import { DoctorCard } from "./components/DoctorCard.js";
 import { AppearancePage } from "./screens/AppearancePage.js";
@@ -587,64 +588,19 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   return (
     <div className={railExpanded ? "app" : "app app--rail-collapsed"}>
-      <header className="titlebar" data-tauri-drag-region>
-        {inSettingsSubpage ? (
-          <button
-            type="button"
-            className="titlebar__menu"
-            aria-label="Back"
-            onClick={() => setSettingsPage("menu")}
-          >
-            ‹
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="titlebar__menu titlebar__menu--drawer"
-            aria-label="Menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            ☰
-          </button>
-        )}
-        <button
-          type="button"
-          className="titlebar__railtoggle"
-          aria-label={railExpanded ? "Hide sidebar" : "Show sidebar"}
-          aria-expanded={railExpanded}
-          aria-controls="rail"
-          onClick={toggleRail}
-        >
-          ☰
-        </button>
-        <span className="titlebar__title" data-tauri-drag-region>
-          {pageTitle}
-        </span>
-        <button
-          type="button"
-          className={
-            effort === "high"
-              ? "titlebar__effort titlebar__effort--high"
-              : effort === "low"
-                ? "titlebar__effort titlebar__effort--low"
-                : "titlebar__effort"
-          }
-          aria-label={`Thinking effort: ${effort ?? "normal"} — tap to change`}
-          title={`Thinking effort: ${effort ?? "normal"} (low, normal, high)`}
-          onClick={() => setSheetOpen(true)}
-        >
-          <span aria-hidden="true">◐</span>
-        </button>
-        <button
-          type="button"
-          className="titlebar__model"
-          onClick={() => setSheetOpen(true)}
-          title={`${snapshot.provider ?? "no provider"} — tap to switch`}
-        >
-          {shownModel ?? "Select a model"}
-        </button>
-      </header>
+      <TitleBar
+        pageTitle={pageTitle}
+        inSettingsSubpage={inSettingsSubpage}
+        menuOpen={menuOpen}
+        railExpanded={railExpanded}
+        effort={effort}
+        provider={snapshot.provider}
+        shownModel={shownModel}
+        onBack={() => setSettingsPage("menu")}
+        onToggleMenu={() => setMenuOpen((open) => !open)}
+        onToggleRail={toggleRail}
+        onOpenSheet={() => setSheetOpen(true)}
+      />
 
       <ConnectionBanner status={snapshot.status} reason={snapshot.error} onRetry={retryConnection} />
       <CommandPalette actions={paletteActions} onRun={runPalette} />
