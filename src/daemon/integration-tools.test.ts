@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { createChartTool, createGenerationTool, createResearchTool, createWebhookTool, GENERATED_DIR } from "./integration-tools.js";
+import {
+  createChartTool,
+  createGenerationTool,
+  createGithubTools,
+  createResearchTool,
+  createWebhookTool,
+  GENERATED_DIR,
+} from "./integration-tools.js";
 import { generationRegistry } from "../generate/runtime.js";
 
 /** A provider that answers with three bytes and a mime type, no network. */
@@ -73,4 +80,39 @@ test("send_webhook explains what is missing instead of pretending", async () => 
   await assert.rejects(() => tool.run({ event: "ping" }, { cwd: "/tmp" }), /no webhook configured/);
   const keyless = createWebhookTool(async () => ({ url: "https://example.com/hook" }));
   await assert.rejects(() => keyless.run({ event: "ping" }, { cwd: "/tmp" }), /secret is missing/);
+});
+
+test("github tools explain a missing token and read with one", async (t) => {
+  const withoutToken = createGithubTools(async () => null);
+  const issuesTool = withoutToken.find((tool) => tool.name === "github_issues");
+  assert.ok(issuesTool);
+  await assert.rejects(() => issuesTool.run({ repo: "owner/repo" }, { cwd: "/tmp" }), /no GitHub token/);
+
+  // A fake GitHub, so the wrapper is proven without network.
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes("/issues")) {
+      return new Response(
+        JSON.stringify([{ number: 7, title: "Fix login", state: "open", user: { login: "me" }, labels: [{ name: "bug" }], html_url: "https://github.com/o/r/issues/7" }]),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ path: "README.md", encoding: "base64", content: Buffer.from("# hi\n").toString("base64"), sha: "x", size: 5 }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  const withToken = createGithubTools(async () => ({ token: "ghp_test" }));
+  const list = withToken.find((tool) => tool.name === "github_issues");
+  const file = withToken.find((tool) => tool.name === "github_file");
+  assert.ok(list && file);
+  const listing = await list.run({ repo: "owner/repo" }, { cwd: "/tmp" });
+  assert.match(listing, /#7 \[open\] Fix login \(bug\)/);
+  const content = await file.run({ repo: "owner/repo", path: "README.md" }, { cwd: "/tmp" });
+  assert.match(content, /# hi/);
 });

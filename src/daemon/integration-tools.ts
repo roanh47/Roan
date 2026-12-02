@@ -7,6 +7,7 @@ import { isGeneratedBytes, type GenerationConfig, type GenerationKind } from "..
 import { runExtract, runSearch } from "../web/runtime.js";
 import { sendWebhook } from "../webhooks/dispatch.js";
 import { chartMarkdown, parseChartSpec, type ChartType } from "../charts/spec.js";
+import { getFile, listIssues } from "../connectors/github.js";
 
 /**
  * The integration tools: things the model can do that are not files, shell or
@@ -220,4 +221,71 @@ export function createChartTool(): Tool {
       return chartMarkdown(parsed.spec);
     },
   };
+}
+
+/** The GitHub token a tool reads from `<home>/github.json` (synced, rule 9). */
+export interface GithubSettings {
+  readonly token?: string;
+}
+
+/**
+ * Read-only GitHub tools: the issue list and one file from a repository. The
+ * token travels with the env like every other sign-in (rule 9); nothing here
+ * writes to GitHub.
+ */
+export function createGithubTools(loadSettings: () => Promise<GithubSettings | null>): readonly Tool[] {
+  const token = async (): Promise<string> => {
+    const settings = await loadSettings();
+    if (settings === null || typeof settings.token !== "string" || settings.token.trim() === "") {
+      throw new Error("no GitHub token: add { \"token\": \"...\" } to github.json");
+    }
+    return settings.token.trim();
+  };
+
+  const issues: Tool = {
+    name: "github_issues",
+    description: "List issues of a GitHub repository (read-only). Pull requests are filtered out.",
+    parameters: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "owner/repo or a github.com URL" },
+        state: { type: "string", enum: ["open", "closed", "all"], description: "Default open" },
+      },
+      required: ["repo"],
+    },
+    async run(args) {
+      const repo = required(args, "repo");
+      const state = optionalString(args, "state");
+      if (state !== undefined && state !== "open" && state !== "closed" && state !== "all") {
+        throw new Error('state must be "open", "closed" or "all"');
+      }
+      const result = await listIssues(await token(), repo, state ?? "open");
+      if (result.issues.length === 0) return `(${state ?? "open"} issues: none)`;
+      return result.issues
+        .map((issue) => `#${String(issue.number)} [${issue.state}] ${issue.title}${issue.labels.length > 0 ? ` (${issue.labels.join(", ")})` : ""}`)
+        .join("\n");
+    },
+  };
+
+  const file: Tool = {
+    name: "github_file",
+    description: "Read one text file from a GitHub repository's default branch (read-only).",
+    parameters: {
+      type: "object",
+      properties: {
+        repo: { type: "string", description: "owner/repo or a github.com URL" },
+        path: { type: "string", description: "File path inside the repository" },
+      },
+      required: ["repo", "path"],
+    },
+    async run(args) {
+      const repo = required(args, "repo");
+      const path = required(args, "path");
+      const result = await getFile(await token(), repo, path);
+      if (result.file.content === null) return `(no text content returned for ${result.file.path}; the file may be binary or too large)`;
+      return `--- ${result.file.path} ---\n${result.file.content}`;
+    },
+  };
+
+  return [issues, file];
 }

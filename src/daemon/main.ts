@@ -23,7 +23,13 @@ import { createHash } from "node:crypto";
 import type { Logger } from "../sync/types.js";
 import { Presence } from "../sync/presence.js";
 import { runTurn } from "./turn-runner.js";
-import { createChartTool, createGenerationTool, createResearchTool, createWebhookTool } from "./integration-tools.js";
+import {
+  createChartTool,
+  createGenerationTool,
+  createGithubTools,
+  createResearchTool,
+  createWebhookTool,
+} from "./integration-tools.js";
 import { loadBundledGenerationPlugins } from "../generate/bundled.js";
 import { generationRegistry } from "../generate/runtime.js";
 import { loadGenerateConfig, setGenerateConfigSource } from "../generate/config.js";
@@ -1122,6 +1128,15 @@ async function main(): Promise<void> {
       createResearchTool(askModel),
       createGenerationTool("image", () => loadGenerateConfig(paths.home, settings.apiKey)),
       createChartTool(),
+      ...createGithubTools(async () => {
+        try {
+          const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "github.json"), "utf8"));
+          const value = (raw as { token?: unknown } | null)?.token;
+          return { ...(typeof value === "string" ? { token: value } : {}) };
+        } catch {
+          return null;
+        }
+      }),
       createWebhookTool(async () => {
         try {
           const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "webhooks.json"), "utf8"));

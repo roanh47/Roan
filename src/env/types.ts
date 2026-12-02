@@ -30,6 +30,7 @@ export const ENV_ROOT_FILES = [
   "policy.json",
   "webhooks.json",
   "generate.json",
+  "github.json",
 ] as const;
 
 /** Root directories of the agent home that belong to the env. */
