@@ -66,6 +66,8 @@ export interface DaemonState {
   readonly model?: string;
   readonly provider?: string;
   readonly sessions?: readonly { readonly id: string; readonly title: string; readonly messages: number }[];
+  /** Conversations the owner archived: still in the chain, hidden from the drawer. */
+  readonly archivedSessions?: readonly { readonly id: string; readonly title: string; readonly messages: number }[];
   readonly activeSession?: string | null;
 }
 

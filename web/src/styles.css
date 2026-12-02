@@ -2473,3 +2473,36 @@ pre {
   text-transform: uppercase;
   color: var(--faint);
 }
+
+/* Temporary chats and the archived drawer section. */
+.rail__new--temporary {
+  margin-top: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.rail__archived {
+  margin-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  padding-top: 10px;
+}
+
+.rail__archivetoggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.rail__session--archived {
+  color: var(--faint);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

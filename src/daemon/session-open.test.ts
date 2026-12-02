@@ -17,7 +17,7 @@ import { openSession } from "./session-open.js";
  * and on every other one.
  */
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const NODE = "node-self";
 
 /** The chat `onCreate` leaves behind, so the drawer is never empty. */
@@ -68,7 +68,7 @@ test("two new chats get two ids, and one after a message gets a third", () => {
       node: NODE,
       ts: 2,
       type: "message",
-      data: { text: "hoi", session: second.id },
+      data: { text: "hi", session: second.id },
     });
 
     const third = openSession(store, CHAIN, NODE, issued, { reuseEmpty: true, newId });
@@ -104,7 +104,7 @@ test("a chat with a message is never adopted", () => {
       node: NODE,
       ts: 2,
       type: "message",
-      data: { text: "hoi", session: "seed-chat" },
+      data: { text: "hi", session: "seed-chat" },
     });
     const opened = openSession(store, CHAIN, NODE, new Set<string>(), {
       reuseEmpty: true,
@@ -268,7 +268,7 @@ test("two new chats over the socket answer with two different ids, and a third a
       node: NODE,
       ts: 20,
       type: "message",
-      data: { text: "hoi", session: second },
+      data: { text: "hi", session: second },
     });
 
     await ask(3);
@@ -287,4 +287,28 @@ test("two new chats over the socket answer with two different ids, and a third a
     await server.close();
     store.close();
   }
+});
+
+test("a temporary chat is a session event with ephemeral: true and ends when another starts", () => {
+  const store = createdChain();
+  const issued = new Set<string>();
+  const nextId = counter();
+  const temporary = openSession(store, CHAIN, NODE, issued, {
+    ephemeral: true,
+    newId: nextId,
+  });
+  assert.equal(temporary.created, true);
+  const events = store.read(CHAIN);
+  const written = events.filter((event) => event.type === "session").at(-1);
+  assert.ok(written);
+  assert.equal((written.data as { ephemeral?: boolean }).ephemeral, true);
+
+  // While it is the newest conversation it is what you are in; starting another
+  // one ends it, which is the whole promise of a temporary chat.
+  assert.ok(sessionIds(store).includes(temporary.id));
+  openSession(store, CHAIN, NODE, issued, { title: "Next", newId: nextId });
+  const folded = readSessions(store.read(CHAIN));
+  assert.ok(!folded.sessions.some((entry) => entry.id === temporary.id));
+  assert.ok(!folded.archived.some((entry) => entry.id === temporary.id));
+  assert.ok(!folded.all.some((entry) => entry.id === temporary.id));
 });

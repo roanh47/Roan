@@ -83,8 +83,21 @@ export interface DaemonStateFrame {
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number }[];
+    archivedSessions?: { id: string; title: string; messages: number }[];
     activeSession?: string | null;
-    sync?: { targetHead: number | null; upToDate: boolean };
+    sync?: {
+      targetHead: number | null;
+      upToDate: boolean;
+      peers?: readonly {
+        node: string;
+        endpoint: string;
+        direction: "inbound" | "outbound";
+        connected: boolean;
+        head: number | null;
+        lastSeen: number | null;
+        status: string;
+      }[];
+    };
   };
 }
 
@@ -192,6 +205,8 @@ export interface ChainSnapshot {
   invite: string | null;
   /** Conversations in this chain, oldest first. */
   sessions: readonly SessionSummary[];
+  /** Conversations the owner archived: still in the chain, out of the drawer. */
+  archivedSessions: readonly SessionSummary[];
   /** The conversation this device is looking at. */
   activeSession: string | null;
   /** Nodes currently connected to this daemon. */
@@ -387,6 +402,12 @@ export function parseFrame(raw: unknown): ServerFrame | null {
             typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string")
           .map((s) => ({ id: s.id, title: s.title, messages: s.messages }))
       : undefined;
+    const archivedSessions = Array.isArray(data.archivedSessions)
+      ? data.archivedSessions
+          .filter((s): s is { id: string; title: string; messages: number } =>
+            typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string")
+          .map((s) => ({ id: s.id, title: s.title, messages: s.messages }))
+      : undefined;
     const activeSession = typeof data.activeSession === "string" ? data.activeSession : null;
     const model = typeof data.model === "string" ? data.model : undefined;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
@@ -428,6 +449,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(peers !== undefined ? { peers } : {}),
         ...(nodes !== undefined ? { nodes } : {}),
         ...(sessions !== undefined ? { sessions } : {}),
+        ...(archivedSessions !== undefined ? { archivedSessions } : {}),
         ...(sync !== undefined ? { sync } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(provider !== undefined ? { provider } : {}),
@@ -607,6 +629,7 @@ export class ChainClient {
       error: null,
       invite: null,
       sessions: [],
+      archivedSessions: [],
       peers: [],
       nodes: [],
       activeSession: null,
@@ -692,8 +715,18 @@ export class ChainClient {
   }
 
   /** Starts a conversation without touching the one you were in. */
-  newSession(title?: string): void {
-    this.send({ t: "new_session", ...(title !== undefined ? { title } : {}) });
+  newSession(title?: string, ephemeral = false): void {
+    this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
+  }
+
+  /** Hides a conversation from the drawer; the events stay in the chain. */
+  archiveSession(id: string, archived = true): Promise<unknown> {
+    return this.request("session_archive", { id, archived });
+  }
+
+  /** Tombstones a conversation; it is never shown again. */
+  deleteSession(id: string): Promise<unknown> {
+    return this.request("session_delete", { id });
   }
 
   /** Names a conversation differently; appended, never rewriting history. */
@@ -884,6 +917,9 @@ export class ChainClient {
           ? { invite: frame.data.invite }
           : {}),
         ...(frame.data.sessions !== undefined ? { sessions: frame.data.sessions } : {}),
+        ...(frame.data.archivedSessions !== undefined
+          ? { archivedSessions: frame.data.archivedSessions }
+          : {}),
         ...(frame.data.peers !== undefined ? { peers: frame.data.peers } : {}),
         ...(frame.data.nodes !== undefined ? { nodes: frame.data.nodes } : {}),
         ...(frame.data.sync !== undefined ? { sync: frame.data.sync } : {}),

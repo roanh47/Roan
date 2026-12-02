@@ -380,6 +380,14 @@ async function main(): Promise<void> {
               messages: s.messages,
               ...(s.ephemeral ? { ephemeral: true } : {}),
             })),
+      archivedSessions:
+        session === null
+          ? []
+          : readSessions(session.store.read(session.identity.chainId, 1, 10_000)).archived.map((s) => ({
+              id: s.id,
+              title: s.title,
+              messages: s.messages,
+            })),
       activeSession:
         session === null
           ? null
@@ -1147,7 +1155,11 @@ async function main(): Promise<void> {
    */
   const newSessionIssued = new Set<string>();
 
-  const startSession = (title?: string, branchOf?: { session: string; seq: number }): string | null => {
+  const startSession = (
+    title?: string,
+    branchOf?: { session: string; seq: number },
+    ephemeral?: boolean,
+  ): string | null => {
     if (session === null) return null;
     const current = session;
     return openSession(
@@ -1158,12 +1170,13 @@ async function main(): Promise<void> {
       {
         ...(title === undefined ? {} : { title }),
         ...(branchOf === undefined ? {} : { branchOf }),
+        ...(ephemeral === true ? { ephemeral: true } : {}),
       },
     ).id;
   };
 
   /** A new chat from the app: adopt an untouched one, otherwise start one. */
-  const openNewSession = (title?: string): string | null => {
+  const openNewSession = (title?: string, ephemeral?: boolean): string | null => {
     if (session === null) return null;
     const current = session;
     const opened = openSession(
@@ -1171,10 +1184,12 @@ async function main(): Promise<void> {
       current.identity.chainId,
       current.identity.nodeId,
       newSessionIssued,
-      {
-        ...(title === undefined ? {} : { title }),
-        reuseEmpty: true,
-      },
+      ephemeral === true
+        ? { ...(title === undefined ? {} : { title }), ephemeral: true }
+        : {
+            ...(title === undefined ? {} : { title }),
+            reuseEmpty: true,
+          },
     );
     if (opened.event !== null) control?.broadcast({ t: "append", event: opened.event });
     log(`session: ${opened.created ? "started" : "adopted"} ${opened.id.slice(0, 8)}`);
@@ -2918,8 +2933,8 @@ async function main(): Promise<void> {
       }
       return { ok: true as const };
     },
-    onNewSession: (title?: string) => {
-      const id = openNewSession(title);
+    onNewSession: (title?: string, ephemeral?: boolean) => {
+      const id = openNewSession(title, ephemeral);
       return id;
     },
     onCreate,

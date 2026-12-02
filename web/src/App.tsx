@@ -201,6 +201,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const [sessionQuery, setSessionQuery] = useState("");
   /** The chat being renamed, with its draft title; null when not editing. */
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   /** Where the last export landed, shown until the next thing happens. */
   const [exportNote, setExportNote] = useState<string | null>(null);
   /** Text the Android share sheet parked for us, with a fresh stamp per share. */
@@ -666,6 +667,18 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         >
           ＋ New chat
         </button>
+        <button
+          type="button"
+          className="rail__new rail__new--temporary"
+          disabled={disabled}
+          title="A chat that ends when you start another one; it is not kept in history"
+          onClick={() => {
+            client.newSession(undefined, true);
+            setView("chat");
+          }}
+        >
+          ◌ Temporary chat
+        </button>
 
         <input
           ref={searchRef}
@@ -754,11 +767,84 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
                       >
                         ⤓
                       </button>
+                      <button
+                        type="button"
+                        className="rail__edit"
+                        aria-label={`Archive ${session.title}`}
+                        title="Archive"
+                        onClick={() => {
+                          void client.archiveSession(session.id);
+                        }}
+                      >
+                        ▣
+                      </button>
+                      <button
+                        type="button"
+                        className="rail__edit"
+                        aria-label={`Delete ${session.title}`}
+                        title="Delete"
+                        onClick={() => {
+                          if (confirm(`Delete "${session.title}"? It cannot be undone.`)) {
+                            void client.deleteSession(session.id);
+                          }
+                        }}
+                      >
+                        ✕
+                      </button>
                     </div>
                   )}
                 </li>
               ))}
           </ul>
+          {snapshot.archivedSessions.length > 0 ? (
+            <div className="rail__archived">
+              <button
+                type="button"
+                className="rail__archivetoggle"
+                aria-expanded={showArchived}
+                onClick={() => setShowArchived((value) => !value)}
+              >
+                {showArchived ? "Hide archived" : `Archived (${String(snapshot.archivedSessions.length)})`}
+              </button>
+              {showArchived ? (
+                <ul className="rail__list">
+                  {snapshot.archivedSessions.map((session) => (
+                    <li key={session.id}>
+                      <div className="rail__row">
+                        <span className="rail__session rail__session--archived" title={session.title}>
+                          {session.title}
+                        </span>
+                        <button
+                          type="button"
+                          className="rail__edit"
+                          aria-label={`Unarchive ${session.title}`}
+                          title="Unarchive"
+                          onClick={() => {
+                            void client.archiveSession(session.id, false);
+                          }}
+                        >
+                          ↺
+                        </button>
+                        <button
+                          type="button"
+                          className="rail__edit"
+                          aria-label={`Delete ${session.title}`}
+                          title="Delete"
+                          onClick={() => {
+                            if (confirm(`Delete "${session.title}"? It cannot be undone.`)) {
+                              void client.deleteSession(session.id);
+                            }
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <button

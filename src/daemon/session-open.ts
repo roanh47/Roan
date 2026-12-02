@@ -37,6 +37,11 @@ export interface OpenSessionOptions {
    * the caller is asking for something specific to live in it.
    */
   readonly reuseEmpty?: boolean;
+  /**
+   * A temporary conversation: it ends when another conversation starts and is
+   * never listed as history. The events stay in the chain.
+   */
+  readonly ephemeral?: boolean;
   /** Test seam for the id generator; defaults to a random uuid. */
   readonly newId?: () => string;
 }
@@ -85,6 +90,7 @@ export function openSession(
     data: {
       id,
       title: options.title ?? `Conversation ${String(index.sessions.length + 1)}`,
+      ...(options.ephemeral === true ? { ephemeral: true } : {}),
       ...(options.branchOf === undefined ? {} : { branchOf: options.branchOf }),
     },
   });
