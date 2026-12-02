@@ -1,3 +1,6 @@
+> **Superseded (2026-12-02):** this matrix is history. The single status
+> list is [docs/manager/truth.md](../manager/truth.md), checked against the tree.
+
 # 0.0.23 — orchestrator-ledger
 
 Status per feature. Updated after every wave; a stopped run resumes here.
