@@ -89,6 +89,7 @@ export interface DaemonStateFrame {
     sync?: {
       targetHead: number | null;
       upToDate: boolean;
+      grants?: readonly { node: string; enabled: boolean }[];
       test?: {
         probe: { id: string; seq: number; at: number; by: string };
         nodes: readonly {
@@ -249,6 +250,7 @@ export interface ChainSnapshot {
   sync?: {
     targetHead: number | null;
     upToDate: boolean;
+    grants?: readonly { node: string; enabled: boolean }[];
     test?: SyncTestReport;
     peers?: readonly SyncPeerLink[];
   };
@@ -504,6 +506,18 @@ export function parseFrame(raw: unknown): ServerFrame | null {
             status: typeof entry["status"] === "string" ? entry["status"] : "unknown",
           }))
       : undefined;
+    const rawGrants = (rawSync as { grants?: unknown } | null)?.grants;
+    const grants = Array.isArray(rawGrants)
+      ? rawGrants
+          .filter(
+            (entry): entry is { node: string; enabled: boolean } =>
+              typeof entry === "object" &&
+              entry !== null &&
+              typeof (entry as { node?: unknown }).node === "string" &&
+              typeof (entry as { enabled?: unknown }).enabled === "boolean",
+          )
+          .map((entry) => ({ node: entry.node, enabled: entry.enabled }))
+      : undefined;
     const rawTest = (rawSync as { test?: unknown } | null)?.test;
     const test =
       typeof rawTest === "object" && rawTest !== null
@@ -526,6 +540,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
                 ? ((rawSync as { targetHead: number }).targetHead)
                 : null,
             upToDate: (rawSync as { upToDate?: unknown }).upToDate === true,
+            ...(grants === undefined ? {} : { grants }),
             ...(test === undefined ? {} : { test }),
             ...(syncPeers === undefined ? {} : { peers: syncPeers }),
           }
@@ -811,6 +826,11 @@ export class ChainClient {
   /** Starts a conversation without touching the one you were in. */
   newSession(title?: string, ephemeral = false): void {
     this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
+  }
+
+  /** Allows or revokes another device asking this one for allowlisted commands. */
+  grantDevice(node: string, enabled: boolean): Promise<unknown> {
+    return this.request("device_grant", { node, enabled });
   }
 
   /** Answers the agent's pending question; an empty answer means skip. */

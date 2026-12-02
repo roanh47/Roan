@@ -1160,6 +1160,7 @@ function DevicesPage({
           // The daemon knows best (it reports self as live); peers are the fallback.
           const live = entry.live ?? (snapshot.peers.includes(entry.node) || snapshot.peers.includes(entry.name));
           const here = entry.node === snapshot.node;
+          const granted = snapshot.sync?.grants?.find((grant) => grant.node === entry.node)?.enabled === true;
           return (
             <li key={entry.node} className="sync__node">
               {renamingNode !== null && renamingNode.id === entry.node ? (
@@ -1195,6 +1196,25 @@ function DevicesPage({
                   >
                     ✎
                   </button>
+                  {here ? null : (
+                    <button
+                      type="button"
+                      className="rail__edit"
+                      aria-label={
+                        granted
+                          ? `Revoke command access for ${entry.name}`
+                          : `Allow read-only commands from ${entry.name}`
+                      }
+                      title={
+                        granted
+                          ? "This device may ask me for read-only commands; tap to revoke"
+                          : "Allow this device to ask me for read-only commands"
+                      }
+                      onClick={() => void client.grantDevice(entry.node, !granted)}
+                    >
+                      {granted ? "🔓" : "🔒"}
+                    </button>
+                  )}
                 </>
               )}
             </li>

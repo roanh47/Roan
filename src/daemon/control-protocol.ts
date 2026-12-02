@@ -65,6 +65,8 @@ export interface DaemonState {
       readonly pending: readonly string[];
       readonly ok: boolean;
     };
+    /** Device-control grants: which nodes this device lets ask it for commands. */
+    readonly grants?: readonly { readonly node: string; readonly enabled: boolean }[];
     /** Every peer link, both directions: what the Sync screen shows per device. */
     readonly peers?: readonly {
       readonly node: string;

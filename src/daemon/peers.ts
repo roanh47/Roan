@@ -490,6 +490,30 @@ export function reconnectPeers(): number {
   return count;
 }
 
+/**
+ * Sends one device request to a peer over whichever live link reaches it.
+ * The answer comes back as a `device_result` chain event (the receiver writes
+ * it), so the caller correlates on the chain, not on this socket.
+ */
+export function sendDeviceRequest(
+  targetNode: string,
+  command: string,
+  chain: string,
+): { sent: boolean; via?: "inbound" | "outbound"; reason?: string } {
+  const current = state;
+  if (current === null) return { sent: false, reason: "peering is not running" };
+  const frame = { t: "device_req", chain, node: targetNode, command } as WireFrame;
+  for (const link of current.inbound.values()) {
+    if (link.node !== targetNode) continue;
+    if (link.peer.send(frame)) return { sent: true, via: "inbound" };
+  }
+  for (const link of current.outbound.values()) {
+    if ((link.client.peerNode ?? link.label) !== targetNode) continue;
+    if (link.client.send(frame)) return { sent: true, via: "outbound" };
+  }
+  return { sent: false, reason: "no live link to that device" };
+}
+
 /** One live-or-recent peer link, for the Sync screen. */
 export interface PeerLinkStatus {
   readonly node: string;

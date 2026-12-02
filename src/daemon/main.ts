@@ -14,8 +14,10 @@ import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { ChainNodeStore } from "./peer-store.js";
-import { addPeer, peerLinks, peers as peerList, PEER_PATH, reconnectPeers, startPeers, stopPeers } from "./peers.js";
+import { addPeer, peerLinks, peers as peerList, PEER_PATH, reconnectPeers, sendDeviceRequest, startPeers, stopPeers } from "./peers.js";
 import { testReport } from "./sync-test.js";
+import { grantsFromEvents } from "../sync/device-control.js";
+import { createDeviceTool } from "../tools/device-tools.js";
 import { probe, startDiscovery, tailscaleHosts } from "./discovery.js";
 import { foldNodeRoster, nodesFromEvents, readNodes } from "../chain/nodes.js";
 import os from "node:os";
@@ -440,6 +442,7 @@ async function main(): Promise<void> {
               upToDate:
                 syncTargetHead === null || session.store.head(session.identity.chainId) >= syncTargetHead,
               peers: peerLinks(),
+              grants: [...grantsFromEvents(session.store.read(session.identity.chainId, 1, 100_000)).values()],
               ...(() => {
                 const events = session.store.read(session.identity.chainId, 1, 100_000);
                 const roster = nodesFromEvents(events).map((node) => node.node);
@@ -491,6 +494,8 @@ async function main(): Promise<void> {
   const pendingAsks = new Map<string, { resolve: (answer: string | null) => void; timer: NodeJS.Timeout }>();
   /** Set the moment a side question is accepted, before its turn marks itself active. */
   let sideStarting = false;
+  /** Device answers that arrived from the chain, keyed by node and command. */
+  const pendingDeviceResults = new Map<string, (output: string) => void>();
   let activeSteer: SteerInbox | null = null;
   const queueFor = (sessionId: string): MessageQueue => {
     let queue = messageQueues.get(sessionId);
@@ -561,6 +566,21 @@ async function main(): Promise<void> {
         const target = (chainEvent.data as { node?: unknown } | null)?.node;
         if (typeof target === "string" && target === session?.identity.nodeId) {
           void announceNode().catch((error: unknown) => log("node: " + String(error)));
+        }
+      }
+      if (chainEvent.type === "device_result") {
+        const payload = chainEvent.data as { node?: unknown; command?: unknown; accepted?: unknown; output?: unknown; reason?: unknown } | null;
+        const node = typeof payload?.node === "string" ? payload.node : "";
+        const command = typeof payload?.command === "string" ? payload.command : "";
+        const resolve = pendingDeviceResults.get(`${node}|${command}`);
+        if (resolve !== undefined) {
+          resolve(
+            payload?.accepted === true
+              ? typeof payload.output === "string"
+                ? payload.output
+                : ""
+              : `refused: ${typeof payload?.reason === "string" ? payload.reason : "no reason given"}`,
+          );
         }
       }
       if (event.type === "blob") {
@@ -1052,6 +1072,27 @@ async function main(): Promise<void> {
       control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
     });
 
+  /**
+   * Waits for one `device_result` event from the target device. The request
+   * itself went out over a socket; the answer comes back on the chain, so this
+   * resolves even if the link that carried the ask dropped.
+   */
+  const waitDeviceResult = (node: string, command: string, timeoutMs: number): Promise<string> =>
+    new Promise<string>((resolve, reject) => {
+      const key = `${node}|${command}`;
+      const finish = (output: string): void => {
+        pendingDeviceResults.delete(key);
+        clearTimeout(timer);
+        resolve(output);
+      };
+      const timer = setTimeout(() => {
+        pendingDeviceResults.delete(key);
+        reject(new Error(`device ${node} did not answer "${command}" within ${String(Math.round(timeoutMs / 1000))}s`));
+      }, timeoutMs);
+      timer.unref?.();
+      pendingDeviceResults.set(key, finish);
+    });
+
   const toolsForTurn = (
     hooks: HookConfig | null = null,
     hookEnv: Record<string, string> = {},
@@ -1154,6 +1195,14 @@ async function main(): Promise<void> {
       createChartTool(),
       // The missing turn shape: a question that waits for the person.
       createAskUserTool(askOwner),
+      // One read-only command on another device of the chain.
+      createDeviceTool({
+        send: (node, command) =>
+          session === null
+            ? { sent: false, reason: "no chain" }
+            : sendDeviceRequest(node, command, session.identity.chainId),
+        wait: waitDeviceResult,
+      }),
       ...createGithubTools(async () => {
         try {
           const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "github.json"), "utf8"));
@@ -2684,6 +2733,27 @@ async function main(): Promise<void> {
             .finally(() => {
               sideStarting = false;
             });
+          return;
+        }
+        if (kind === "device_grant") {
+          // The owner allows one other device to ask this node for allowlisted,
+          // read-only commands. The grant is a chain event, so it holds on every
+          // device and can be revoked the same way.
+          const current = session;
+          const node = typeof data["node"] === "string" ? data["node"].trim() : "";
+          if (current === null || node.length === 0) {
+            reply({ ok: false, error: "a device grant needs a chain and a node" });
+            return;
+          }
+          const enabled = data["enabled"] !== false;
+          const event = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: "device_grant",
+            data: { node, enabled },
+          });
+          control?.broadcast({ t: "append", event });
+          reply({ ok: true, node, enabled });
           return;
         }
         if (kind === "user_answer") {
