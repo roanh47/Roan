@@ -5,6 +5,8 @@ import { decodeJoinCode } from "./control-protocol.js";
 import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
 import { createDaemonState, peerBind } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
+import { createCronRunner } from "./cron-runner.js";
+import { loadCron } from "../cron/jobs.js";
 import { createReplication } from "./replication.js";
 import { createTurns } from "./turns.js";
 import { createWorkspaceSync } from "./workspace-sync.js";
@@ -91,7 +93,6 @@ import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, readFile as readFileAsync, rm, writeFile as writeFileAsync } from "node:fs/promises";
 import { runHooks, type HookConfig } from "../hooks/run.js";
 import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
-import { dueJobs, loadCron, unparseableSchedule } from "../cron/jobs.js";
 import { isEffortLevel } from "../providers/effort.js";
 import { runMiniRoan } from "./mini.js";
 import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
@@ -385,73 +386,6 @@ async function main(): Promise<void> {
     process.exit(0);
   };
 
-  /**
-   * Scheduled turns. The schedule file is part of the agent, the "when did it
-   * last run" file is not: every device keeps its own, so a job does not fire
-   * twice because two machines are awake.
-   */
-  const cronStatePath = join(paths.workspace, "cron-state.json");
-  const lastRun = new Map<string, number>();
-  let cronTimer: NodeJS.Timeout | null = null;
-  /** A bad schedule is reported once, not every thirty seconds. */
-  const warnedSchedules = new Set<string>();
-
-  const readCronState = async (): Promise<void> => {
-    try {
-      const raw = await readFileAsync(cronStatePath, "utf8");
-      const parsed = JSON.parse(raw) as Record<string, number>;
-      for (const [id, value] of Object.entries(parsed)) if (typeof value === "number") lastRun.set(id, value);
-    } catch {
-      // no runs yet
-    }
-  };
-
-  const tickCron = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    const jobs = await loadCron(paths.home);
-    if (jobs.length === 0) return;
-    // A `schedule` that does not parse is skipped, never rounded to a
-    // near-enough rhythm: one line says which job and why, once.
-    for (const job of unparseableSchedule(jobs)) {
-      if (warnedSchedules.has(job.id)) continue;
-      warnedSchedules.add(job.id);
-      log(`cron: skipping "${job.title}" — cannot parse schedule "${job.schedule ?? ""}"`);
-    }
-    const due = dueJobs(jobs, lastRun, Date.now());
-    for (const job of due) {
-      lastRun.set(job.id, Date.now());
-      await writeFileAsync(cronStatePath, JSON.stringify(Object.fromEntries(lastRun)), "utf8").catch(() => undefined);
-      const existing = readSessions(ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)).sessions.find(
-        (entry) => entry.title === job.title,
-      );
-      const target = existing?.id ?? startSession(job.title);
-      if (target === null || target === undefined) continue;
-      log(`cron: running "${job.title}"`);
-      await runMessage(job.prompt, target);
-    }
-  };
-
-  const startCron = async (): Promise<void> => {
-    if (ctx.session === null) return;
-    await readCronState();
-    await tickCron().catch((error: unknown) => log("cron: " + String(error)));
-    if (cronTimer !== null) return;
-    cronTimer = setInterval(() => {
-      void tickCron().catch((error: unknown) => log("cron: " + String(error)));
-    }, 30_000);
-    cronTimer.unref();
-  };
-
-  // Both loops start here, after their definitions, for a chain that already exists.
-  if (ctx.session !== null) {
-    await env.startEnvLoop();
-    await workspace.startWorkspaceLoop();
-    // The first cron tick uses the session helpers, which are declared below.
-    setTimeout(() => {
-      void startCron().catch((error: unknown) => log("cron: " + String(error)));
-    }, 3_000);
-  }
-
   /** Everything the relay needs, or null before this device has a chain. */
   const relayOptions = (): RelayOptions | null => {
     if (ctx.session === null) return null;
@@ -508,6 +442,17 @@ async function main(): Promise<void> {
     queueFor,
     broadcastQueue,
   } = turns;
+  const cron = createCronRunner(ctx, { startSession, runMessage });
+
+  // Both loops start here, after their definitions, for a chain that already exists.
+  if (ctx.session !== null) {
+    await env.startEnvLoop();
+    await workspace.startWorkspaceLoop();
+    // The first cron tick runs after the turn helpers above are wired.
+    setTimeout(() => {
+      void cron.startCron().catch((error: unknown) => log("cron: " + String(error)));
+    }, 3_000);
+  }
   const onCreate = async (): Promise<ChainResponse> => {
     // Creating twice must not make a second chain: a double tap on the button,
     // or a client that asks again after a reconnect, would otherwise leave this
@@ -531,7 +476,7 @@ async function main(): Promise<void> {
     await startReplication();
     await env.startEnvLoop();
     await workspace.startWorkspaceLoop();
-    await startCron();
+    await cron.startCron();
     // The first conversation exists from the start: an empty session list in
     // the drawer reads as a bug, and every reference app opens a conversation
     // the moment you create an account/chain. It is a placeholder, not a
@@ -587,7 +532,7 @@ async function main(): Promise<void> {
         await workspace.applyChainWorkspace(paths.syncedWorkspace);
         await env.startEnvLoop();
         await workspace.startWorkspaceLoop();
-        await startCron();
+        await cron.startCron();
       })().catch((error: unknown) => log("join: " + String(error)));
     }, 2_500);
     // Every route in the code gets a peer: dead addresses sit idle, the
