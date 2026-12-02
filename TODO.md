@@ -60,6 +60,25 @@ soak is still to run; all of it is inside the 0.1.1 builds.
       relaunch: it should reconnect on its own. The emulator soak covers the
       same code path; the real phone adds real radios and a real tailnet.
 
+## 0.1.2 — the notification bar
+
+A patch release for one real-phone bug, plus the version bump that lets it
+install over 0.1.1.
+
+- [x] **The notification bar sat on top of the app on Android 15.** `targetSdk 37`
+      forces edge-to-edge (`fitsSystemWindows` is ignored there), so the header
+      was drawn under the clock; the `enableEdgeToEdge` call added with the
+      keyboard fix made it visible on every version. Fixed natively: the view
+      that *holds* the webview receives the system-bar insets as padding, so
+      Android lays the app out between the notification bar and the navigation
+      bar — nothing is computed in HTML. The keyboard keeps its own inset path.
+      Reproduced and fixed on the Android 14 emulator with a release build;
+      evidence in `local/evidence/android-insets-*.png`. versionCode 1002 so it
+      installs over 0.1.1.
+- [ ] **Real-phone confirmation.** Install 0.1.2 over 0.1.1: the header must
+      sit below the clock and the composer above the keyboard. The emulator
+      reproduces the layout; the owner's phone is the proof.
+
 ## 0.1.1 — sync that works
 
 A patch release, feature-frozen: two devices on one chain converge and the app

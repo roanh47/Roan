@@ -1,12 +1,9 @@
 package dev.roan
 
 import android.os.Bundle
-import android.graphics.Color
-import android.view.View
 import android.webkit.WebView
-import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
@@ -22,34 +19,47 @@ class MainActivity : TauriActivity() {
     // getIntent() is the launch intent: the service intent above shadows
     // the ambient `intent`, and a share would park nothing.
     takeSharedText(getIntent())
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-    )
+    // Android 15+ forces edge-to-edge for this target SDK, so `fitsSystemWindows`
+    // no longer keeps the app out from under the bars. The webview is inset
+    // natively instead: the system-bar insets become its padding, and the page
+    // is laid out between the notification bar and the navigation bar on every
+    // version — no padding computed in HTML.
+    WindowCompat.setDecorFitsSystemWindows(window, false)
     super.onCreate(savedInstanceState)
   }
 
   /**
-   * The soft keyboard must not sit on top of the composer.
+   * Keeps the page out from under the system bars, and the composer above the
+   * keyboard.
    *
-   * The window is edge-to-edge, so the webview keeps its full height when the
-   * keyboard opens; the inset is handed to the page as a CSS variable and the
-   * footer adds it to its padding. `visualViewport` in the page covers the
-   * desktop and any Android version that resizes the webview instead; the flag
-   * set here tells the page not to count the keyboard twice.
+   * The top inset (notification bar / cutout) and the bottom inset (navigation
+   * bar) pad the webview itself, so the app is laid out between them. When the
+   * keyboard is up, the navigation bar is behind it: the bottom padding goes to
+   * zero and the page gets the keyboard height as `--keyboard-inset`, which its
+   * footer adds to its own padding. `visualViewport` in the page covers the
+   * desktop and any shell that resizes the webview instead.
    */
   override fun onWebViewCreate(webView: WebView) {
-    ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
-      val density = resources.displayMetrics.density
-      val keyboardPx = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-      val cssPx = (keyboardPx / density).toInt()
+    // The insets go on the view that *holds* the webview, not on the webview
+    // itself: a view padded on the inside still measures at its full height,
+    // while padding the container shrinks the child, so the page's 100dvh is
+    // exactly the area between the bars.
+    val holder = window.decorView.findViewById<android.view.View>(android.R.id.content) ?: webView
+    val density = resources.displayMetrics.density
+    ViewCompat.setOnApplyWindowInsetsListener(holder) { view, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      // A keyboard covers the navigation bar; the page is padded for the
+      // keyboard instead, so the two never add up.
+      view.setPadding(0, bars.top, 0, if (ime > 0) 0 else bars.bottom)
+      val keyboard = ((ime - bars.bottom).coerceAtLeast(0) / density).toInt()
       val js = "document.documentElement.dataset.nativeKeyboard='1';" +
-        "document.documentElement.style.setProperty('--keyboard-inset','" + cssPx + "px');" +
-        "window.dispatchEvent(new CustomEvent('roan-keyboard',{detail:{height:" + cssPx + "}}));"
+        "document.documentElement.style.setProperty('--keyboard-inset','" + keyboard + "px');" +
+        "window.dispatchEvent(new CustomEvent('roan-keyboard',{detail:{height:" + keyboard + "}}));"
       webView.evaluateJavascript(js, null)
       insets
     }
-    ViewCompat.requestApplyInsets(webView)
+    ViewCompat.requestApplyInsets(holder)
   }
 
   override fun onNewIntent(intent: android.content.Intent) {

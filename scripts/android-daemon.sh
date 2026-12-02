@@ -248,6 +248,18 @@ if "RoanService" not in text:
     )
 manifest.write_text(text)
 
+# --- manifest: the window resizes for the keyboard ---
+# The app is edge-to-edge (Android 15 forces it at this target SDK) and the
+# webview is padded by the system-bar insets; for the keyboard the window
+# itself resizes, which keeps the composer above it on every version.
+text = manifest.read_text()
+if "windowSoftInputMode" not in text:
+    text = text.replace(
+        'android:name=".MainActivity"',
+        'android:name=".MainActivity"\n            android:windowSoftInputMode="adjustResize"',
+    )
+    manifest.write_text(text)
+
 # --- manifest: the Android share sheet can point at Roan ---
 # ACTION_SEND for plain text; the activity parks the text in a one-slot
 # inbox that the daemon hands over to the app on the next breath.
