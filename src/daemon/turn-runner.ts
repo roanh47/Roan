@@ -128,7 +128,19 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
   const measured: { current: TokenUsage | null } = { current: null };
   const turns = asTurnStore(store, options, () => measured.current);
   const append = (input: AppendInput): Event => {
-    const event = store.append(chain, { id: randomUUID(), node, type: input.type, data: input.data });
+    // Every turn event is tagged with its conversation. The fold can guess the
+    // newest session, but a side question runs beside the parent and a guess
+    // would put its answer in the wrong place; the tag is the fact.
+    const payload = input.data;
+    const tagged =
+      options.session !== undefined &&
+      typeof payload === "object" &&
+      payload !== null &&
+      !Array.isArray(payload) &&
+      !("session" in (payload as Record<string, unknown>))
+        ? { ...(payload as Record<string, unknown>), session: options.session }
+        : payload;
+    const event = store.append(chain, { id: randomUUID(), node, type: input.type, data: tagged });
     options.onAppend(event);
     return event;
   };
