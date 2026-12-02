@@ -50,6 +50,11 @@ soak is still to run; all of it is inside the 0.1.1 builds.
       `versionName 0.1.1`, signed with the pinned certificate
       (`d3bc8758…`), so it installs over 0.1.0 in place.
       https://github.com/roanh47/Roan/releases/tag/v0.1.1
+- **Deferred tools: deliberately not deferred.** `src/tools/deferred.ts` stays
+  the mechanism for MCP-heavy installations (lazy schema resolution); with
+  today's tool count every tool is visible and `tool_search` covers discovery,
+  so nothing is hidden behind it yet. Recorded so it is a decision, not an
+  unknown gap.
 - [ ] **Real-phone confirmation (recommended, not a release blocker).** Install
       the published APK over the existing app, join, Test sync, force-close and
       relaunch: it should reconnect on its own. The emulator soak covers the
