@@ -299,7 +299,7 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 | untrusted blocks, elevation, audit log | `src/safety/{untrusted,elevation,audit-log}.ts` | nothing |
 | signed webhooks out | `src/webhooks/dispatch.ts`, `src/webhooks/sign.ts` | the model's `send_webhook` tool (https-only, signed); no inbound HTTP trigger yet |
 | GitHub connector | `src/connectors/github.ts` | nothing — no route and no tool; the token is read from `secrets/` |
-| device control | `src/sync/device-control.ts` | nothing — no `device_req` frame |
+| device control between own nodes | `src/sync/device-control.ts`, `src/tools/device-tools.ts` | one allowlisted read-only command (`uname -a`, `df -h`, `uptime`, `date`, `git status`) over a peer link; the target runs it only when its chain holds `device_grant {node: <self>, enabled: true}`, and answers with a `device_result` chain event. The Sync page has the lock toggle. |
 | health + diagnostics snapshot | `src/daemon/health.ts`, `src/daemon/diagnostics.ts` | nothing and no test |
 
 **Keys in the chain are the design, not a leak** (section 1): the env carries the

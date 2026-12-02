@@ -1196,25 +1196,25 @@ function DevicesPage({
                   >
                     ✎
                   </button>
-                  {here ? null : (
+                  {here ? (
                     <button
                       type="button"
                       className="rail__edit"
                       aria-label={
                         granted
-                          ? `Revoke command access for ${entry.name}`
-                          : `Allow read-only commands from ${entry.name}`
+                          ? "Stop allowing other devices to run read-only commands here"
+                          : "Allow other devices to run read-only commands here"
                       }
                       title={
                         granted
-                          ? "This device may ask me for read-only commands; tap to revoke"
-                          : "Allow this device to ask me for read-only commands"
+                          ? "Other devices may ask me for allowlisted read-only commands; tap to revoke"
+                          : "Allow the other devices of this chain to ask me for allowlisted read-only commands"
                       }
                       onClick={() => void client.grantDevice(entry.node, !granted)}
                     >
                       {granted ? "🔓" : "🔒"}
                     </button>
-                  )}
+                  ) : null}
                 </>
               )}
             </li>
