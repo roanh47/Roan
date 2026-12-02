@@ -32,6 +32,7 @@ import { GitPanel, type GitChangedFile } from "./panels/GitPanel.js";
 import { CommandPalette, type CommandAction } from "./components/CommandPalette.js";
 import { ImportPanel, type ImportCandidate, type ImportPlanView } from "./panels/ImportPanel.js";
 import { Shortcuts } from "./components/Shortcuts.js";
+import QueueBar from "./components/QueueBar.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
@@ -953,6 +954,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
                 setNotice(error instanceof Error ? error.message : "could not answer the skill proposal");
               });
           }}
+        />
+        <QueueBar
+          queued={snapshot.queued !== null && snapshot.queued.session === activeSession ? snapshot.queued.items : []}
+          onRemove={(index) => void client.removeQueued(index)}
         />
         <Composer
           disabled={disabled}

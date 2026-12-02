@@ -141,7 +141,15 @@ export type ServerFrame =
   | ControlErrorFrame
   | NewSessionFrame
   | StreamFrame
+  | QueueFrame
   | ReplyFrame;
+
+/** Messages waiting for the running turn to end, pushed when the queue changes. */
+export interface QueueFrame {
+  t: "queue";
+  session: string;
+  items: readonly string[];
+}
 
 /** A fragment of the answer or the reasoning, pushed while a turn runs. */
 export interface StreamFrame {
@@ -232,6 +240,11 @@ export interface ChainSnapshot {
     test?: SyncTestReport;
     peers?: readonly SyncPeerLink[];
   };
+  /** Messages queued while a turn runs, for the strip above the composer. */
+  queued: {
+    session: string;
+    items: readonly string[];
+  } | null;
   /** Text a turn is streaming right now; null between turns. */
   stream: {
     session: string | null;
@@ -367,6 +380,12 @@ export function parseFrame(raw: unknown): ServerFrame | null {
   if (value.t === "append") {
     if (!isChainEvent(value.event)) return null;
     return { t: "append", event: value.event };
+  }
+
+  if (value.t === "queue") {
+    if (typeof value.session !== "string") return null;
+    if (!Array.isArray(value.items) || value.items.some((item) => typeof item !== "string")) return null;
+    return { t: "queue", session: value.session, items: value.items as string[] };
   }
 
   if (value.t === "stream") {
@@ -675,6 +694,7 @@ export class ChainClient {
       peers: [],
       nodes: [],
       activeSession: null,
+      queued: null,
       stream: null,
     };
   }
@@ -759,6 +779,11 @@ export class ChainClient {
   /** Starts a conversation without touching the one you were in. */
   newSession(title?: string, ephemeral = false): void {
     this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
+  }
+
+  /** Takes one waiting message back out of the queue by its position. */
+  removeQueued(index: number): Promise<unknown> {
+    return this.request("queue_remove", { index, session: this.snapshot.activeSession ?? undefined });
   }
 
   /** Runs the sync self-test: one probe on the chain and a reconnect of every link. */
@@ -978,6 +1003,11 @@ export class ChainClient {
           ? { activeSession: frame.data.activeSession }
           : {}),
       });
+      return;
+    }
+
+    if (frame.t === "queue") {
+      this.update({ queued: { session: frame.session, items: frame.items } });
       return;
     }
 

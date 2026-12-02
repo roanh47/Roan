@@ -114,7 +114,8 @@ export interface ControlServer {
  */
 export type ControlPush =
   | TransportFrame
-  | { readonly t: "stream"; readonly session: string | null; readonly kind: "assistant" | "reasoning"; readonly text: string };
+  | { readonly t: "stream"; readonly session: string | null; readonly kind: "assistant" | "reasoning"; readonly text: string }
+  | { readonly t: "queue"; readonly session: string; readonly items: readonly string[] };
 
 /** A polite refusal on a socket that was about to become a WebSocket. */
 function refuseUpgrade(socket: Duplex, status: number, reason: string, body: string): void {

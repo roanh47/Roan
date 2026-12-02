@@ -106,3 +106,17 @@ describe("stream frames", () => {
     expect(parseFrame(JSON.stringify({ t: "stream", kind: "assistant", text: "" }))).toBeNull();
   });
 });
+
+describe("queue frames", () => {
+  test("a queue update parses with its session and items", () => {
+    expect(parseFrame(JSON.stringify({ t: "queue", session: "s1", items: ["one", "two"] }))).toEqual({
+      t: "queue",
+      session: "s1",
+      items: ["one", "two"],
+    });
+  });
+
+  test("a non-string item is refused rather than shown", () => {
+    expect(parseFrame(JSON.stringify({ t: "queue", session: "s1", items: ["ok", 3] }))).toBeNull();
+  });
+});

@@ -58,6 +58,7 @@ import { foldFacts } from "../memory/distil.js";
 import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
 import { approvePlan, planModeEnabled, planModeEvent } from "./plan.js";
 import { createSteerInbox, type SteerInbox } from "../turn/index.js";
+import { MessageQueue } from "../side/queue.js";
 import { chat } from "../provider.js";
 import { discoverInstructionFiles } from "../import/discover.js";
 import { toSnapshotEntries } from "../import/parse.js";
@@ -475,7 +476,20 @@ async function main(): Promise<void> {
   let control: Awaited<ReturnType<typeof startControlServer>> | null = null;
   /** The turn in flight, so "stop" has something to abort. */
   let activeTurn: AbortController | null = null;
+  /** Messages typed while a turn runs: one queue per conversation, FIFO. */
+  const messageQueues = new Map<string, MessageQueue>();
   let activeSteer: SteerInbox | null = null;
+  const queueFor = (sessionId: string): MessageQueue => {
+    let queue = messageQueues.get(sessionId);
+    if (queue === undefined) {
+      queue = new MessageQueue();
+      messageQueues.set(sessionId, queue);
+    }
+    return queue;
+  };
+  const broadcastQueue = (sessionId: string): void => {
+    control?.broadcast({ t: "queue", session: sessionId, items: messageQueues.get(sessionId)?.toArray() ?? [] });
+  };
   let replicating = false;
 
   /**
@@ -1289,6 +1303,15 @@ async function main(): Promise<void> {
     const current = session;
     const sessionId = resolveSession(wanted) ?? startSession(text.slice(0, 60));
     if (sessionId === null) return;
+    // A turn owns the chain until it ends. Typing while it runs is not an
+    // error: the message waits in order and starts as soon as this turn is
+    // done, which is what the queue strip above the composer shows.
+    if (activeTurn !== null) {
+      if (image !== undefined) log("queue: a photo cannot wait in the queue; it was not sent");
+      queueFor(sessionId).enqueue(text);
+      broadcastQueue(sessionId);
+      return;
+    }
     // A slash command the chain defines becomes its prompt here: `text` in
     // the event is what the model reads, `typed` is what the owner wrote.
     const resolved = resolveMessage(text, current.store.read(current.identity.chainId, 1, 100_000));
@@ -1493,6 +1516,15 @@ async function main(): Promise<void> {
       await writeMemoryMd(paths.home, foldMemoryMd(current.store.read(current.identity.chainId, 1, 100_000)));
     } catch (error) {
       log(`memory: distil failed: ${String(error)}`);
+    }
+    // The turn is over and the lock is free: hand over the oldest queued
+    // message. One at a time, in order; the strip updates as it leaves.
+    const nextQueued = queueFor(sessionId).shift();
+    if (nextQueued !== undefined) {
+      broadcastQueue(sessionId);
+      setTimeout(() => {
+        void runMessage(nextQueued, sessionId).catch((error: unknown) => log("queue: " + String(error)));
+      }, 0);
     }
   };
 
@@ -2552,6 +2584,23 @@ async function main(): Promise<void> {
             }).catch(() => undefined);
           }
           reply({ ok: true, model: saved.model, baseUrl: saved.baseUrl });
+          return;
+        }
+        if (kind === "queue_remove") {
+          const current = session;
+          if (current === null) {
+            reply({ ok: false, error: "no chain" });
+            return;
+          }
+          const wanted = typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
+          const index = typeof data["index"] === "number" ? data["index"] : Number.NaN;
+          if (wanted === null) {
+            reply({ ok: false, error: "no conversation" });
+            return;
+          }
+          const removed = queueFor(wanted).removeAt(index);
+          broadcastQueue(wanted);
+          reply({ ok: removed !== undefined, removed: removed ?? null });
           return;
         }
         if (kind === "sync_test") {
