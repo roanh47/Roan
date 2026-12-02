@@ -71,6 +71,7 @@ const EVENT_TYPES = {
   goal_update: true,
   memory: true,
   plan_mode: true,
+  session_model: true,
   cron_job: true,
   command: true,
   reasoning: true,

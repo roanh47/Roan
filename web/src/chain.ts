@@ -831,6 +831,11 @@ export class ChainClient {
     this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
   }
 
+  /** Picks the model one conversation answers with (not the whole chain). */
+  setSessionModel(session: string, model: string): Promise<unknown> {
+    return this.request("session_model_set", { session, model });
+  }
+
   /** Allows or revokes another device asking this one for allowlisted commands. */
   grantDevice(node: string, enabled: boolean): Promise<unknown> {
     return this.request("device_grant", { node, enabled });

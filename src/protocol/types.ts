@@ -53,6 +53,8 @@ export type EventType =
   | "memory"
   /** A conversation is in read-only plan mode until the plan is approved. */
   | "plan_mode"
+  /** One conversation answers with a different model; newest event wins. */
+  | "session_model"
   /** A scheduled task: schedule, prompt, enabled. */
   | "cron_job"
   /** A user-defined slash command: name, prompt, tombstone. */

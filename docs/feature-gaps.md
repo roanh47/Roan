@@ -73,7 +73,7 @@ The file libraries exist (§2). These are the parts with no implementation at al
 
 | Feature | Who has it | Evidence |
 |---|---|---|
-| Per-conversation model | opencode, Antigravity, ChatGPT | `model_set` writes one model for the device |
+| ~~Per-conversation model~~ | opencode, Antigravity, ChatGPT | **done in 0.1.5**: `session_model` event, folded before every turn; the model sheet writes it for the conversation, the default stays a setting |
 | Cross-provider fallback | OpenClaw | retry reuses the same provider config (`turn-runner.ts`) |
 | Google thought parts as reasoning | Gemini, Gemini CLI | Gemini text parts go into the visible answer (`google.ts`) |
 | Image input on native Anthropic/Google adapters | Claude, Gemini | images become the string `"[image]"` (`anthropic.ts`, `google.ts`) |

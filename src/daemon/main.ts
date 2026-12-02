@@ -47,6 +47,7 @@ import { adoptEnv, adoptEnvEvent, latestEnv, publishEnv } from "./env-sync.js";
 import { dirname, join, resolve } from "node:path";
 import { createRunOnNodeTool, serveDelegation, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
+import { modelForSession } from "../chain/session-model.js";
 import { openSession } from "./session-open.js";
 import { removeNode } from "./membership.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
@@ -1536,6 +1537,10 @@ async function main(): Promise<void> {
         }
       }
     }
+    // A conversation may answer with its own model; the chain is the truth,
+    // so the choice is folded here, not held in this process.
+    const conversationEvents = current.store.read(current.identity.chainId, 1, 100_000);
+    const turnModel = modelForSession(conversationEvents, sessionId, settings.model);
     await runTurn(
       {
         ...(turnImage !== undefined ? { image: turnImage } : {}),
@@ -1556,7 +1561,7 @@ async function main(): Promise<void> {
         provider: {
           baseUrl: settings.baseUrl,
           apiKey: settings.apiKey,
-          model: settings.model,
+          model: turnModel,
           // The id decides the adapter and how effort is spelled on the wire.
           providerId: settings.provider,
         },
@@ -2690,6 +2695,29 @@ async function main(): Promise<void> {
           }
           // Never echo the value: a key in a reply is a key in a log.
           reply({ ok: true, model: settings.model, provider: settings.provider, keySet: settings.apiKey.length > 0 });
+          return;
+        }
+        if (kind === "session_model_set") {
+          // A model for one conversation, not for the machine: the choice is a
+          // chain event, so every device shows and answers with the same one.
+          const current = session;
+          const wanted =
+            typeof data["session"] === "string" && data["session"].length > 0
+              ? data["session"]
+              : resolveSession();
+          const model = typeof data["model"] === "string" ? data["model"].trim() : "";
+          if (current === null || wanted === null || model.length === 0) {
+            reply({ ok: false, error: "a conversation model needs a conversation and a model" });
+            return;
+          }
+          const event = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: "session_model",
+            data: { session: wanted, model },
+          });
+          control?.broadcast({ t: "append", event });
+          reply({ ok: true, session: wanted, model });
           return;
         }
         if (kind === "model_set") {

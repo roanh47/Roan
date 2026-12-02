@@ -21,8 +21,10 @@ interface Props {
   client: ChainClient;
   /** The active provider's account id, or null when none is configured. */
   provider: string | null;
-  /** The model in use, if any. */
+  /** The model this conversation uses right now, if any. */
   model: string | null;
+  /** The conversation a pick applies to; null falls back to the global pick. */
+  session?: string | null;
   onClose: () => void;
 }
 
@@ -32,7 +34,7 @@ interface Props {
  * list is the provider's own live /models answer, because a catalogue cannot
  * know what this key may call.
  */
-export function ModelSheet({ client, provider, model, onClose }: Props): ReactElement {
+export function ModelSheet({ client, provider, model, session = null, onClose }: Props): ReactElement {
   const [models, setModels] = useState<LiveModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -161,8 +163,15 @@ export function ModelSheet({ client, provider, model, onClose }: Props): ReactEl
                     onClick={() => {
                       if (provider === null) return;
                       setBusy(true);
-                      void client
-                        .request("provider_pick", { id: provider, model: entry.id })
+                      // A pick in the conversation belongs to the conversation:
+                      // the next turn here uses this model, other chats keep
+                      // the chain's default. Only a sheet without a session
+                      // (a provider switch) writes the global setting.
+                      const picked =
+                        session === null || session.length === 0
+                          ? client.request("provider_pick", { id: provider, model: entry.id })
+                          : client.setSessionModel(session, entry.id);
+                      void Promise.resolve(picked)
                         .then(() => onClose())
                         .finally(() => setBusy(false));
                     }}

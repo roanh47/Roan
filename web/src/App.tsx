@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
+import { conversationModel } from "../../src/chain/session-model.js";
 import type { ChainSnapshot, EffortLevel, SessionSummary } from "./chain.js";
 import pkg from "../package.json";
 import { Composer } from "./components/Composer.js";
@@ -207,6 +208,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       })
       .catch(() => {});
   }
+
+  // A conversation may answer with its own model; the newest event wins.
+  const sessionModel = useMemo(
+    () => conversationModel(snapshot.events, activeSession),
+    [snapshot.events, activeSession],
+  );
+  const shownModel = sessionModel ?? snapshot.model;
 
   // The slash menu: the app's own commands plus the ones the chain defines.
   const commands = useMemo(() => slashCommands(snapshot.events), [snapshot.events]);
@@ -769,7 +777,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           onClick={() => setSheetOpen(true)}
           title={`${snapshot.provider ?? "no provider"} — tap to switch`}
         >
-          {snapshot.model ?? "Select a model"}
+          {shownModel ?? "Select a model"}
         </button>
       </header>
 
@@ -1188,7 +1196,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         <ModelSheet
           client={client}
           provider={snapshot.provider ?? null}
-          model={snapshot.model ?? null}
+          model={shownModel ?? null}
+          session={activeSession}
           onClose={() => {
             setSheetOpen(false);
             refreshEffort();

@@ -45,7 +45,7 @@ what a mainstream agent does and Roan does not yet.
 - [ ] **Voice conversation mode (call the agent)** (2) — SOON
 - [ ] **Slash commands (`/models`, `/compact`…)** (2) — **BUILD**
 - [ ] **Command palette / keyboard shortcuts** (2) — LATER
-- [ ] **Per-conversation model (not global)** (3) — **SOON**
+- [x] **Per-conversation model (not global)** (3) — **DONE 0.1.5**: `session_model` event, newest wins, folded per conversation
 - [ ] **Fallback model when one fails** (3) — LATER
 - [ ] **Archive / delete** (4) — **BUILD** (UI)
 - [ ] **Writing style baked in (his own voice, hardcore)** (5) — **BUILD**
@@ -110,7 +110,7 @@ These exist in mainstream agents and are **deliberately out**:
 | BYOK, multiple custom providers | OC, GC | ✅ provider_save/pick/remove | done |
 | Model picker one tap from chat | GPT, CL, OC | ✅ v0.0.12 sheet | done |
 | Reasoning effort / thinking level (low–high) | GPT, CC, GC | ✅ `EffortLevel` in `config.json`, applied per turn and spelled per provider family (`src/providers/effort.ts`, `effort-request.test.ts`); no picker in the app yet | done (no screen) |
-| Per-conversation model (not global) | GPT | ❌ — `model_set` still writes one model for the device | **SOON** — model belongs to the session event |
+| Per-conversation model (not global) | GPT | ✅ — `session_model` event, newest wins; the model sheet writes it for the conversation | **DONE** |
 | Usage / cost display | CC, OC | ✅ tokens and cost ride on `turn_end` and print as a line under the answer (`usageLine` in `Transcript.tsx`) | done per turn; no session total |
 | Fallback model when one fails | OC | ❌ | LATER |
 

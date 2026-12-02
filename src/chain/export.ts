@@ -56,6 +56,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "goal_update",
   "memory",
   "plan_mode",
+  "session_model",
   "cron_job",
   "command",
   "reasoning",

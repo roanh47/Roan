@@ -78,7 +78,7 @@ Roan/
     ├── invite.test.ts + turn.test.ts
     └── (new tests per round at the behaviour, not at the source)
 
-Buiten de repo: ~/.config/systemd/user/roan-daemon.service (bind 100.64.0.1,
+Outside the repo: ~/.config/systemd/user/roan-daemon.service (bind 100.64.0.1,
 ROAN_HOME=~/.roan) + roan-webui.service (ROAN_CONTROL_URL) — the production server.
 ```
 
