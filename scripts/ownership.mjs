@@ -60,10 +60,48 @@ if (process.argv.includes("--write")) {
   const rows = Object.entries(body)
     .map(([seam, info]) => `| ${info.title} | \`${info.owner}\` | ${info.charter} | ${counts[seam]} |`)
     .join("\n");
+  const contracts = map.contracts.map((c) => `- **${c.from} → ${c.to}**: ${c.text}`).join("\n");
+  const shared = map.sharedContracts.map((c) => `- \`${c.path}\` — ${c.owner}: ${c.note}`).join("\n");
+  const done = map.definitionOfDone.map((d) => `- **${d.seam}**: ${d.text}`).join("\n");
   const paths = Object.entries(body)
     .map(([seam, info]) => `### ${info.title} — ${info.paths.length} path rules\n\n${info.paths.map((p) => `- \`${p}\``).join("\n")}`)
     .join("\n\n");
-  const md = `# Ownership map\n\nOne path, one owner. Three seams, three leads (after the five manager gates).\nIf two streams need the same file, the file belongs to one seam and the other\nasks that owner; it is never edited by both.\n\n- Generated from \`docs/manager/ownership.json\` by \`node scripts/ownership.mjs --write\`.\n- Checked by \`node scripts/ownership.mjs --check\`; it must pass on \`main\`.\n- Scope: every tracked file under \`src/\`, \`web/src/\` and \`src-tauri/\`.\n\n| Seam | Owner | Charter | Files |\n|---|---|---|---|\n${rows}\n\n## Contracts\n\n- **Core → Tools**: the event chain (append, read, order), the control frames,\n  identity, env snapshots, peer/transport links. Tools never writes the chain\n  outside the append API and never opens its own socket.\n- **Tools → Core**: the agent event stream and tool results; a turn's appends\n  go through the turn store so one writer per turn stays true.\n- **Core → App**: \`state\`, \`append\`, \`stream\`, \`queue\`, \`ask_user\`,\n  \`jobs_finished\` frames; files/backups under \`~/.Roan\`.\n- **App → Core**: control requests (\`send\`, \`stop\`, \`approve\`, \`select_session\`,\n  \`settings_*\`, \`sync_*\`, …) and the peer/invite screens.\n- **Tools → App**: the text of tool cards, diffs, charts and approvals; the app\n  renders what the daemon pushed, it never re-derives the chain.\n- **App → Tools**: nothing directly; UI actions are control frames that the\n  daemon turns into tool/agent behaviour.\n- Shared contracts: \`src/types.ts\` (agent/tool), \`src/daemon/control-protocol.ts\`\n  (daemon/app), \`src/chain/store.ts\` (events). Owned by one seam above; the other\n  asks before changing the shape.\n\n## Definition of done, per seam\n\n- **Core**: the integration suite green (\`tests/integration/*\`), the chain/order\n  and chaos tests green, a device proof for anything that changes sync or the\n  Android service, and \`docs/chain.md\`/\`docs/protocol.md\` updated in the same\n  merge.\n- **Tools**: typecheck, unit and turn-level tests green (a real runner turn with\n  the stub model for every tool route), \`tests/integration/two-daemons.test.ts\`\n  when a tool is addressed, docs/providers/tools docs updated.\n- **App**: typecheck, web tests and web build green, a screenshot from the\n  emulator for layout/shell changes, the published-APK check when the shell\n  changes, and \`docs/app/*\` updated.\n- **Every seam**: main stays green, the reviewed-merge gate is obeyed, no\n  unproven row is marked PROVEN in \`docs/manager/truth.md\`.\n\n## Path rules\n\n${paths}\n\nOutside the three seams (manager-owned until assigned): ${map.adjacent.paths.map((p) => `\`${p}\``).join(", ")}.\n`;
+  const adjacent = map.adjacent.paths.map((p) => `\`${p}\``).join(", ");
+  const md = `# Ownership map
+
+One path, one owner. Three seams, three leads (after the five manager gates).
+If two streams need the same file, the file belongs to one seam and the other
+asks that owner; it is never edited by both.
+
+- Generated from \`docs/manager/ownership.json\` by \`node scripts/ownership.mjs --write\`;
+  the map, the contracts and the definitions of done all come from that file.
+- Checked by \`node scripts/ownership.mjs --check\`; it must pass on \`main\`.
+- Counted scope: every tracked file under \`src/\`, \`web/src/\` and \`src-tauri/\`.
+  \`web/\` outside \`web/src/\` is App-owned by the map but outside that count.
+
+| Seam | Owner | Charter | Files |
+|---|---|---|---|
+${rows}
+
+## Contracts
+
+${contracts}
+
+Shared contracts (owned by one seam, the other asks before changing the shape):
+
+${shared}
+
+## Definition of done, per seam
+
+${done}
+
+## Path rules
+
+${paths}
+
+Outside the three seams (manager-owned until assigned): ${adjacent}.
+
+`;
   writeFileSync(OUT, md);
   console.log(`wrote ${OUT}`);
 }

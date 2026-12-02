@@ -95,7 +95,94 @@
     }
   },
   "adjacent": {
-    "comment": "Outside the three seams; owned by the manager (integration) until a lead is given a slice.",
-    "paths": ["docs/", "scripts/", ".github/", "cli/", "sdk/"]
-  }
+    "comment": "Outside the three seams; owned by the manager (integration) until a lead is given a slice. The CI check covers exactly the owner gate: src/, web/src/, src-tauri/.",
+    "paths": [
+      "docs/",
+      "scripts/",
+      ".github/",
+      ".githooks/",
+      "tests/",
+      "cli/",
+      "sdk/",
+      "AGENTS.md",
+      "PLAN.md",
+      "README.md",
+      "TODO.md",
+      "package.json",
+      "package-lock.json",
+      "tsconfig.json"
+    ]
+  },
+  "contracts": [
+    {
+      "from": "Core",
+      "to": "Tools",
+      "text": "the event chain (append, read, order), the control frames, identity, env snapshots, peer/transport links. Tools never writes the chain outside the append API and never opens its own socket."
+    },
+    {
+      "from": "Tools",
+      "to": "Core",
+      "text": "the agent event stream and tool results; a turn's appends go through the turn store, so one writer per turn stays true."
+    },
+    {
+      "from": "Core",
+      "to": "App",
+      "text": "the pushed frames in `src/daemon/control.ts` (`state`, `append`, `stream`, `queue`, `ask_user`, `jobs_finished`) and the daemon state/replies in `src/daemon/control-protocol.ts`; files and backups under `~/.Roan`."
+    },
+    {
+      "from": "App",
+      "to": "Core",
+      "text": "control requests: `append` (a message), `cancel_turn` (stop), `tool_approve`, `user_answer`, `plan_mode`, `session_*`, `settings_*`, `sync_*`. `select_session` is client-local, not a frame."
+    },
+    {
+      "from": "Tools",
+      "to": "App",
+      "text": "the text of tool cards, diffs, charts and approvals; the app renders what the daemon pushed, it never re-derives the chain."
+    },
+    {
+      "from": "App",
+      "to": "Tools",
+      "text": "nothing directly; UI actions are control frames that the daemon turns into tool/agent behaviour."
+    }
+  ],
+  "sharedContracts": [
+    {
+      "path": "src/daemon/control.ts",
+      "owner": "core",
+      "note": "the push union the app parses; mirrored in `web/src/chain.ts` (App) \u2014 changing a frame shape is a two-seam ask"
+    },
+    {
+      "path": "src/daemon/control-protocol.ts",
+      "owner": "core",
+      "note": "daemon state and chain replies; mirrored in `web/src/chain.ts`"
+    },
+    {
+      "path": "src/types.ts",
+      "owner": "tools",
+      "note": "the agent/tool contract Core and App import"
+    },
+    {
+      "path": "src/chain/store.ts",
+      "owner": "core",
+      "note": "event append/read; the only write path into the chain"
+    }
+  ],
+  "definitionOfDone": [
+    {
+      "seam": "core",
+      "text": "the integration suite green (`tests/integration/*`), chain/order and chaos tests green, a device proof for anything that changes sync or the Android service, and `docs/chain.md`/`docs/protocol.md` updated in the same merge."
+    },
+    {
+      "seam": "tools",
+      "text": "typecheck, unit and turn-level tests green (a real runner turn with the stub model for every tool route), `tests/integration/two-daemons.test.ts` when a tool is addressed, docs/providers/tools docs updated."
+    },
+    {
+      "seam": "app",
+      "text": "typecheck, web tests and web build green, an emulator screenshot for layout/shell changes, the published-APK check when the shell changes, and `docs/app/*` updated."
+    },
+    {
+      "seam": "all",
+      "text": "main stays green, the reviewed-merge gate is obeyed, no unproven row is marked PROVEN in `docs/manager/truth.md`."
+    }
+  ]
 }
