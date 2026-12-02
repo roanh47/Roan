@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
 import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
-import type { EffortLevel, SessionSummary } from "./chain.js";
+import type { EffortLevel } from "./chain.js";
 import { Composer } from "./components/Composer.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
@@ -25,6 +25,9 @@ import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { NODE, SOCKET_URL } from "./host.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
+import { planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
+import { shellPaletteActions } from "./palette.js";
+import { loadDaemonLog } from "./log.js";
 
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
   // The app owns one client; a test may hand in its own with a fake socket.
@@ -37,31 +40,15 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const phase = useMemo(() => turnPhase(snapshot.events, turn), [snapshot.events, turn]);
   const activeSession = snapshot.activeSession ?? snapshot.sessions.at(-1)?.id ?? null;
 
-  /**
-   * The daemon names a new conversation in its next state frame, a moment
-   * after it hands the id back. Until then that id is the only fact here — and
-   * the rail still needs a row to mark active, or "New chat" would look like
-   * nothing happened. The synthesized row is replaced by the daemon's own
-   * summary as soon as it arrives.
-   */
-  const sessions = useMemo<readonly SessionSummary[]>(() => {
-    const active = snapshot.activeSession;
-    if (active === null || snapshot.sessions.some((entry) => entry.id === active)) {
-      return snapshot.sessions;
-    }
-    return [...snapshot.sessions, { id: active, title: "New chat", messages: 0 }];
-  }, [snapshot.sessions, snapshot.activeSession]);
+  const sessions = useMemo(
+    () => sessionsWithActive(snapshot.sessions, snapshot.activeSession),
+    [snapshot.sessions, snapshot.activeSession],
+  );
 
-  // Plan mode is per conversation; the newest plan_mode event for this one wins.
-  const planMode = useMemo(() => {
-    for (const event of [...snapshot.events].reverse()) {
-      if (event.type !== "plan_mode") continue;
-      const data = event.data as { session?: unknown; enabled?: unknown } | null;
-      if (data?.session !== activeSession) continue;
-      return data.enabled === true;
-    }
-    return false;
-  }, [snapshot.events, activeSession]);
+  const planMode = useMemo(
+    () => planModeFor(snapshot.events, activeSession),
+    [snapshot.events, activeSession],
+  );
 
   // Thinking effort lives in the config, so it is asked once and then saved
   // through the same frame Settings uses.
@@ -114,21 +101,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     if (activeSession === null) return;
     void client.request("plan_mode", enabled ? { session: activeSession, enabled: true } : { session: activeSession, approve: true });
   };
-  // Only one conversation is on screen; the rest of the chain stays where it is.
-  const visible = useMemo(() => {
-    if (activeSession === null) return snapshot.events;
-    // Messages from before sessions existed belong to the oldest one, not to
-    // everything: otherwise every new conversation shows the whole chain.
-    const firstSession = snapshot.sessions[0]?.id;
-    const scoped = new Set(["message", "assistant", "reasoning", "error", "checkpoint", "workspace"]);
-    return snapshot.events.filter((event) => {
-      const data = event.data as { session?: unknown; id?: unknown } | null;
-      if (event.type === "session") return data?.id === activeSession;
-      if (!scoped.has(event.type)) return true;
-      const owner = typeof data?.session === "string" ? data.session : firstSession;
-      return owner === activeSession;
-    });
-  }, [snapshot.events, activeSession, snapshot.sessions]);
+  const visible = useMemo(
+    () => visibleEvents(snapshot.events, activeSession, snapshot.sessions),
+    [snapshot.events, activeSession, snapshot.sessions],
+  );
 
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -183,19 +159,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   }, [client]);
 
 
-  /** Search also finds what was said, not just what a chat is called. */
-  const sessionText = useMemo(() => {
-    const blob = new Map<string, string>();
-    const firstSession = snapshot.sessions[0]?.id ?? "";
-    for (const event of snapshot.events) {
-      const data = event.data as { session?: unknown; text?: unknown } | null;
-      if (data === null || typeof data.text !== "string") continue;
-      const owner = typeof data.session === "string" ? data.session : firstSession;
-      if (owner.length === 0) continue;
-      blob.set(owner, (blob.get(owner) ?? "") + " " + data.text.toLowerCase());
-    }
-    return blob;
-  }, [snapshot.events, snapshot.sessions]);
+  const sessionText = useMemo(
+    () => sessionTextBySession(snapshot.events, snapshot.sessions),
+    [snapshot.events, snapshot.sessions],
+  );
   // The dock's clock while a turn is open: the stuck report is a claim about
   // time, and time does not re-render on its own.
   const [nowTick, setNowTick] = useState(0);
@@ -209,14 +176,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   // The daemon's own output, served by the app shell on loopback. This is the
   // only way to see why it refused to start when the socket never opens.
   async function loadLog(): Promise<void> {
-    try {
-      // One port: the daemon serves the log next to the UI and the socket.
-      const response = await fetch(`${window.location.protocol}//${window.location.host}/log`);
-      const text = await response.text();
-      setLogText(text.trim().length === 0 ? "the daemon wrote nothing yet" : text.slice(-8000));
-    } catch (error) {
-      setLogText(`cannot read the log: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    setLogText(await loadDaemonLog());
   }
 
   useEffect(() => {
@@ -344,16 +304,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       .catch((cause: unknown) => setNotice(cause instanceof Error ? cause.message : "could not ask beside the conversation"));
   }
 
-  const sideAnswer = useMemo(() => {
-    if (side === null) return { text: "", done: false };
-    const events = snapshot.events.filter(
-      (event) => (event.data as { session?: unknown } | null)?.session === side.session,
-    );
-    const assistant = [...events].reverse().find((event) => event.type === "assistant");
-    if (assistant === undefined) return { text: "", done: false };
-    const text = (assistant.data as { text?: unknown }).text;
-    return { text: typeof text === "string" ? text : "", done: true };
-  }, [side, snapshot.events]);
+  const sideAnswer = useMemo(() => sideAnswerFor(snapshot.events, side), [side, snapshot.events]);
 
   // A background job that ended is news for the owner too, not only for the
   // next turn's prompt: the daemon pushes the same list it tells the model.
@@ -476,18 +427,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return () => media.removeEventListener("change", apply);
   }, [snapshot.theme, shellTheme]);
 
-  /** Everything the palette can do: the same places the rail and Settings reach. */
-  const paletteActions = useMemo<readonly CommandAction[]>(
-    () => [
-      { id: "new-chat", label: "New chat", hint: "Ctrl/Cmd N" },
-      { id: "temporary-chat", label: "Temporary chat", hint: "not kept in history" },
-      { id: "search", label: "Search chats", hint: "Ctrl/Cmd K" },
-      { id: "test-sync", label: "Test sync", hint: "probe every device" },
-      { id: "shortcuts", label: "Keyboard shortcuts", hint: "?" },
-      ...SETTINGS_ROWS.map(([page, label, hint]) => ({ id: `page:${page}`, label, hint })),
-    ],
-    [],
-  );
+  const paletteActions = useMemo<readonly CommandAction[]>(() => shellPaletteActions(), []);
 
   function runPalette(id: string): void {
     if (id === "new-chat") {
