@@ -107,13 +107,13 @@ describe("TodoStore", () => {
 
     // ESM is strict mode: mutating the array or an item throws a TypeError.
     assert.throws(() => {
-      (snapshot as TodoItemMutable[]).push({ id: 99, text: "stiekem", done: false });
+      (snapshot as TodoItemMutable[]).push({ id: 99, text: "sneaky", done: false });
     }, TypeError);
     assert.throws(() => {
       first.done = true;
     }, TypeError);
     assert.throws(() => {
-      first.text = "aangepast";
+      first.text = "changed";
     }, TypeError);
 
     // And the store itself is unchanged.

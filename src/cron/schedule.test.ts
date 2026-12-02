@@ -40,7 +40,7 @@ test("rubbish schedules are null, never a guess", () => {
     "daily 7:3",
     "daily 07:30:00",
     "daily 0730",
-    "elke dag om 7 uur",
+    "every day at 7 o'clock",
     "*/30 * * * *",
   ]) {
     assert.equal(parseSchedule(spec), null, `${JSON.stringify(spec)} should not parse`);

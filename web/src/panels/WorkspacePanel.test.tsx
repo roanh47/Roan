@@ -10,14 +10,14 @@ import { WorkspaceHost, WorkspacePanel, WorkspacePanelView, type WorkspaceEntryV
  */
 
 const FILES: WorkspaceEntryView[] = [
-  { path: "notulen", bytes: 0, kind: "dir" },
-  { path: "notulen/2026-11.md", bytes: 2048, kind: "file" },
+  { path: "minutes", bytes: 0, kind: "dir" },
+  { path: "minutes/2026-11.md", bytes: 2048, kind: "file" },
   { path: "sales.csv", bytes: 120, kind: "file" },
 ];
 
 const PREVIEW: WorkspacePreview = {
   path: "sales.csv",
-  text: "maand,bedrag\njan,3\n",
+  text: "month,amount\njan,3\n",
   mime: "text/csv",
 };
 
@@ -39,7 +39,7 @@ describe("WorkspacePanelView", () => {
     const html = render();
 
     expect(html).toContain("sales.csv");
-    expect(html).toContain("notulen/2026-11.md");
+    expect(html).toContain("minutes/2026-11.md");
     expect(html).toContain("2 kB");
     expect(html).toContain("120 B");
     expect(html).toContain("folder");
@@ -51,7 +51,7 @@ describe("WorkspacePanelView", () => {
   it("previews text read-only when the parent offers no save", () => {
     const html = render({ selected: PREVIEW });
 
-    expect(html).toContain("maand,bedrag");
+    expect(html).toContain("month,amount");
     expect(html).toContain("text/csv");
     expect(html).toContain("<pre class=\"panel__code\">");
     expect(html).not.toContain("<textarea");
@@ -118,8 +118,8 @@ describe("WorkspaceHost", () => {
           {
             root: "synced" as const,
             entries: [
-              { path: "notulen", kind: "dir" as const, bytes: 0, status: "synced" as const },
-              { path: "notulen/a.md", kind: "file" as const, bytes: 4, status: "synced" as const },
+              { path: "minutes", kind: "dir" as const, bytes: 0, status: "synced" as const },
+              { path: "minutes/a.md", kind: "file" as const, bytes: 4, status: "synced" as const },
               { path: "b.md", kind: "file" as const, bytes: 4, status: "conflict" as const },
               { path: "b.md.conflict-pc-1", kind: "file" as const, bytes: 4, status: "conflict" as const },
             ],

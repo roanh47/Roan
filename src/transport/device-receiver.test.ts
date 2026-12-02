@@ -7,7 +7,7 @@ import { TEST_CHAIN, syncBothWays, withTwoNodes } from "../testing/two-node.js";
 import type { DeviceReqFrame } from "./protocol.js";
 import { receiveDeviceRequest, type DeviceResultPayload, type DeviceReceiveOptions } from "./server.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const ME = "desktop";
 const PEER = "laptop";
 

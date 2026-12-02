@@ -8,8 +8,8 @@ import { nullLogger } from "./logger.js";
 import type { DeviceResultPayload } from "./server.js";
 import { startPeerServer } from "./server.js";
 
-const CHAIN = "gesprek";
-const TOKEN = "geheim";
+const CHAIN = "conversation";
+const TOKEN = "secret";
 const SERVER_NODE = "b";
 const CLIENT_NODE = "a";
 

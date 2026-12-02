@@ -9,7 +9,7 @@ import { withTempDir } from "../testing/temp-dir.js";
 import { assertConverged, syncBothWays, withTwoNodes } from "../testing/two-node.js";
 import { CANNOT_REMOVE_SELF, removeNode } from "./membership.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const SELF = "node-self";
 const PHONE = "node-b";
 
@@ -27,7 +27,7 @@ function seed(store: EventStore): void {
     node: PHONE,
     ts: 2,
     type: "node",
-    data: { node: PHONE, name: "Roans telefoon", host: "100.64.0.9", port: 6769 },
+    data: { node: PHONE, name: "Roan's phone", host: "100.64.0.9", port: 6769 },
   });
 }
 
@@ -63,7 +63,7 @@ test("a removal names the device that asked for it", () => {
     assert.equal(outcome.ok, true);
     if (!outcome.ok) return;
     assert.equal(outcome.node, PHONE);
-    assert.equal(outcome.name, "Roans telefoon");
+    assert.equal(outcome.name, "Roan's phone");
     assert.equal(outcome.event?.type, "node_remove");
     assert.deepEqual(outcome.event?.data, { node: PHONE, by: SELF });
     assert.equal(store.head(CHAIN), 3);
@@ -77,7 +77,7 @@ test("a removal names the device that asked for it", () => {
 test("a device is found by the name a person would say", () => {
   withStore((store) => {
     seed(store);
-    const outcome = removeNode(store, CHAIN, SELF, "Roans telefoon", () => "event-1");
+    const outcome = removeNode(store, CHAIN, SELF, "Roan's phone", () => "event-1");
     assert.equal(outcome.ok, true);
     assert.deepEqual(
       nodesFromEvents(store.read(CHAIN)).map((entry) => entry.node),
@@ -177,7 +177,7 @@ test("a removal reaches the other device, and a re-announcement brings the node 
       );
 
     await a.append("node", { node: "a", name: "Laptop", host: "100.64.0.1", port: 6769 });
-    await b.append("node", { node: "b", name: "Telefoon", host: "100.64.0.9", port: 6769 });
+    await b.append("node", { node: "b", name: "Phone", host: "100.64.0.9", port: 6769 });
     await a.append("node_remove", { node: "b", by: "a" });
 
     await syncBothWays(a, b);
@@ -188,7 +188,7 @@ test("a removal reaches the other device, and a re-announcement brings the node 
 
     // The phone is running again and announces itself; a live device is not a
     // ghost, so the tombstone is cleared on every device.
-    await b.append("node", { node: "b", name: "Telefoon", host: "100.64.0.9", port: 6769 });
+    await b.append("node", { node: "b", name: "Phone", host: "100.64.0.9", port: 6769 });
     await syncBothWays(a, b);
     assertConverged(a, b);
     assert.deepEqual(roster(a), ["a", "b"]);

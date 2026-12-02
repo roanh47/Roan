@@ -42,7 +42,7 @@ function incomingHeaders(body: string, timestamp: number): Record<string, string
 }
 
 describe("sendWebhook", () => {
-  const payload = { event: "turn.finished", session: "gesprek" };
+  const payload = { event: "turn.finished", session: "conversation" };
 
   it("signs the exact bytes it posts", async () => {
     const fake = fakeFetch(() => new Response("ok", { status: 200 }));

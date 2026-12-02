@@ -12,8 +12,8 @@
  * - A device never removes itself. It is running; its own next announcement
  *   would put it straight back, so the request is refused with the reason
  *   instead of being written and immediately undone.
- * - The event names the device by id. A person may say the name ("Roans
- *   telefoon"), so a name is resolved against the visible roster first — and the
+ * - The event names the device by id. A person may say the name ("Roan's
+ *   phone"), so a name is resolved against the visible roster first — and the
  *   resolution refuses an ambiguous name rather than guessing.
  *
  * Asking to remove a device that is already out of the chain is not an error and

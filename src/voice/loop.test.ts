@@ -183,9 +183,9 @@ describe("the voice conversation loop", () => {
       },
     };
     const loop = createVoiceLoop({
-      stt: sttStub("hallo"),
+      stt: sttStub("hello"),
       tts,
-      turn: async () => "hoi terug",
+      turn: async () => "hi back",
       listen: ear.listen,
       onState: rec.onState,
     });
@@ -214,7 +214,7 @@ describe("the voice conversation loop", () => {
     let played = 0;
 
     const loop = createVoiceLoop({
-      stt: sttStub("hallo"),
+      stt: sttStub("hello"),
       tts: {
         name: "slow-tts",
         isAvailable: () => true,
@@ -310,7 +310,7 @@ describe("the voice conversation loop", () => {
 
     const rec = recorder();
     const failingTurn = createVoiceLoop({
-      stt: sttStub("hallo"),
+      stt: sttStub("hello"),
       tts: ttsStub(),
       turn: async () => {
         throw new Error("turn: the model is offline");
@@ -321,12 +321,12 @@ describe("the voice conversation loop", () => {
     const turnEnd = await failingTurn.start();
     assert.equal(turnEnd.reason, "turn-failed");
     assert.match(turnEnd.error?.message ?? "", /the model is offline/);
-    assert.equal(turnEnd.transcript, "hallo");
+    assert.equal(turnEnd.transcript, "hello");
     assert.deepEqual(rec.states, ["listening", "thinking", "idle"]);
 
     const tts = ttsStub();
     const emptyReply = createVoiceLoop({
-      stt: sttStub("hallo"),
+      stt: sttStub("hello"),
       tts,
       turn: async () => "   ",
       listen: queuedListen([AUDIO]).listen,
@@ -339,9 +339,9 @@ describe("the voice conversation loop", () => {
   it("reports a playback callback that throws, instead of rejecting start()", async () => {
     const ear = queuedListen([AUDIO, AUDIO]);
     const loop = createVoiceLoop({
-      stt: sttStub("hallo"),
+      stt: sttStub("hello"),
       tts: ttsStub(),
-      turn: async () => "hoi",
+      turn: async () => "hi",
       listen: ear.listen,
       onSpeech: () => {
         throw new Error("player: no audio device");
@@ -360,9 +360,9 @@ describe("the voice conversation loop", () => {
     const rec = recorder();
     const ear = queuedListen([AUDIO, AUDIO, AUDIO]);
     const loop = createVoiceLoop({
-      stt: sttStub("hallo"),
+      stt: sttStub("hello"),
       tts: ttsStub(),
-      turn: async () => "hoi",
+      turn: async () => "hi",
       listen: ear.listen,
       onState: rec.onState,
       maxTurns: 2,

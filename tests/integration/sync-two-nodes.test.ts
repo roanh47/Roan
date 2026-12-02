@@ -18,7 +18,7 @@ import type { ConflictReport, Event, Logger, PeerTransport } from "../../src/syn
 
 const quietLogger: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 
 function event(seq: number, node: string, id = `${node}-${seq}`): Event {
   return {
@@ -28,7 +28,7 @@ function event(seq: number, node: string, id = `${node}-${seq}`): Event {
     id,
     node,
     ts: 1_700_000_000_000 + seq,
-    type: "bericht",
+    type: "note",
     data: { seq },
   };
 }

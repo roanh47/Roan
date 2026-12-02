@@ -4,7 +4,7 @@ import { dedupeEvents } from "./dedupe.js";
 import type { Event } from "./types.js";
 
 function event(seq: number, id = `a-${seq}`, node = "a"): Event {
-  return { v: 1, chain: "gesprek", seq, id, node, ts: 1_700_000_000_000 + seq, type: "bericht", data: { seq } };
+  return { v: 1, chain: "conversation", seq, id, node, ts: 1_700_000_000_000 + seq, type: "note", data: { seq } };
 }
 
 function ids(events: readonly Event[]): string[] {

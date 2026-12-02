@@ -75,7 +75,7 @@ export async function removeTempDir(dirPath: string): Promise<void> {
  * The directory is removed afterwards, whether `fn` resolves or throws. The
  * value is passed through untouched, so callers get the generic type back
  * instead of `void`; the error is rethrown only after cleanup finished, which
- * is what makes "de map is weg" assertable from a `catch`.
+ * is what makes "the directory is gone" assertable from a `catch`.
  *
  * A cleanup failure is swallowed here on purpose: the callback already failed,
  * and replacing its error with an `EBUSY` from `rm` would point the test at the

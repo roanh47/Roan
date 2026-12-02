@@ -14,10 +14,10 @@ function event(seq: number, type: EventType, data: unknown): Event {
 }
 
 test("chunking is a lossless round trip, however many parts", () => {
-  const small = Buffer.from("hallo blobkanaal");
+  const small = Buffer.from("hello blob");
   const one = blobChunks(small, 8);
   assert.equal(one.length, 2);
-  assert.equal(Buffer.concat(one.map((part) => Buffer.from(part.data, "base64"))).toString("utf8"), "hallo blobkanaal");
+  assert.equal(Buffer.concat(one.map((part) => Buffer.from(part.data, "base64"))).toString("utf8"), "hello blob");
 
   const big = Buffer.alloc(700 * 1024, 7);
   const parts = blobChunks(big, 256 * 1024);

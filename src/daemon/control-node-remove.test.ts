@@ -18,7 +18,7 @@ import { removeNode } from "./membership.js";
  * removal has to land as a chain event that the state then folds away.
  */
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const SELF = "node-self";
 const PHONE = "node-b";
 const MISSING_DIST = join(process.cwd(), "tmp-no-such-dist-" + String(process.pid));
@@ -37,7 +37,7 @@ function seededStore(): EventStore {
     node: PHONE,
     ts: 2,
     type: "node",
-    data: { node: PHONE, name: "Roans telefoon", host: "100.64.0.9", port: 6769 },
+    data: { node: PHONE, name: "Roan's phone", host: "100.64.0.9", port: 6769 },
   });
   return store;
 }

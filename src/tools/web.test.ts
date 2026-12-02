@@ -83,7 +83,7 @@ test("the wiki fallback turns an opensearch answer into cited hits", () => {
 
 test("malformed or short wiki answers stay empty, never throw", () => {
   assert.deepEqual(parseWikiOpenSearch("not json"), []);
-  assert.deepEqual(parseWikiOpenSearch('["port", ["E\u00e9n titel"]]'), []);
+  assert.deepEqual(parseWikiOpenSearch('["port", ["One title"]]'), []);
   assert.deepEqual(
     parseWikiOpenSearch(
       JSON.stringify(["port", ["X"], ["Y"], ["http://insecure.example/X"]]),

@@ -77,10 +77,10 @@ describe("the openai-compatible stt provider", () => {
 
   it("posts multipart/form-data with the file, the model and the bearer key", async () => {
     await withServer(
-      () => ({ status: 200, body: JSON.stringify({ text: "hallo wereld" }) }),
+      () => ({ status: 200, body: JSON.stringify({ text: "hello world" }) }),
       async (baseUrl, seen) => {
         const text = await transcribeWith(openAiCompat, clip(), config(baseUrl, { apiKey: "local-secret" }));
-        assert.equal(text, "hallo wereld");
+        assert.equal(text, "hello world");
 
         const request = seen[0];
         assert.ok(request !== undefined);
@@ -179,7 +179,7 @@ describe("the openai-compatible stt provider", () => {
       },
     );
     await withServer(
-      () => ({ status: 200, body: JSON.stringify({ result: "hallo" }) }),
+      () => ({ status: 200, body: JSON.stringify({ result: "hello" }) }),
       async (baseUrl) => {
         await assert.rejects(
           transcribeWith(openAiCompat, clip(), config(baseUrl)),

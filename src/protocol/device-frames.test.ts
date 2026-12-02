@@ -10,7 +10,7 @@ import {
 } from "./types.js";
 import { ProtocolError, isEventType, isFrame, isFrameType, validateEvent, validateFrame } from "./validate.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const ME = "desktop";
 
 function frame(extra: Record<string, unknown> = {}): Record<string, unknown> {

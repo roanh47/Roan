@@ -13,7 +13,7 @@ import type { SessionRowModel, SessionRowProps } from "./SessionRow.js";
 function html(props: Partial<SessionRowProps> = {}, session: Partial<SessionRowModel> = {}): string {
   return renderToStaticMarkup(
     <SessionRow
-      session={{ id: "s1", title: "Poortvraag", messages: 4, ...session }}
+      session={{ id: "s1", title: "Port question", messages: 4, ...session }}
       {...props}
     />,
   );
@@ -22,15 +22,15 @@ function html(props: Partial<SessionRowProps> = {}, session: Partial<SessionRowM
 describe("the session row", () => {
   it("shows the name and what is in the conversation", () => {
     const markup = html();
-    expect(markup).toContain("Poortvraag");
+    expect(markup).toContain("Port question");
     expect(markup).toContain("4 messages");
     expect(markup).not.toContain("Archived");
     expect(markup).not.toContain("Temporary");
   });
 
   it("counts a single message in the singular", () => {
-    expect(html({}, { title: "Kort", messages: 1 })).toContain("1 message");
-    expect(html({}, { title: "Leeg", messages: 0 })).toContain("0 messages");
+    expect(html({}, { title: "Short", messages: 1 })).toContain("1 message");
+    expect(html({}, { title: "Empty", messages: 0 })).toContain("0 messages");
   });
 
   it("says archived, and offers the way back instead of archiving again", () => {
@@ -57,9 +57,9 @@ describe("the session row", () => {
       onArchive: () => undefined,
       onDelete: () => undefined,
     });
-    expect(markup).toContain("Open “Poortvraag”");
-    expect(markup).toContain("Archive “Poortvraag”");
-    expect(markup).toContain("Delete “Poortvraag”");
+    expect(markup).toContain("Open “Port question”");
+    expect(markup).toContain("Archive “Port question”");
+    expect(markup).toContain("Delete “Port question”");
   });
 
   it("keeps the actions but disables them while a request is in flight", () => {

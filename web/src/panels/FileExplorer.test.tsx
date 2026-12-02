@@ -29,9 +29,9 @@ const NODES: ExplorerNodeView[] = [
       {
         root: "synced",
         entries: [
-          { path: "notulen", kind: "dir", bytes: 0, status: "synced" },
-          { path: "notulen/2026-11.md", kind: "file", bytes: 2048, status: "synced" },
-          { path: "kluis.md", kind: "file", bytes: 12, status: "conflict" },
+          { path: "minutes", kind: "dir", bytes: 0, status: "synced" },
+          { path: "minutes/2026-11.md", kind: "file", bytes: 2048, status: "synced" },
+          { path: "vault.md", kind: "file", bytes: 12, status: "conflict" },
           { path: "sales.csv", kind: "file", bytes: 120, status: "pending" },
           { path: "from-phone.md", kind: "file", bytes: 30, status: "remote" },
         ],
@@ -105,13 +105,13 @@ describe("FileExplorer", () => {
   it("lists a folder's rows with a size and a status chip for each state", async () => {
     await mount();
 
-    expect(text()).toContain("notulen/");
+    expect(text()).toContain("minutes/");
     expect(text()).toContain("sales.csv");
     expect(text()).toContain("120 B");
     expect(text()).toContain("12 B");
 
     const chips = [...container.querySelectorAll(".explorer__chip")].map((chip) => chip.textContent);
-    expect(chips).toEqual(["synced", "remote", "conflict", "pending"]);
+    expect(chips).toEqual(["synced", "remote", "pending", "conflict"]);
     expect(container.querySelector(".explorer__chip--synced")).not.toBeNull();
     expect(container.querySelector(".explorer__chip--conflict")).not.toBeNull();
     expect(container.querySelector(".explorer__chip--pending")).not.toBeNull();
@@ -121,13 +121,13 @@ describe("FileExplorer", () => {
   it("opens a folder and walks back up the breadcrumb", async () => {
     await mount();
 
-    await click(byLabel("Open folder notulen"));
+    await click(byLabel("Open folder minutes"));
 
     expect(text()).toContain("2026-11.md");
     expect(text()).toContain("2 kB");
     expect(text()).not.toContain("sales.csv");
     const crumb = container.querySelector(".explorer__crumb");
-    expect(crumb?.textContent).toContain("notulen");
+    expect(crumb?.textContent).toContain("minutes");
 
     const rootCrumb = [...container.querySelectorAll<HTMLButtonElement>(".explorer__crumbstep")].find(
       (button) => button.textContent === "workspace/synced",
@@ -188,9 +188,8 @@ describe("FileExplorer", () => {
     expect(rows).not.toBeNull();
     const list = rows as HTMLDivElement;
 
-    expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("notulen/");
+    expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("minutes/");
 
-    await press(list, { key: "ArrowDown" });
     await press(list, { key: "ArrowDown" });
     await press(list, { key: "ArrowDown" });
     expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("sales.csv");
@@ -202,7 +201,7 @@ describe("FileExplorer", () => {
     await press(list, { key: "ArrowUp" });
     await press(list, { key: "ArrowUp" });
     await press(list, { key: "ArrowUp" });
-    expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("notulen/");
+    expect(list.querySelector(".explorer__row--cursor")?.textContent).toContain("minutes/");
     await press(list, { key: "Enter" });
     expect(text()).toContain("2026-11.md");
   });

@@ -26,8 +26,8 @@ function stub(answer: string | (() => Promise<string>)): SttProvider & { calls: 
 
 describe("transcribeWith", () => {
   it("returns the provider's text, trimmed", async () => {
-    const provider = stub("  hallo wereld \n");
-    assert.equal(await transcribeWith(provider, clip(), CONFIG), "hallo wereld");
+    const provider = stub("  hello world \n");
+    assert.equal(await transcribeWith(provider, clip(), CONFIG), "hello world");
     assert.equal(provider.calls.length, 1);
   });
 

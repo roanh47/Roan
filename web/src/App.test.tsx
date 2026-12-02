@@ -70,7 +70,7 @@ const STATE = {
   invite: null,
   peers: [],
   nodes: [],
-  sessions: [{ id: "s1", title: "Poortvraag", messages: 2 }],
+  sessions: [{ id: "s1", title: "Port question", messages: 2 }],
   activeSession: "s1",
   model: "test-model",
   provider: "test-provider",
@@ -199,14 +199,14 @@ describe("New chat", () => {
         data: {
           ...STATE,
           sessions: [
-            { id: "s1", title: "Poortvraag", messages: 2 },
-            { id: "s2", title: "Gesprek 2", messages: 0 },
+            { id: "s1", title: "Port question", messages: 2 },
+            { id: "s2", title: "Conversation 2", messages: 0 },
           ],
           activeSession: "s2",
         },
       });
     });
-    expect(query(".rail__row--active").textContent).toContain("Gesprek 2");
+    expect(query(".rail__row--active").textContent).toContain("Conversation 2");
 
     // The chain also records the session marker; it is history, not content,
     // so the invitation stays on an otherwise empty conversation.
@@ -221,7 +221,7 @@ describe("New chat", () => {
           node: "phone",
           ts: 1,
           type: "session",
-          data: { id: "s2", title: "Gesprek 2" },
+          data: { id: "s2", title: "Conversation 2" },
         },
       });
     });

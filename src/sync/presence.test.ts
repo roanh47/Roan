@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { DEFAULT_PRESENCE_TTL_MS, Presence } from "./presence.js";
 import type { Event, HelloFrame } from "./types.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 
 function event(seq: number, node: string, ts = 1_700_000_000_000): Event {
   return { v: 1, chain: CHAIN, seq, id: `${node}-${String(seq)}`, node, ts, type: "message", data: { seq } };

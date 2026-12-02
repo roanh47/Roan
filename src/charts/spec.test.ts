@@ -10,18 +10,18 @@ import {
   readTabular,
 } from "./spec.js";
 
-const VALID = { type: "bar", title: "Bezoek", labels: ["ma", "di"], values: [3, 7] };
+const VALID = { type: "bar", title: "Visits", labels: ["Mon", "Tue"], values: [3, 7] };
 
 function spec(overrides: Record<string, unknown>): unknown {
   return { ...VALID, ...overrides };
 }
 
 test("a valid spec parses with the title trimmed", () => {
-  const parsed = parseChartSpec(JSON.stringify({ ...VALID, title: "  Bezoek  " }));
+  const parsed = parseChartSpec(JSON.stringify({ ...VALID, title: "  Visits  " }));
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;
   assert.equal(parsed.spec.type, "bar");
-  assert.equal(parsed.spec.title, "Bezoek");
+  assert.equal(parsed.spec.title, "Visits");
   assert.deepEqual([...parsed.spec.values], [3, 7]);
 });
 
@@ -79,14 +79,14 @@ test("the markdown summary is a table plus totals, byte for byte", () => {
   assert.equal(
     markdown,
     [
-      "### Bezoek",
+      "### Visits",
       "",
       "| label | value |",
       "| --- | --- |",
-      "| ma | 3 |",
-      "| di | 7 |",
+      "| Mon | 3 |",
+      "| Tue | 7 |",
       "",
-      "2 points · total 10 · min 3 (ma) · max 7 (di)",
+      "2 points · total 10 · min 3 (Mon) · max 7 (Tue)",
     ].join("\n"),
   );
 });
@@ -162,8 +162,8 @@ test("ragged rows are padded and cut to the header, never dropped", () => {
 });
 
 test("a blank header cell gets a readable name", () => {
-  const table = readTabular(",waarde\nx,1\n");
-  assert.deepEqual([...table.columns], ["column 1", "waarde"]);
+  const table = readTabular(",value\nx,1\n");
+  assert.deepEqual([...table.columns], ["column 1", "value"]);
 });
 
 test("the row cap truncates and says so", () => {

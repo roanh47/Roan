@@ -25,7 +25,7 @@ function captureLogger(): Logger & { errors: string[] } {
 }
 
 function event(seq: number, node: string, id = `${node}-${seq}`): Event {
-  return { v: 1, chain: "conversation", seq, id, node, ts: 1_700_000_000_000 + seq, type: "bericht", data: { seq } };
+  return { v: 1, chain: "conversation", seq, id, node, ts: 1_700_000_000_000 + seq, type: "note", data: { seq } };
 }
 
 function seed(store: MemoryStore, count: number, node = store.nodeId): void {
@@ -86,8 +86,8 @@ class FakeTransport implements PeerTransport {
 
 /** Two transports that pass frames straight to each other, like two ends of a socket. */
 function link(): [FakeTransport, FakeTransport] {
-  const left = new FakeTransport("links");
-  const right = new FakeTransport("rechts");
+  const left = new FakeTransport("left");
+  const right = new FakeTransport("right");
   const leftSend = left.send.bind(left);
   const rightSend = right.send.bind(right);
   left.send = (frame: Frame): void => {
@@ -233,10 +233,10 @@ describe("replication", () => {
     right.append(event(3, "a", "a-3"));
     // Both write seq 4 at the same time, each with its own id.
     left.append(event(4, "a", "links-4"));
-    right.append(event(4, "b", "rechts-4"));
+    right.append(event(4, "b", "right-4"));
 
-    const leftTransport = new FakeTransport("rechts");
-    const rightTransport = new FakeTransport("links");
+    const leftTransport = new FakeTransport("right");
+    const rightTransport = new FakeTransport("left");
     const leftSession = new ReplicationSession({
       store: left,
       transport: leftTransport,
@@ -253,16 +253,16 @@ describe("replication", () => {
     // Connect them: each other's hello and then their own divergence.
     rightTransport.deliver({ t: "hello", v: 1, chain: "conversation", node: "a", haveSeq: 4 });
     leftTransport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 4 });
-    leftTransport.deliver({ t: "append", event: event(4, "b", "rechts-4") });
+    leftTransport.deliver({ t: "append", event: event(4, "b", "right-4") });
     rightTransport.deliver({ t: "append", event: event(4, "a", "links-4") });
 
     assert.equal(leftSession.status, "live");
     assert.equal(rightSession.status, "live");
     // Left: own branch first, then theirs.
     assert.equal(left.idAt(4), "links-4");
-    assert.equal(left.idAt(5), "rechts-4");
+    assert.equal(left.idAt(5), "right-4");
     // Right: mirrored.
-    assert.equal(right.idAt(4), "rechts-4");
+    assert.equal(right.idAt(4), "right-4");
     assert.equal(right.idAt(5), "links-4");
     // And neither of them has lost anything.
     assert.equal(left.head(), 5);

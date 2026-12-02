@@ -174,7 +174,7 @@ test("a query is split into words and lowercased", () => {
 
 test("unicode words match regardless of case", () => {
   const db = freshDb();
-  put(db, "c", 1, "memory", { text: "Woont in Groningen, drinkt café" });
+  put(db, "c", 1, "memory", { text: "Lives in Groningen, drinks café" });
 
   const hits = searchMemories(db, "CAFÉ");
   assert.equal(hits.length, 1);

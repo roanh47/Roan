@@ -46,7 +46,7 @@ test("all five sync states come out of one tree", () => {
       { path: "notes.md.conflict-phone-4", kind: "file", bytes: 12, hash: "h10" },
     ],
     chainEvents: [
-      chain(1, { op: "put", path: "synced-notes.md", content: "hallo", hash: "h1" }),
+      chain(1, { op: "put", path: "synced-notes.md", content: "hello", hash: "h1" }),
       chain(2, { op: "put", path: "edited.md", content: "older", hash: "h-old" }),
       chain(3, { op: "put", path: "notes.md", content: "mine", hash: "h9" }),
       chain(4, { op: "put", path: "from-phone.csv", blobHash: "ph1", bytes: 40 }, "phone"),
@@ -119,12 +119,12 @@ test("remote-only files appear from the chain, attributed to their node", () => 
 
 test("a node's file that already synced here is synced, not remote", () => {
   const built = tree({
-    synced: [{ path: "gedeeld.md", kind: "file", bytes: 6, hash: "same" }],
-    chainEvents: [chain(1, { op: "put", path: "gedeeld.md", content: "gedeel", hash: "same" }, "phone")],
+    synced: [{ path: "shared.md", kind: "file", bytes: 6, hash: "same" }],
+    chainEvents: [chain(1, { op: "put", path: "shared.md", content: "shared", hash: "same" }, "phone")],
   });
 
   const phone = folder(built.nodes, "phone", "synced");
-  assert.equal(row(phone.entries, "gedeeld.md").status, "synced");
+  assert.equal(row(phone.entries, "shared.md").status, "synced");
 });
 
 test("ordering is by path, self first, and both roots in a fixed order", () => {
@@ -199,19 +199,19 @@ test("a delete in the chain makes the local copy local again, and hides the remo
 test("a folder wears the most notable status inside it", () => {
   const built = tree({
     synced: [
-      { path: "werk/klaar.md", kind: "file", bytes: 1, hash: "k" },
-      { path: "werk/botsing.md", kind: "file", bytes: 1, hash: "b1" },
-      { path: "werk/botsing.md.conflict-pc-1", kind: "file", bytes: 1, hash: "b2" },
-      { path: "leeg", kind: "dir" },
+      { path: "work/done.md", kind: "file", bytes: 1, hash: "k" },
+      { path: "work/collision.md", kind: "file", bytes: 1, hash: "b1" },
+      { path: "work/collision.md.conflict-pc-1", kind: "file", bytes: 1, hash: "b2" },
+      { path: "empty", kind: "dir" },
     ],
-    chainEvents: [chain(1, { op: "put", path: "werk/klaar.md", hash: "k" })],
+    chainEvents: [chain(1, { op: "put", path: "work/done.md", hash: "k" })],
   });
 
   const entries = folder(built.nodes, SELF, "synced").entries;
-  assert.equal(row(entries, "werk").kind, "dir");
-  assert.equal(row(entries, "werk").status, "conflict");
-  assert.equal(row(entries, "leeg").kind, "dir");
-  assert.equal(row(entries, "leeg").status, "local");
+  assert.equal(row(entries, "work").kind, "dir");
+  assert.equal(row(entries, "work").status, "conflict");
+  assert.equal(row(entries, "empty").kind, "dir");
+  assert.equal(row(entries, "empty").status, "local");
 });
 
 test("without a hash the listing compares sizes, and says nothing it cannot know", () => {

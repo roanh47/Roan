@@ -14,7 +14,7 @@ function ids(node: TestNode): string[] {
 describe("two-node harness", () => {
   it("an append on A reaches B after a sync", async () => {
     await withTwoNodes(async (a, b) => {
-      const event = await a.append("message", { text: "hallo" });
+      const event = await a.append("message", { text: "hello" });
 
       assert.equal(a.head(), 1);
       assert.equal(b.head(), 0, "B must not see the event before the sync");
@@ -30,7 +30,7 @@ describe("two-node harness", () => {
 
   it("an append on B reaches A after a sync", async () => {
     await withTwoNodes(async (a, b) => {
-      const event = await b.append("assistant", { text: "hoi" });
+      const event = await b.append("assistant", { text: "hi" });
 
       assert.equal(a.head(), 0);
       await syncBothWays(a, b);

@@ -9,14 +9,14 @@ import { startControlServer } from "./control.js";
 import { isLoopbackAddress } from "./control-http.js";
 import { PEER_PATH, peers as peerList, startPeers, stopPeers } from "./peers.js";
 
-const CHAIN = "gesprek";
-const TOKEN = "geheim-token";
+const CHAIN = "conversation";
+const TOKEN = "secret-token";
 const NODE = "node-b";
 const MISSING_DIST = join(process.cwd(), "tmp-no-such-dist-" + String(process.pid));
 
 function fakeStore(): ReturnType<typeof createMemoryStore> {
   const events: Event[] = [
-    { v: 1, chain: CHAIN, seq: 1, id: "e1", node: NODE, ts: 1_700_000_000_000, type: "message", data: { text: "hoi" } },
+    { v: 1, chain: CHAIN, seq: 1, id: "e1", node: NODE, ts: 1_700_000_000_000, type: "message", data: { text: "hi" } },
   ];
   return createMemoryStore({ chain: CHAIN, nodeId: NODE, events });
 }

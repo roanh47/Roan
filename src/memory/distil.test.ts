@@ -150,7 +150,7 @@ test("buildDistilPrompt says when nothing is remembered yet", () => {
 
 test("memoryTexts folds memory events only, newest text per fact", () => {
   const events: Event[] = [
-    event(1, "message", { text: "hoi" }),
+    event(1, "message", { text: "hi" }),
     event(2, "memory", { text: "Works on Linux", source: "s1" }),
     event(3, "memory", { text: "Uses Neovim", source: "s1" }),
     event(4, "memory", { text: "works on  LINUX", source: "s2" }),

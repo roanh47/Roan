@@ -16,7 +16,7 @@ import {
 import type { DeviceRequest, DeviceRunner } from "./device-control.js";
 import type { Event } from "./types.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const ME = "desktop";
 const PEER = "laptop";
 
@@ -292,7 +292,7 @@ describe("device control", () => {
     assert.deepEqual(calls, []);
 
     // Same node, but the request names a different chain.
-    const otherChain = buildRequest(PEER, "date", { chain: "ander-gesprek" });
+    const otherChain = buildRequest(PEER, "date", { chain: "other-conversation" });
     assert.equal(otherChain.ok, true);
     if (!otherChain.ok) return;
     const wrongChain = await refusalOf(

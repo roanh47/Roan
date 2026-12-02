@@ -97,7 +97,7 @@ const USAGE: StubUsage = { prompt_tokens: 11, completion_tokens: 7, total_tokens
 
 const CHAT_BODY = {
   model: "stub-model",
-  messages: [{ role: "user", content: "zeg hallo" }],
+  messages: [{ role: "user", content: "say hello" }],
   stream: true,
 };
 
@@ -266,7 +266,7 @@ describe("stub provider", () => {
     }
 
     assert.throws(() => {
-      stub.enqueue({ chunks: [{ content: "te laat" }] });
+      stub.enqueue({ chunks: [{ content: "too late" }] });
     }, /enqueue after close/);
 
     await assert.rejects(fetch(`http://127.0.0.1:${String(port)}/v1/chat/completions`, {

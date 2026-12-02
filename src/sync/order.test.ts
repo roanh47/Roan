@@ -5,7 +5,7 @@ import { canonicalIds, compareBranches, orderBranches, sameEvents } from "./orde
 import { ReplicationSession } from "./replicate.js";
 import type { Event, Frame, Logger, PeerTransport } from "./types.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const TS = 1_700_000_000_000;
 
 const quietLogger: Logger = {

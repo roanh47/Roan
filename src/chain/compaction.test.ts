@@ -6,7 +6,7 @@ import { compactMessages, type ChatMessage } from "./compaction.js";
 function chat(count: number): ChatMessage[] {
   const out: ChatMessage[] = [];
   for (let i = 0; i < count; i += 1) {
-    out.push({ role: i % 2 === 0 ? "user" : "assistant", content: `bericht ${String(i)}` });
+    out.push({ role: i % 2 === 0 ? "user" : "assistant", content: `note ${String(i)}` });
   }
   return out;
 }
@@ -22,10 +22,10 @@ test("past the window the older half becomes a digest and the recent stays whole
   assert.notEqual(compacted.digest, null);
   assert.equal(compacted.recent.length, 40);
   // The whole recent block survived; the digest carries the first 20.
-  assert.ok(compacted.digest?.includes("owner: bericht 0"));
-  assert.ok(compacted.digest?.includes("roan: bericht 19"));
-  assert.ok(!compacted.digest?.includes("bericht 20"));
-  assert.equal(compacted.recent[0]?.content, "bericht 20");
+  assert.ok(compacted.digest?.includes("owner: note 0"));
+  assert.ok(compacted.digest?.includes("roan: note 19"));
+  assert.ok(!compacted.digest?.includes("note 20"));
+  assert.equal(compacted.recent[0]?.content, "note 20");
 });
 
 test("long lines are cut to the digest width without breaking the facts", () => {

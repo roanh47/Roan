@@ -27,7 +27,7 @@ test("the fold renders one bullet per fact, oldest first", () => {
 
 test("an empty chain folds to an empty file", () => {
   assert.equal(foldMemoryMd([]), "");
-  assert.equal(foldMemoryMd([event(1, "message", { text: "hoi" })]), "");
+  assert.equal(foldMemoryMd([event(1, "message", { text: "hi" })]), "");
 });
 
 test("shuffled events fold to the same bytes as ordered ones", () => {
@@ -152,7 +152,7 @@ test("a finished session becomes the next MEMORY.md, through the store", async (
   try {
     const conversation: Conversation = {
       session: "s9",
-      messages: [{ role: "user", text: "Ik gebruik Neovim op Debian." }],
+      messages: [{ role: "user", text: "I use Neovim on Debian." }],
     };
     const facts = await distilMemories(conversation, [], async () =>
       '["Uses Neovim", "Works on Debian"]',

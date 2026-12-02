@@ -79,10 +79,10 @@ describe("outline", () => {
   });
 
   it("ignores indented declarations and nothing in the result is mutated", () => {
-    const source = ["class Buiten {", "  const binnen = 1;", "}", ""].join("\n");
+    const source = ["class Outer {", "  const inner = 1;", "}", ""].join("\n");
 
-    assert.deepEqual(outline(source, "nested.ts"), [{ kind: "class", name: "Buiten", line: 1 }]);
-    assert.deepEqual(outline("", "leeg.ts"), []);
+    assert.deepEqual(outline(source, "nested.ts"), [{ kind: "class", name: "Outer", line: 1 }]);
+    assert.deepEqual(outline("", "empty.ts"), []);
   });
 
   it("throws on a non-string source and names the file and type", () => {

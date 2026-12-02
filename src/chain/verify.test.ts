@@ -142,7 +142,7 @@ describe("verifyStore", () => {
   it("accepts an empty store", () => {
     const store = EventStore.open(":memory:");
     try {
-      const report = verifyStore(store, "leeg");
+      const report = verifyStore(store, "empty");
       assert.equal(report.ok, true);
       assert.deepEqual(report.problems, []);
     } finally {

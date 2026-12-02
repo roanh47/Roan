@@ -5,7 +5,7 @@ import { withTempDir } from "../testing/temp-dir.js";
 import { exportChain, importChain } from "./export.js";
 import { EventStore } from "./store.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 
 it("stores and reads back device_grant and device_result", () => {
   const store = EventStore.open(":memory:");

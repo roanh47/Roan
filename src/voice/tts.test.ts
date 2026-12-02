@@ -29,14 +29,14 @@ function stub(
 describe("speakWith", () => {
   it("returns the provider's audio and hands it the trimmed text", async () => {
     const provider = stub(AUDIO);
-    const audio = await speakWith(provider, "  hallo wereld \n", CONFIG);
+    const audio = await speakWith(provider, "  hello world \n", CONFIG);
     assert.deepEqual(audio, AUDIO);
-    assert.deepEqual(provider.texts, ["hallo wereld"]);
+    assert.deepEqual(provider.texts, ["hello world"]);
   });
 
   it("refuses an unconfigured provider before any text is sent", async () => {
     const provider = stub(AUDIO, false);
-    await assert.rejects(speakWith(provider, "hoi", {}), {
+    await assert.rejects(speakWith(provider, "hi", {}), {
       message: /provider "stub" is not configured/,
     });
     assert.equal(provider.texts.length, 0);
@@ -59,15 +59,15 @@ describe("speakWith", () => {
 
   it("refuses an answer that is not audio, is empty, or is over the byte cap", async () => {
     await assert.rejects(
-      speakWith(stub({ mime: "application/json", bytes: new Uint8Array([1]) }), "hoi", CONFIG),
+      speakWith(stub({ mime: "application/json", bytes: new Uint8Array([1]) }), "hi", CONFIG),
       /returned no audio \(mime "application\/json"\)/,
     );
     await assert.rejects(
-      speakWith(stub({ mime: "audio/mpeg", bytes: new Uint8Array(0) }), "hoi", CONFIG),
+      speakWith(stub({ mime: "audio/mpeg", bytes: new Uint8Array(0) }), "hi", CONFIG),
       /returned 0 bytes of audio/,
     );
     await assert.rejects(
-      speakWith(stub({ mime: "audio/mpeg", bytes: new Uint8Array(MAX_SPEECH_BYTES + 1) }), "hoi", CONFIG),
+      speakWith(stub({ mime: "audio/mpeg", bytes: new Uint8Array(MAX_SPEECH_BYTES + 1) }), "hi", CONFIG),
       /returned 25\.0 MB; the limit is 25\.0 MB/,
     );
   });
@@ -76,7 +76,7 @@ describe("speakWith", () => {
     const provider = stub(async () => {
       throw new Error("speech output: cannot reach http://127.0.0.1:9/v1/audio/speech");
     });
-    await assert.rejects(speakWith(provider, "hoi", CONFIG), /cannot reach/);
+    await assert.rejects(speakWith(provider, "hi", CONFIG), /cannot reach/);
   });
 });
 
@@ -91,15 +91,15 @@ describe("the tts registry", () => {
 
   it("registers, gets and lists in registration order, replacing duplicates", () => {
     const registry = new TtsRegistry();
-    registry.register(provider("eerste", true));
-    registry.register(provider("tweede", true));
-    registry.register(provider("eerste", false));
+    registry.register(provider("first", true));
+    registry.register(provider("second", true));
+    registry.register(provider("first", false));
     assert.deepEqual(
       registry.list().map((entry) => entry.name),
-      ["eerste", "tweede"],
+      ["first", "second"],
     );
-    assert.equal(registry.get("eerste")?.isAvailable(CONFIG), false);
-    assert.equal(registry.get("derde"), undefined);
+    assert.equal(registry.get("first")?.isAvailable(CONFIG), false);
+    assert.equal(registry.get("third"), undefined);
   });
 
   it("refuses a nameless provider and one without speak()", () => {

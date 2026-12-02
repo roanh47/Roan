@@ -10,7 +10,7 @@ import type { Event, Logger, PeerTransport } from "./types.js";
 const quietLogger: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 function event(seq: number, node: string): Event {
-  return { v: 1, chain: "gesprek", seq, id: `${node}-${seq}`, node, ts: 1_700_000_000_000 + seq, type: "bericht", data: null };
+  return { v: 1, chain: "conversation", seq, id: `${node}-${seq}`, node, ts: 1_700_000_000_000 + seq, type: "note", data: null };
 }
 
 async function until(check: () => boolean, label: string): Promise<void> {
@@ -26,8 +26,8 @@ it("replicates over a real ws socket, including live appends", async () => {
   await new Promise<void>((resolve) => server.once("listening", () => resolve()));
   const address = server.address() as AddressInfo;
 
-  const local = createMemoryStore({ chain: "gesprek", nodeId: "a" });
-  const remote = createMemoryStore({ chain: "gesprek", nodeId: "b" });
+  const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+  const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
   for (let seq = 1; seq <= 3; seq++) local.append(event(seq, "a"));
 
   const sessions: { close(): void }[] = [];

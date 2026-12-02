@@ -9,8 +9,8 @@ import { PeerSession } from "./client-session.js";
 import { nullLogger } from "./logger.js";
 import type { DeviceResultPayload } from "./server.js";
 
-const CHAIN = "gesprek";
-const TOKEN = "geheim";
+const CHAIN = "conversation";
+const TOKEN = "secret";
 const CLIENT_NODE = "a";
 const PEER_NODE = "b";
 

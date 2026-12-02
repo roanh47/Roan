@@ -83,7 +83,7 @@ describe("the openai-compatible tts provider", () => {
       async (baseUrl, seen) => {
         const audio = await speakWith(
           openAiCompat,
-          "  hallo wereld  ",
+          "  hello world  ",
           config(baseUrl, { apiKey: "local-secret", voice: "nova", format: "wav" }),
         );
         assert.equal(audio.mime, "audio/mpeg");
@@ -99,7 +99,7 @@ describe("the openai-compatible tts provider", () => {
         const body = JSON.parse(request.body) as Record<string, unknown>;
         assert.deepEqual(body, {
           model: "tts-1",
-          input: "hallo wereld",
+          input: "hello world",
           voice: "nova",
           response_format: "wav",
         });

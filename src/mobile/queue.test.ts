@@ -8,12 +8,12 @@ const NOW = "2026-11-10T21:00:00.000Z";
 function event(seq: number, id = `a-${seq}`, node = "a"): Event {
   return {
     v: 1,
-    chain: "gesprek",
+    chain: "conversation",
     seq,
     id,
     node,
     ts: 1_700_000_000_000 + seq,
-    type: "bericht",
+    type: "note",
     data: { seq },
   };
 }

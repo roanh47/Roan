@@ -14,7 +14,7 @@ function ws(seq: number, data: Record<string, unknown>, node = "n1"): Event {
 test("a new file lands, and the same file twice is not rewritten", async () => {
   const root = await mkdtemp(join(tmpdir(), "roan-ws-"));
   try {
-    const content = "hallo\n";
+    const content = "hello\n";
     const first = await applyWorkspaceEvent(root, ws(1, { op: "put", path: "a.txt", content, hash: hashContent(content) }));
     assert.equal(first.kind, "written");
     assert.equal(await readFile(join(root, "a.txt"), "utf8"), content);

@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { ALLOWLIST, buildRequest, frameFor } from "../sync/device-control.js";
 import { parseFrame } from "./parse.js";
 
-const CHAIN = "gesprek";
+const CHAIN = "conversation";
 const ME = "desktop";
 
 function wire(extra: Record<string, unknown> = {}): string {

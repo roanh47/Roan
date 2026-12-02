@@ -89,7 +89,7 @@ describe("diffEnv", () => {
         assert.ok(err instanceof Error);
         assert.match(err.message, /chain/);
         assert.match(err.message, /SOUL/);
-        assert.doesNotMatch(err.message, /super-geheim/);
+        assert.doesNotMatch(err.message, /super-secret/);
         return true;
       },
     );

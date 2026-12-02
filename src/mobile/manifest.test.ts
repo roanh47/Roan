@@ -12,7 +12,7 @@ function validSpec(): ManifestSpec {
     permissions: ["android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS"],
     shareActivity: {
       name: ".ShareActivity",
-      label: `Roan & "Co" <deel> 'x'`,
+      label: `Roan & "Co" <part> 'x'`,
       mimeTypes: ["text/plain", "image/*"],
     },
     syncService: {
@@ -38,7 +38,7 @@ describe("buildManifest", () => {
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application>
-        <activity android:name=".ShareActivity" android:label="Roan &amp; &quot;Co&quot; &lt;deel&gt; &#39;x&#39;" android:exported="true">
+        <activity android:name=".ShareActivity" android:label="Roan &amp; &quot;Co&quot; &lt;part&gt; &#39;x&#39;" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

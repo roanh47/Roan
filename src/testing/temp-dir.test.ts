@@ -132,7 +132,7 @@ describe("withTempDir", () => {
 
   it("also cleans up when the callback throws synchronously", async () => {
     let seen = "";
-    const boom = new Error("synchroon");
+    const boom = new Error("synchronous");
 
     await assert.rejects(
       withTempDir((dir) => {

@@ -48,13 +48,13 @@ test("a real http handshake lists tools and a call flattens its result", async (
       }
       if (frame["method"] === "tools/list") {
         response.writeHead(200, { "content-type": "text/event-stream" });
-        response.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: frame["id"], result: { tools: [{ name: "hallo", description: "zegt hallo", inputSchema: { type: "object", properties: { naam: { type: "string" } }, required: ["naam"] } }] } })}\n\n`);
+        response.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: frame["id"], result: { tools: [{ name: "hello", description: "says hello", inputSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } }] } })}\n\n`);
         return;
       }
       if (frame["method"] === "tools/call") {
         lastArgs = frame["params"];
         response.writeHead(200, { "content-type": "application/json" });
-        response.end(JSON.stringify({ jsonrpc: "2.0", id: frame["id"], result: { content: [{ type: "text", text: "hallo terug" }] } }));
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: frame["id"], result: { content: [{ type: "text", text: "hello back" }] } }));
         return;
       }
       response.writeHead(404).end();
@@ -76,12 +76,12 @@ test("a real http handshake lists tools and a call flattens its result", async (
     assert.equal(connection.tools.length, 1);
     const tool = connection.tools[0];
     assert.ok(tool !== undefined);
-    assert.equal(tool.name, "hallo");
-    assert.equal(await tool.run({ naam: "Roan" }, { cwd: "." }), "hallo terug");
+    assert.equal(tool.name, "hello");
+    assert.equal(await tool.run({ name: "Roan" }, { cwd: "." }), "hello back");
     assert.ok(calls >= 3);
-    const params = lastArgs as { name?: string; arguments?: { naam?: string } } | null;
-    assert.equal(params?.name, "hallo");
-    assert.equal(params?.arguments?.naam, "Roan");
+    const params = lastArgs as { name?: string; arguments?: { name?: string } } | null;
+    assert.equal(params?.name, "hello");
+    assert.equal(params?.arguments?.name, "Roan");
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -94,7 +94,7 @@ test("a server that refuses the handshake fails honestly", async () => {
     request.on("end", () => {
       const frame = JSON.parse(body);
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ jsonrpc: "2.0", id: frame["id"], error: { code: -32000, message: "binnen verboden" } }));
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: frame["id"], error: { code: -32000, message: "inner verboden" } }));
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -103,7 +103,7 @@ test("a server that refuses the handshake fails honestly", async () => {
   try {
     await assert.rejects(
       connectMcpServer({ id: "x", label: "X", transport: "http", url: `http://127.0.0.1:${String(port)}/mcp`, enabled: true }),
-      /handshake failed.*binnen verboden/,
+      /handshake failed.*inner verboden/,
     );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
