@@ -65,6 +65,7 @@ import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
 import { approvePlan, planModeEnabled, planModeEvent } from "./plan.js";
 import { createSteerInbox, type SteerInbox } from "../turn/index.js";
 import { MessageQueue } from "../side/queue.js";
+import { isSideSession, sideSession } from "../side/side-question.js";
 import { ASK_TIMEOUT_MS, createAskUserTool } from "../tools/ask-user.js";
 import { chat } from "../provider.js";
 import { discoverInstructionFiles } from "../import/discover.js";
@@ -488,6 +489,8 @@ async function main(): Promise<void> {
   const messageQueues = new Map<string, MessageQueue>();
   /** Questions the owner has not answered yet, keyed by request id. */
   const pendingAsks = new Map<string, { resolve: (answer: string | null) => void; timer: NodeJS.Timeout }>();
+  /** Set the moment a side question is accepted, before its turn marks itself active. */
+  let sideStarting = false;
   let activeSteer: SteerInbox | null = null;
   const queueFor = (sessionId: string): MessageQueue => {
     let queue = messageQueues.get(sessionId);
@@ -1336,6 +1339,7 @@ async function main(): Promise<void> {
     wanted?: string,
     echoId?: string,
     image?: { mime: string; data: string },
+    sideOf?: { session: string; seq: number },
   ): Promise<void> => {
     if (!session) return;
     const current = session;
@@ -1365,6 +1369,7 @@ async function main(): Promise<void> {
         ...(resolved.typed !== undefined ? { typed: resolved.typed } : {}),
         session: sessionId,
         ...(image !== undefined ? { image } : {}),
+        ...(sideOf === undefined ? {} : { sideOf }),
       },
     });
     control?.broadcast({ t: "append", event: stored });
@@ -2622,6 +2627,63 @@ async function main(): Promise<void> {
             }).catch(() => undefined);
           }
           reply({ ok: true, model: saved.model, baseUrl: saved.baseUrl });
+          return;
+        }
+        if (kind === "side_question") {
+          // A question beside the conversation: its own session id (never in
+          // the drawer), a marker naming the parent message it quotes, and a
+          // normal turn. The parent's transcript and next prompt stay clean.
+          const current = session;
+          if (current === null) {
+            reply({ ok: false, error: "no chain" });
+            return;
+          }
+          if (activeTurn !== null || sideStarting) {
+            reply({ ok: false, error: "Roan is working: ask aside when this turn is done" });
+            return;
+          }
+          const question = typeof data["text"] === "string" ? data["text"].trim() : "";
+          if (question.length === 0) {
+            reply({ ok: false, error: "a side question needs text" });
+            return;
+          }
+          const wantedParent =
+            typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
+          const parent = wantedParent ?? null;
+          if (parent === null || isSideSession(parent)) {
+            reply({ ok: false, error: "a side question needs a normal conversation to sit beside" });
+            return;
+          }
+          const events = current.store.read(current.identity.chainId, 1, 100_000);
+          let index = 1;
+          for (const event of events) {
+            if (event.type !== "session") continue;
+            const id = (event.data as { id?: unknown } | null)?.id;
+            if (typeof id !== "string" || !id.startsWith(`side:${parent}:`)) continue;
+            const parsed = Number.parseInt(id.slice(`side:${parent}:`.length), 10);
+            if (Number.isInteger(parsed)) index = Math.max(index, parsed + 1);
+          }
+          const sideId = sideSession(parent, index);
+          const quoted = [...events].reverse().find(
+            (event) => event.type === "message" && (event.data as { session?: unknown } | null)?.session === parent,
+          );
+          const started = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: "session",
+            data: { id: sideId, title: "Side question", sideOf: parent },
+          });
+          control?.broadcast({ t: "append", event: started });
+          reply({ ok: true, session: sideId });
+          sideStarting = true;
+          void runMessage(question, sideId, undefined, undefined, {
+            session: parent,
+            seq: quoted?.seq ?? 0,
+          })
+            .catch((error: unknown) => log("side question: " + String(error)))
+            .finally(() => {
+              sideStarting = false;
+            });
           return;
         }
         if (kind === "user_answer") {

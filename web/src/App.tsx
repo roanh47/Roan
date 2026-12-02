@@ -310,7 +310,11 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
    * The slash lines the app answers itself. Anything it does not know goes out
    * as a message, where the daemon expands the owner's own commands.
    */
-  function runCommand(name: string): boolean {
+  function runCommand(name: string, args = ""): boolean {
+    if (name === "btw") {
+      askAside(args);
+      return true;
+    }
     if (name === "new") newChat();
     else if (name === "model") setSheetOpen(true);
     else if (name === "plan") setPlanMode(!planMode);
@@ -354,6 +358,46 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     setMenuOpen(false);
     setFocusSignal((signal) => signal + 1);
   }
+
+  const [side, setSide] = useState<{ session: string; question: string } | null>(null);
+
+  /**
+   * A side question: the daemon answers it in its own session, which never
+   * appears in the drawer and never reaches the next turn's prompt. The card
+   * lives until it is dismissed.
+   */
+  function askAside(question: string): void {
+    const text = question.trim();
+    if (text.length === 0) {
+      setNotice("ask something after /btw, for example: /btw which file holds the tests?");
+      return;
+    }
+    client
+      .request<{ ok?: boolean; session?: string; error?: string }>("side_question", {
+        text,
+        session: activeSession,
+      })
+      .then((reply) => {
+        if (reply.ok === false || typeof reply.session !== "string") {
+          setNotice(reply.error ?? "could not ask beside the conversation");
+          return;
+        }
+        setNotice(null);
+        setSide({ session: reply.session, question: text });
+      })
+      .catch((cause: unknown) => setNotice(cause instanceof Error ? cause.message : "could not ask beside the conversation"));
+  }
+
+  const sideAnswer = useMemo(() => {
+    if (side === null) return { text: "", done: false };
+    const events = snapshot.events.filter(
+      (event) => (event.data as { session?: unknown } | null)?.session === side.session,
+    );
+    const assistant = [...events].reverse().find((event) => event.type === "assistant");
+    if (assistant === undefined) return { text: "", done: false };
+    const text = (assistant.data as { text?: unknown }).text;
+    return { text: typeof text === "string" ? text : "", done: true };
+  }, [side, snapshot.events]);
 
   // How long the running turn has been silent. Reported, not judged: a
   // reasoning model may think for minutes, so the number is shown and the
@@ -1011,6 +1055,20 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
               });
           }}
         />
+        {side !== null ? (
+          <SideCard
+            question={side.question}
+            answer={
+              sideAnswer.text.length > 0
+                ? sideAnswer.text
+                : snapshot.stream !== null && snapshot.stream.session === side.session && snapshot.stream.kind === "assistant"
+                  ? snapshot.stream.text
+                  : ""
+            }
+            done={sideAnswer.done}
+            onClose={() => setSide(null)}
+          />
+        ) : null}
         {snapshot.ask !== null ? (
           <AskCard
             question={snapshot.ask.question}
@@ -1708,6 +1766,35 @@ function AskCard({
           Skip
         </button>
       </form>
+    </section>
+  );
+}
+
+/** The answer to a `/btw` question: beside the chat, never inside it. */
+function SideCard({
+  question,
+  answer,
+  done,
+  onClose,
+}: {
+  question: string;
+  answer: string;
+  done: boolean;
+  onClose: () => void;
+}): ReactElement {
+  return (
+    <section className="panel ask" aria-label="A side question">
+      <p className="ask__question">
+        <strong>Aside:</strong> {question}
+      </p>
+      <p className="panel__sub">
+        {answer.length > 0 ? answer : done ? "(no answer)" : "Thinking beside the conversation…"}
+      </p>
+      <div className="ask__options">
+        <button type="button" className="panel__secondary" onClick={onClose}>
+          Dismiss
+        </button>
+      </div>
     </section>
   );
 }
