@@ -49,6 +49,7 @@ import { createRunOnNodeTool, serveDelegation, type RelayOptions } from "./relay
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
 import { modelForSession } from "../chain/session-model.js";
 import { ChainTodoList } from "../chain/todo-list.js";
+import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { openSession } from "./session-open.js";
 import { removeNode } from "./membership.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
@@ -3441,8 +3442,32 @@ async function main(): Promise<void> {
       const active = resolveSession();
       if (active === null) return;
       // Rewinding never deletes: it opens a new conversation that starts from
-      // that point, so the old one stays readable.
+      // that point, so the old one stays readable. The shared workspace is
+      // put back to the same point — the chain already holds every file state,
+      // so this is a replay, not a guess. New file events follow from the sync
+      // loop, which is how every other device learns about the restore.
       startSession(`Rewind to #${String(seq)}`, { session: active, seq });
+      const current = session;
+      if (current !== null) {
+        const events = current.store.read(current.identity.chainId, 1, 100_000);
+        void restoreWorkspaceAt(paths.syncedWorkspace, events, seq)
+          .then((outcome) => {
+            // The next scan compares against the disk it finds, not the index
+            // it remembered from before the restore.
+            workspaceKnown = null;
+            log(
+              "rewind: shared workspace restored (" +
+                String(outcome.written) +
+                " written, " +
+                String(outcome.removed) +
+                " removed" +
+                (outcome.skipped.length > 0 ? ", " + String(outcome.skipped.length) + " skipped" : "") +
+                ")",
+            );
+            control?.sendState();
+          })
+          .catch((error: unknown) => log("rewind: could not restore the shared workspace: " + String(error)));
+      }
       log("rewind: new session from " + String(seq));
     },
     onRenameNode: (wanted: string, name: string) => {

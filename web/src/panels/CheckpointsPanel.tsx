@@ -14,7 +14,9 @@ interface Props {
 
 /**
  * Points you deliberately marked. Going back opens a new conversation from
- * there; the old one stays exactly as it was.
+ * there and puts the shared workspace back to the same point; the old
+ * conversation stays exactly as it was. The restore is a replay of the chain,
+ * so other devices see the files return as new file events.
  */
 export function CheckpointsPanel({ client, onRewind }: Props): ReactElement {
   const [points, setPoints] = useState<Checkpoint[]>([]);

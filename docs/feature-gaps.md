@@ -45,7 +45,7 @@ The file libraries exist (§2). These are the parts with no implementation at al
 | Interactive terminal **pane in the app** | Claude Code, Codex, OpenHands, Zed | no `terminal` in `web/src`; shell output is tool cards |
 | Git commit / branch / PR / review / worktree flows | Claude Code, Codex, opencode, Aider, Qwen | no file; `src/tools/git.ts` deliberately has no write op |
 | Code-intelligence / LSP **client** | Claude Code, Copilot CLI, Crush, Oh My Pi | probe module only (`src/codeintel/lsp.ts`); no client process |
-| File snapshots inside checkpoints | Claude Code, Cline, Qwen, opencode | no file; rewind restores only the conversation |
+| ~~File snapshots inside checkpoints~~ | Claude Code, Cline, Qwen, opencode | **done in 0.1.9**: `src/workspace/snapshot.ts` folds `workspace`/`blob` events to the checkpoint seq and rewinds the shared workspace with it. The local `workspace/` is out of scope by rule 9. |
 | Code Mode (model writes code that calls tools) | Claude Code, opencode, OpenClaw | no file |
 | Code formatters after edits | opencode | no file |
 | Auto-lint / auto-test after edits | Aider | no file (only the generic `after_tool` hook seam) |
