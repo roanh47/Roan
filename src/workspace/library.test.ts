@@ -8,10 +8,10 @@ import { bytesLabel, listWorkspace, mimeFor, readWorkspaceFile } from "./library
 
 async function world(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "roan-lib-"));
-  await mkdir(join(root, "notes", "diep"), { recursive: true });
-  await writeFile(join(root, "a.txt"), "hallo\n");
-  await writeFile(join(root, "notes", "b.md"), "# titel\n");
-  await writeFile(join(root, "notes", "diep", "c.csv"), "x,y\n1,2\n");
+  await mkdir(join(root, "notes", "deep"), { recursive: true });
+  await writeFile(join(root, "a.txt"), "hello\n");
+  await writeFile(join(root, "notes", "b.md"), "# title\n");
+  await writeFile(join(root, "notes", "deep", "c.csv"), "x,y\n1,2\n");
   await writeFile(join(root, ".env"), "SECRET=1\n");
   await mkdir(join(root, ".git"), { recursive: true });
   await writeFile(join(root, ".git", "config"), "[core]\n");
@@ -28,11 +28,11 @@ test("the listing is sorted, typed and carries real sizes", async () => {
         ["a.txt", "file"],
         ["notes", "dir"],
         ["notes/b.md", "file"],
-        ["notes/diep", "dir"],
+        ["notes/deep", "dir"],
         ["notes/deep/c.csv", "file"],
       ],
     );
-    assert.equal(entries[0]?.bytes, "hallo\n".length);
+    assert.equal(entries[0]?.bytes, "hello\n".length);
     assert.equal(entries[1]?.bytes, 0);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -57,7 +57,7 @@ test("the depth cap keeps a deep tree from becoming a dump", async () => {
     const shallow = await listWorkspace(root, { maxDepth: 1 });
     assert.deepEqual(shallow.map((entry) => entry.path), ["a.txt", "notes"]);
     const two = await listWorkspace(root, { maxDepth: 2 });
-    assert.deepEqual(two.map((entry) => entry.path), ["a.txt", "notes", "notes/b.md", "notes/diep"]);
+    assert.deepEqual(two.map((entry) => entry.path), ["a.txt", "notes", "notes/b.md", "notes/deep"]);
     await assert.rejects(listWorkspace(root, { maxDepth: 0 }), /maxDepth/);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -109,7 +109,7 @@ test("a path that escapes the workspace is refused, however it is spelled", asyn
   const outside = await mkdtemp(join(tmpdir(), "roan-outside-"));
   try {
     await writeFile(join(outside, "secret.txt"), "no\n");
-    await assert.rejects(readWorkspaceFile(root, "../geheim.txt"), /escapes the workspace/);
+    await assert.rejects(readWorkspaceFile(root, "../secret.txt"), /escapes the workspace/);
     await assert.rejects(readWorkspaceFile(root, join(outside, "secret.txt")), /escapes the workspace/);
     await symlink(join(outside, "secret.txt"), join(root, "lure.txt"));
     await assert.rejects(readWorkspaceFile(root, "lure.txt"), /escapes the workspace/);

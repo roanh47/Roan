@@ -32,7 +32,7 @@ import type {
 } from "../sync/types.js";
 
 /** Default chain every harness node keeps. */
-export const TEST_CHAIN = "gesprek";
+export const TEST_CHAIN = "conversation";
 
 /** `EventStore.read` refuses a larger page; a harness never needs more. */
 const MAX_EVENTS = 10_000;
