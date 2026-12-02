@@ -193,6 +193,7 @@ export interface ChainSnapshot {
   sync?: {
     targetHead: number | null;
     upToDate: boolean;
+    peers?: readonly SyncPeerLink[];
   };
 }
 
@@ -203,6 +204,17 @@ export interface NodeSummary {
   readonly port: number;
   /** The daemon says this node is alive (self, or a peer with a fresh sign of life). */
   readonly live?: boolean;
+}
+
+/** One peer link as the daemon reports it, for the Sync screen. */
+export interface SyncPeerLink {
+  node: string;
+  endpoint: string;
+  direction: "inbound" | "outbound";
+  connected: boolean;
+  head: number | null;
+  lastSeen: number | null;
+  status: string;
 }
 
 export interface SessionSummary {
@@ -353,6 +365,23 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const model = typeof data.model === "string" ? data.model : undefined;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
     const rawSync = data.sync;
+    const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
+    const syncPeers = Array.isArray(rawPeers)
+      ? rawPeers
+          .filter(
+            (entry): entry is Record<string, unknown> =>
+              typeof entry === "object" && entry !== null && typeof (entry as { node?: unknown }).node === "string",
+          )
+          .map((entry) => ({
+            node: entry["node"] as string,
+            endpoint: typeof entry["endpoint"] === "string" ? entry["endpoint"] : "",
+            direction: entry["direction"] === "inbound" ? ("inbound" as const) : ("outbound" as const),
+            connected: entry["connected"] === true,
+            head: typeof entry["head"] === "number" ? entry["head"] : null,
+            lastSeen: typeof entry["lastSeen"] === "number" ? entry["lastSeen"] : null,
+            status: typeof entry["status"] === "string" ? entry["status"] : "unknown",
+          }))
+      : undefined;
     const sync =
       typeof rawSync === "object" && rawSync !== null
         ? {
@@ -361,6 +390,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
                 ? ((rawSync as { targetHead: number }).targetHead)
                 : null,
             upToDate: (rawSync as { upToDate?: unknown }).upToDate === true,
+            ...(syncPeers === undefined ? {} : { peers: syncPeers }),
           }
         : undefined;
     return {

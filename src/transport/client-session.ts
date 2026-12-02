@@ -38,6 +38,8 @@ function closeErrorMessage(code: number, reason: string, endpoint: string): stri
       return `version mismatch reported by ${endpoint}${suffix}`;
     case CLOSE_CODES.badFrame:
       return `peer ${endpoint} rejected a frame${suffix}`;
+    case CLOSE_CODES.duplicate:
+      return `peer ${endpoint} already has a live link to this node; standing by${suffix}`;
     default:
       return `peer closed connection to ${endpoint}: ${code}${suffix}`;
   }
@@ -55,12 +57,15 @@ function isTerminalClose(code: number): boolean {
 export class PeerSession {
   /** Set when the socket carried a protocol violation after the handshake. */
   protocolError: TransportError | null = null;
+  /** The close code, when the socket closed after the handshake. */
+  closeCode: number | null = null;
   /** Resolves when the socket is fully closed. */
   readonly closed: Promise<void>;
-
   private constructor(
     private readonly socket: WebSocket,
     readonly peerNode: string,
+    /** The head the peer reported in its hello. */
+    readonly peerHead: number,
     closed: Promise<void>,
     private readonly logger: Logger,
     private readonly endpoint: string,
@@ -102,6 +107,7 @@ export class PeerSession {
         session = new PeerSession(
           socket,
           hello.node,
+          hello.haveSeq,
           closed,
           options.logger,
           options.endpoint,
@@ -206,7 +212,8 @@ export class PeerSession {
         settleClosed();
         const message = closeErrorMessage(code, reason.toString("utf8"), options.endpoint);
         options.logger.log("debug", message);
-        if (!open) reject(new TransportError(message, !isTerminalClose(code)));
+        if (open && session !== null) session.closeCode = code;
+        if (!open) reject(new TransportError(message, !isTerminalClose(code), code));
       });
 
       socket.on("error", (error: Error) => {

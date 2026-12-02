@@ -13,6 +13,12 @@ const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_EVENTS_PER_FRAME = 1_000;
+/**
+ * How long a refused duplicate waits before trying again: this node already has
+ * a live link to the peer, and this route is the standby. Long enough not to
+ * churn handshakes, short enough to take over when the live link dies.
+ */
+const DUPLICATE_STANDBY_MS = 20_000;
 
 export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | "closed";
 
@@ -137,6 +143,11 @@ export class PeerClient {
     return this.peerNodeValue;
   }
 
+  /** The head the peer reported in its hello on the live link, if any. */
+  get peerHead(): number | null {
+    return this.session?.peerHead ?? null;
+  }
+
   /**
    * Send a frame. False means it was not sent: no live connection or a full
    * send buffer. A frame whose chain does not match throws, because that is a
@@ -199,11 +210,20 @@ export class PeerClient {
           this.logger.log("info", `connected to ${this.endpoint}; peer ${session.peerNode}`);
 
           await session.closed;
+          const closedCode = session.closeCode;
           this.handshaken = false;
           this.session = null;
           if (session.protocolError !== null) {
             this.fail(session.protocolError);
             return;
+          }
+          if (closedCode === CLOSE_CODES.duplicate) {
+            // Another route to this node is already live. Wait, then try again:
+            // if that link dies this one becomes the live link.
+            this.setState("reconnecting");
+            this.logger.log("info", `standing by: ${this.endpoint} already has a live link to the peer`);
+            await this.sleep(DUPLICATE_STANDBY_MS);
+            continue;
           }
         } catch (error) {
           this.handshaken = false;

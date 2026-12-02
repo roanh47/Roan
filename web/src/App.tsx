@@ -900,6 +900,40 @@ function DevicesPage({
           );
         })}
       </ul>
+      <h3 className="panel__label">Links</h3>
+      {snapshot.sync?.peers === undefined || snapshot.sync.peers.length === 0 ? (
+        <p className="panel__hint">No peer link is open. The other devices will be dialed again automatically.</p>
+      ) : (
+        <ul className="panel__list">
+          {snapshot.sync.peers.map((link) => {
+            const behind = link.head === null ? null : snapshot.lastSeq - link.head;
+            const freshness =
+              link.lastSeen === null
+                ? "not heard from yet"
+                : link.lastSeen > Date.now()
+                  ? "just now"
+                  : `${String(Math.max(0, Math.round((Date.now() - link.lastSeen) / 1000)))}s ago`;
+            return (
+              <li key={`${link.node}-${link.endpoint}-${link.direction}`} className="panel__item">
+                <span className="panel__path">
+                  {link.node} · {link.direction}
+                </span>
+                <span className="panel__src">
+                  {link.connected ? "live" : link.status} ·{" "}
+                  {link.head === null
+                    ? "head unknown"
+                    : behind === null || behind === 0
+                      ? `at #${String(link.head)}`
+                      : behind > 0
+                        ? `#${String(link.head)}, ${String(behind)} behind`
+                        : `#${String(link.head)}, ${String(-behind)} ahead`}{" "}
+                  · {freshness}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <p className="panel__hint">A rename rides the chain: every device shows the same roster.</p>
       <button
         type="button"

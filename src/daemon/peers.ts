@@ -30,6 +30,7 @@ import { PeerClient } from "../transport/client.js";
 import type { Logger as WireLogger } from "../transport/logger.js";
 import type { Frame as WireFrame } from "../transport/protocol.js";
 import { startPeerServer, type Peer, type PeerServer } from "../transport/server.js";
+import { CLOSE_CODES } from "../transport/protocol.js";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { ReplicationSession } from "../sync/replicate.js";
@@ -158,6 +159,10 @@ interface InboundLink {
   readonly peer: Peer;
   readonly transport: LinkTransport;
   readonly session: ReplicationSession;
+  /** Highest seq the peer has told us about (its hello, then its events). */
+  remoteHead: number;
+  /** Last time a frame arrived from this peer, epoch ms. */
+  lastSeen: number;
 }
 
 interface OutboundLink {
@@ -170,6 +175,10 @@ interface OutboundLink {
   readonly store: NodeStore;
   timer: NodeJS.Timeout | null;
   connected: boolean;
+  /** Highest seq the peer has told us about. */
+  remoteHead: number;
+  /** Last time a frame arrived from the peer, epoch ms. */
+  lastSeen: number;
 }
 
 interface PeersState {
@@ -272,6 +281,16 @@ export async function startPeers(options: PeersOptions): Promise<void> {
     device: { store },
     getHaveSeq: () => store.head(),
     onPeer(peer, hello) {
+      // One link per peer. The same device dials every route in its invite, so
+      // two sockets can carry the same node; the newest one wins and the older
+      // one is told to stand by (a retryable close, not a rejection).
+      for (const [id, existing] of inbound) {
+        if (existing.node !== hello.node) continue;
+        inbound.delete(id);
+        logger.info("replacing duplicate peer link", { peer: hello.node, from: existing.peer.id, to: peer.id });
+        existing.transport.remoteClosed("replaced by a newer link");
+        existing.peer.close(CLOSE_CODES.duplicate, "already connected on a newer link");
+      }
       const transport = new LinkTransport(`inbound:${peer.id}`, logger, {
         send: (frame: Frame) => peer.send(frame as WireFrame),
         close: () => peer.close(1000, "replication done"),
@@ -283,14 +302,28 @@ export async function startPeers(options: PeersOptions): Promise<void> {
         onConflict,
         onError: (error) => onError?.(error),
       });
-      inbound.set(peer.id, { node: hello.node, peer, transport, session });
+      inbound.set(peer.id, {
+        node: hello.node,
+        peer,
+        transport,
+        session,
+        remoteHead: hello.haveSeq,
+        lastSeen: Date.now(),
+      });
       logger.info("peer joined", { peer: hello.node, haveSeq: hello.haveSeq });
       // The server consumed the wire hello; replication gets the same statement
       // locally so it can answer with the events the peer is missing.
       transport.deliver(JSON.stringify(hello));
     },
     onFrame(peer, frame) {
-      inbound.get(peer.id)?.transport.deliver(JSON.stringify(frame));
+      const link = inbound.get(peer.id);
+      if (link === undefined) return;
+      link.lastSeen = Date.now();
+      if (frame.t === "append") link.remoteHead = Math.max(link.remoteHead, frame.event.seq);
+      if (frame.t === "events") {
+        for (const event of frame.events) link.remoteHead = Math.max(link.remoteHead, event.seq);
+      }
+      link.transport.deliver(JSON.stringify(frame));
     },
     onPeerClose(peerId) {
       const link = inbound.get(peerId);
@@ -363,6 +396,8 @@ export function addPeer(target: PeerAddress): void {
     store: current.store,
     timer: null,
     connected: false,
+    remoteHead: 0,
+    lastSeen: 0,
   };
 
   current.outbound.set(endpoint, link);
@@ -381,6 +416,8 @@ function watchOutbound(link: OutboundLink): void {
   }
   if (link.connected) return;
   link.connected = true;
+  link.lastSeen = Date.now();
+  link.remoteHead = Math.max(link.remoteHead, link.client.peerHead ?? 0);
   seedOutbound(link);
 }
 
@@ -404,6 +441,11 @@ async function pumpOutbound(link: OutboundLink): Promise<void> {
   try {
     for await (const frame of link.client.frames()) {
       if (link.transport.isClosed) break;
+      link.lastSeen = Date.now();
+      if (frame.t === "append") link.remoteHead = Math.max(link.remoteHead, frame.event.seq);
+      if (frame.t === "events") {
+        for (const event of frame.events) link.remoteHead = Math.max(link.remoteHead, event.seq);
+      }
       link.transport.deliver(JSON.stringify(frame));
     }
   } catch (error) {
@@ -411,6 +453,52 @@ async function pumpOutbound(link: OutboundLink): Promise<void> {
   } finally {
     link.transport.remoteClosed("outbound link closed");
   }
+}
+
+/** One live-or-recent peer link, for the Sync screen. */
+export interface PeerLinkStatus {
+  readonly node: string;
+  readonly endpoint: string;
+  readonly direction: "inbound" | "outbound";
+  readonly connected: boolean;
+  /** The peer's head as last reported (hello or a received event). */
+  readonly head: number | null;
+  /** Epoch ms of the last frame from that peer, or null if none yet. */
+  readonly lastSeen: number | null;
+  readonly status: string;
+}
+
+/**
+ * Every link this daemon holds, both directions, for the Sync screen. A peer in
+ * this list twice means two routes to the same device: one live, one standby.
+ */
+export function peerLinks(): readonly PeerLinkStatus[] {
+  const current = state;
+  if (current === null) return [];
+  const links: PeerLinkStatus[] = [];
+  for (const link of current.inbound.values()) {
+    links.push({
+      node: link.node,
+      endpoint: `inbound:${link.peer.id}`,
+      direction: "inbound",
+      connected: isLive(link.session),
+      head: link.remoteHead,
+      lastSeen: link.lastSeen,
+      status: link.session.status,
+    });
+  }
+  for (const link of current.outbound.values()) {
+    links.push({
+      node: link.client.peerNode ?? link.label,
+      endpoint: link.endpoint,
+      direction: "outbound",
+      connected: link.connected && isLive(link.session),
+      head: link.remoteHead > 0 ? link.remoteHead : link.client.peerHead,
+      lastSeen: link.lastSeen > 0 ? link.lastSeen : null,
+      status: link.session.status,
+    });
+  }
+  return links.sort((a, b) => a.node.localeCompare(b.node) || a.endpoint.localeCompare(b.endpoint));
 }
 
 /** Node names of the peers that are connected and able to carry events. */

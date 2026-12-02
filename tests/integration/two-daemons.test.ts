@@ -22,6 +22,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { EventStore } from "../../src/chain/store.ts";
+import { decodeJoinCode, encodeJoinCode } from "../../src/daemon/control-protocol.ts";
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TSX_CLI = join(REPO_ROOT, "node_modules", "tsx", "dist", "cli.mjs");
@@ -472,5 +473,116 @@ test(
       finalA.close();
       finalB.close();
     }
+  },
+);
+
+test(
+  "a second route to the same device is coalesced, not carried twice",
+  { timeout: 90_000 },
+  async (t) => {
+    const root = await mkdtemp(join(tmpdir(), "roan-duplicate-peer-"));
+    const homeA = join(root, "node-a");
+    const homeB = join(root, "node-b");
+    const daemons: Daemon[] = [];
+    const clients: ControlClient[] = [];
+
+    t.after(async () => {
+      for (const client of clients) client.close();
+      for (const daemon of daemons) await daemon.stop();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    const controlA = await freePort();
+    const controlB = await freePort();
+
+    const a = startDaemon(homeA, controlA);
+    daemons.push(a);
+    await a.waitForStderr(/waiting for a chain \(port \d+/, START_TIMEOUT_MS);
+    const clientA = await ControlClient.connect(controlA);
+    clients.push(clientA);
+
+    const createdReply = clientA.next(
+      (frame) => frameType(frame) === "chain" || frameType(frame) === "control_error",
+      "the create_chain reply",
+    );
+    clientA.send({ t: "create_chain" });
+    const created = await createdReply;
+    assert.equal(frameType(created), "chain", `create_chain failed: ${JSON.stringify(created)}`);
+    const chain = created["chain"];
+    if (typeof chain !== "string") throw new Error(`no chain: ${JSON.stringify(created)}`);
+
+    // Let create settle, then seed one event through the real store.
+    let settled = -1;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const head = stateNumber(await requestState(clientA), "head");
+      if (head === settled) break;
+      settled = head;
+      await sleep(100);
+    }
+    const storeA = EventStore.open(join(homeA, "state", "chain.db"));
+    try {
+      storeA.append(chain, {
+        id: "duplicate-peer-seed",
+        node: "node-fixture",
+        ts: Date.now(),
+        type: CHAIN_EVENT_TYPE,
+        data: { text: "one event to sync" },
+      });
+    } finally {
+      storeA.close();
+    }
+
+    const inviteReply = await requestState(clientA);
+    const data = inviteReply["data"];
+    if (!isRecord(data) || typeof data["invite"] !== "string") {
+      throw new Error(`no invite: ${JSON.stringify(inviteReply)}`);
+    }
+    // Two spellings of the same address: a real device in this situation dials
+    // both routes from its invite and ends up with two sockets to one peer.
+    const original = decodeJoinCode(data["invite"]);
+    const dual = encodeJoinCode({ ...original, hosts: ["127.0.0.1", "127.1"] });
+
+    const b = startDaemon(homeB, controlB);
+    daemons.push(b);
+    await b.waitForStderr(/waiting for a chain \(port \d+/, START_TIMEOUT_MS);
+    const clientB = await ControlClient.connect(controlB);
+    clients.push(clientB);
+
+    const joinedReply = clientB.next(
+      (frame) => frameType(frame) === "chain" || frameType(frame) === "control_error",
+      "the join_chain reply",
+    );
+    clientB.send({ t: "join_chain", code: dual });
+    const joined = await joinedReply;
+    assert.equal(frameType(joined), "chain", `join_chain failed: ${JSON.stringify(joined)}`);
+
+    // The server must refuse the second route rather than carry two links.
+    await a.waitForStderr(/replacing duplicate peer link/, 20_000);
+
+    // And the one remaining link still converges.
+    const converged = await waitFor(
+      async () => {
+        const headB = stateNumber(await requestState(clientB), "head");
+        const headA = stateNumber(await requestState(clientA), "head");
+        return headA === headB && headA >= 1 ? headA : null;
+      },
+      "the joiner to converge over the one remaining link",
+      REPLICATION_TIMEOUT_MS,
+    );
+    assert.ok(converged >= 1, "the one remaining link must carry the chain");
+
+    const stateA = await requestState(clientA);
+    const stateData = stateA["data"];
+    if (!isRecord(stateData)) throw new Error("state has no data");
+    const sync = stateData["sync"];
+    if (!isRecord(sync)) throw new Error("state has no sync");
+    const links = sync["peers"];
+    const nodeB = stateString(await requestState(clientB), "node");
+    const inbound = Array.isArray(links)
+      ? links.filter(
+          (entry) => isRecord(entry) && entry["direction"] === "inbound" && entry["node"] === nodeB,
+        )
+      : [];
+    assert.equal(inbound.length, 1, `expected exactly one inbound link, got ${JSON.stringify(inbound)}`);
   },
 );

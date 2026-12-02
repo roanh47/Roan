@@ -24,6 +24,11 @@ export const CLOSE_CODES = {
   versionMismatch: 4426,
   /** Receiver is not draining its queue fast enough. */
   tooSlow: 4429,
+  /**
+   * This node already has a live link to the peer. Not terminal: the refused
+   * side waits and retries, so it can take over if the live link dies.
+   */
+  duplicate: 4430,
 } as const;
 
 export interface Event {

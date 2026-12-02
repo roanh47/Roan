@@ -52,6 +52,16 @@ export interface DaemonState {
   readonly sync?: {
     readonly targetHead: number | null;
     readonly upToDate: boolean;
+    /** Every peer link, both directions: what the Sync screen shows per device. */
+    readonly peers?: readonly {
+      readonly node: string;
+      readonly endpoint: string;
+      readonly direction: "inbound" | "outbound";
+      readonly connected: boolean;
+      readonly head: number | null;
+      readonly lastSeen: number | null;
+      readonly status: string;
+    }[];
   };
   readonly model?: string;
   readonly provider?: string;

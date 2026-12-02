@@ -186,3 +186,36 @@ it("two drops in a row still converge, and a live write after reconnecting trave
     await final.close();
   }
 });
+
+it("three nodes in a mesh converge, and a write in the middle reaches both sides", { timeout: 45_000 }, async () => {
+  const seedCount = 400;
+  const a = createMemoryStore({ chain: CHAIN, nodeId: "a" });
+  const b = createMemoryStore({ chain: CHAIN, nodeId: "b" });
+  const c = createMemoryStore({ chain: CHAIN, nodeId: "c" });
+  seed(a, seedCount, "a");
+
+  // A full mesh, like three devices that each dial each other.
+  const ab = await connect(a, b);
+  const bc = await connect(b, c);
+  const ac = await connect(a, c);
+  try {
+    await until(
+      () => a.head() === seedCount && b.head() === seedCount && c.head() === seedCount,
+      "all three nodes to hold the chain",
+      20_000,
+    );
+    assert.deepEqual(b.all().map((e) => e.id), a.all().map((e) => e.id));
+    assert.deepEqual(c.all().map((e) => e.id), a.all().map((e) => e.id));
+
+    // A write on the middle node has to reach both ends.
+    seed(b, seedCount + 1, "b");
+    await until(
+      () => a.head() === seedCount + 1 && c.head() === seedCount + 1,
+      "the write on the middle node to reach both ends",
+    );
+    assert.deepEqual(a.all().map((e) => e.id), b.all().map((e) => e.id));
+    assert.deepEqual(c.all().map((e) => e.id), b.all().map((e) => e.id));
+  } finally {
+    await Promise.all([ab.close(), bc.close(), ac.close()]);
+  }
+});

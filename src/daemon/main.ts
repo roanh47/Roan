@@ -14,7 +14,7 @@ import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { ChainNodeStore } from "./peer-store.js";
-import { addPeer, peers as peerList, PEER_PATH, startPeers, stopPeers } from "./peers.js";
+import { addPeer, peerLinks, peers as peerList, PEER_PATH, startPeers, stopPeers } from "./peers.js";
 import { probe, startDiscovery, tailscaleHosts } from "./discovery.js";
 import { foldNodeRoster, nodesFromEvents, readNodes } from "../chain/nodes.js";
 import os from "node:os";
@@ -389,6 +389,7 @@ async function main(): Promise<void> {
               targetHead: syncTargetHead,
               upToDate:
                 syncTargetHead === null || session.store.head(session.identity.chainId) >= syncTargetHead,
+              peers: peerLinks(),
             },
       nodes:
         session === null
