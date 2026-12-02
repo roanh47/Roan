@@ -29,6 +29,8 @@ import { ToolsPanel } from "./panels/ToolsPanel.js";
 import { CheckpointsPanel } from "./panels/CheckpointsPanel.js";
 import { Transcript } from "./components/Transcript.js";
 import { GitPanel, type GitChangedFile } from "./panels/GitPanel.js";
+import { CommandPalette, type CommandAction } from "./components/CommandPalette.js";
+import { Shortcuts } from "./components/Shortcuts.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
@@ -205,6 +207,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   /** The chat being renamed, with its draft title; null when not editing. */
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** Where the last export landed, shown until the next thing happens. */
   const [exportNote, setExportNote] = useState<string | null>(null);
   /** Text the Android share sheet parked for us, with a fresh stamp per share. */
@@ -235,18 +238,6 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return () => document.removeEventListener("visibilitychange", pull);
   }, [client]);
 
-  // Ctrl-K opens the drawer on the search field, like every reference app.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setMenuOpen(true);
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   /** Search also finds what was said, not just what a chat is called. */
   const sessionText = useMemo(() => {
@@ -370,6 +361,72 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     setMenuOpen(false);
   }
 
+  /** Everything the palette can do: the same places the rail and Settings reach. */
+  const paletteActions = useMemo<readonly CommandAction[]>(
+    () => [
+      { id: "new-chat", label: "New chat", hint: "Ctrl/Cmd N" },
+      { id: "temporary-chat", label: "Temporary chat", hint: "not kept in history" },
+      { id: "search", label: "Search chats", hint: "Ctrl/Cmd K" },
+      { id: "test-sync", label: "Test sync", hint: "probe every device" },
+      { id: "shortcuts", label: "Keyboard shortcuts", hint: "?" },
+      ...SETTINGS_ROWS.map(([page, label, hint]) => ({ id: `page:${page}`, label, hint })),
+    ],
+    [],
+  );
+
+  function runPalette(id: string): void {
+    if (id === "new-chat") {
+      newChat();
+      return;
+    }
+    if (id === "temporary-chat") {
+      client.newSession(undefined, true);
+      setView("chat");
+      return;
+    }
+    if (id === "search") {
+      setMenuOpen(true);
+      searchRef.current?.focus();
+      return;
+    }
+    if (id === "test-sync") {
+      openSettings("devices");
+      void client.syncTest();
+      return;
+    }
+    if (id === "shortcuts") {
+      setShortcutsOpen(true);
+      return;
+    }
+    if (id.startsWith("page:")) openSettings(id.slice("page:".length) as SettingsPage);
+  }
+
+  // The global keys: the palette owns Ctrl/Cmd-K, the rest are one-tap jumps.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target !== null &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        newChat();
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key === ",") {
+        event.preventDefault();
+        openSettings("menu");
+        return;
+      }
+      if (event.key === "?" && !typing) {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
 
   if (!onboarded) {
@@ -385,6 +442,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         </header>
 
         <ConnectionBanner status={snapshot.status} reason={snapshot.error} onRetry={retryConnection} />
+      <CommandPalette actions={paletteActions} onRun={runPalette} />
+      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
         <main className="onboarding">
           <h1 className="onboarding__title">Start on this device</h1>
@@ -526,6 +585,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       </header>
 
       <ConnectionBanner status={snapshot.status} reason={snapshot.error} onRetry={retryConnection} />
+      <CommandPalette actions={paletteActions} onRun={runPalette} />
+      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
         {view === "chat" ? (

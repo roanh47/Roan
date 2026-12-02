@@ -284,27 +284,102 @@ export function decide(
   }
 }
 
+/**
+ * The default tool decisions: reading, searching and looking are allowed;
+ * anything that writes, moves, deletes, executes or leaves the device asks
+ * first. Tools that are not listed here (MCP servers, plugins, the model's own
+ * delegation tools) keep the live tool rules instead of this default, so a
+ * policy file lists only the tools it wants to change.
+ */
+const DEFAULT_TOOL_DECISIONS: Readonly<Record<string, Decision>> = {
+  read_file: "allow",
+  list_dir: "allow",
+  glob: "allow",
+  grep: "allow",
+  read_many: "allow",
+  outline: "allow",
+  tree: "allow",
+  stat: "allow",
+  hash: "allow",
+  git_status: "allow",
+  git_diff: "allow",
+  git_log: "allow",
+  web_search: "allow",
+  web_fetch: "allow",
+  memory_search: "allow",
+  memory: "allow",
+  todo: "allow",
+  skill_view: "allow",
+  skill_file: "allow",
+  research: "allow",
+  write_file: "ask",
+  edit_file: "ask",
+  move_path: "ask",
+  mkdir: "ask",
+  delete_path: "ask",
+  run_shell: "ask",
+  process: "ask",
+  run_on_node: "ask",
+  delegate: "ask",
+  computer: "ask",
+  generate_image: "ask",
+  browser: "ask",
+};
+
 /** Default policy: reading and searching is allowed, writing and executing needs confirmation. */
 export function defaultPolicy(
   workspace: string,
   options: { readonly fullDisk?: boolean } = {},
 ): Policy {
   return {
-    tools: {
-      read_file: "allow",
-      list_dir: "allow",
-      search_files: "allow",
-      web_search: "allow",
-      web_fetch: "allow",
-      write_file: "ask",
-      apply_patch: "ask",
-      run_shell: "ask",
-      delete_file: "ask",
-    },
+    tools: { ...DEFAULT_TOOL_DECISIONS },
     workspace: path.resolve(workspace),
     extraDenyDirs: [],
     fullDisk: options.fullDisk === true,
   };
+}
+
+/**
+ * Reads an owner-written policy file: `{ "tools": { "run_shell": "deny" },
+ * "extraDenyDirs": ["~/code/secret"] }`. Unknown tool names are allowed on
+ * purpose — a policy file changes the tools it names and leaves the rest to
+ * the chain's live rules. A wrong decision word or a non-list dirs field is an
+ * error, never a silent default.
+ */
+export function parsePolicy(
+  raw: unknown,
+  workspace: string,
+  options: { readonly fullDisk?: boolean } = {},
+): Policy {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("policy must be a JSON object");
+  }
+  const record = raw as Record<string, unknown>;
+  const base = defaultPolicy(workspace, options);
+  const tools: Record<string, Decision> = { ...base.tools };
+
+  const rawTools = record["tools"];
+  if (rawTools !== undefined) {
+    if (typeof rawTools !== "object" || rawTools === null || Array.isArray(rawTools)) {
+      throw new Error("policy.tools must be an object of tool name to allow/ask/deny");
+    }
+    for (const [name, value] of Object.entries(rawTools as Record<string, unknown>)) {
+      if (value !== "allow" && value !== "ask" && value !== "deny") {
+        throw new Error(`policy.tools.${name} must be "allow", "ask" or "deny", got ${JSON.stringify(value)}`);
+      }
+      if (name.trim() === "") throw new Error("policy.tools has an empty tool name");
+      tools[name] = value;
+    }
+  }
+
+  const rawDirs = record["extraDenyDirs"];
+  if (rawDirs !== undefined) {
+    if (!Array.isArray(rawDirs) || rawDirs.some((dir) => typeof dir !== "string")) {
+      throw new Error("policy.extraDenyDirs must be a list of directories");
+    }
+    return { ...base, tools, extraDenyDirs: rawDirs as string[] };
+  }
+  return { ...base, tools };
 }
 
 /**

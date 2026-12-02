@@ -1,5 +1,6 @@
 import type { Tool } from "../types.js";
 import { classifyCommand } from "./shell-allowlist.js";
+import { decide, type Policy } from "./policy.js";
 
 /**
  * The one seam every tool call of a turn passes through.
@@ -28,6 +29,11 @@ export interface GuardOptions {
   readonly beforeTool?: (tool: string) => Promise<void>;
   /** Fired after the tool ran or threw. */
   readonly afterTool?: (tool: string, ok: boolean) => Promise<void>;
+  /**
+   * The owner's policy file, when there is one. A `deny` stops the call before
+   * the tool runs; an `ask` puts the file's reason in front of the owner.
+   */
+  readonly policy?: Policy;
 }
 
 /**
@@ -68,9 +74,17 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
   return {
     ...tool,
     async run(args, ctx) {
+      let policyReason: string | null = null;
+      if (options.policy !== undefined) {
+        const verdict = decide(options.policy, tool.name, args);
+        if (verdict.decision === "deny") {
+          throw new Error(`policy denies ${tool.name}: ${verdict.reason}`);
+        }
+        if (verdict.decision === "ask") policyReason = verdict.reason;
+      }
       const danger = dangerReason(tool.name, args);
-      if (danger !== null || options.ask) {
-        const answer = await options.askPermission(tool.name, args, danger ?? undefined);
+      if (danger !== null || options.ask || policyReason !== null) {
+        const answer = await options.askPermission(tool.name, args, danger ?? policyReason ?? undefined);
         if (answer === "timeout") throw new Error("no approval arrived in time");
         if (answer === "deny") throw new Error("the user refused this tool call");
       }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Tool } from "../types.js";
 import { dangerReason, guardTool, type ApprovalAnswer } from "./guard.js";
+import { parsePolicy } from "./policy.js";
 
 interface Asked {
   readonly tool: string;
@@ -133,5 +134,53 @@ describe("tool guard", () => {
       },
     });
     assert.equal(await broken.run({ command: "ls" }, ctx), "ok");
+  });
+});
+
+describe("the owner's policy in the guard", () => {
+  it("a denied tool never runs", async () => {
+    let ran = false;
+    const tool = guardTool(
+      {
+        name: "write_file",
+        description: "",
+        parameters: {},
+        async run() {
+          ran = true;
+          return "wrote";
+        },
+      },
+      {
+        ask: false,
+        askPermission: async () => "allow",
+        policy: parsePolicy({ tools: { write_file: "deny" } }, "/work"),
+      },
+    );
+    await assert.rejects(() => tool.run({ path: "a.txt" }, { cwd: "/work" }), /policy denies write_file/);
+    assert.equal(ran, false);
+  });
+
+  it("an ask decision asks with the policy's reason", async () => {
+    const asked: string[] = [];
+    const tool = guardTool(
+      {
+        name: "write_file",
+        description: "",
+        parameters: {},
+        async run() {
+          return "wrote";
+        },
+      },
+      {
+        ask: false,
+        askPermission: async (_tool, _args, reason) => {
+          asked.push(reason ?? "");
+          return "allow";
+        },
+        policy: parsePolicy({ tools: { write_file: "ask" } }, "/work"),
+      },
+    );
+    assert.equal(await tool.run({ path: "a.txt" }, { cwd: "/work" }), "wrote");
+    assert.match(asked[0] ?? "", /requires confirmation by policy/);
   });
 });

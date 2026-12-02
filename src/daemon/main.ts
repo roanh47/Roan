@@ -66,6 +66,7 @@ import { collectEnvEntries } from "../env/pack.js";
 import { listWorkspace, readWorkspaceFile } from "../workspace/library.js";
 import { renderConversationHtml } from "../chain/export-html.js";
 import { VERSION } from "../version.js";
+import { parsePolicy, type Policy } from "../tools/policy.js";
 import { setFullDiskAccess } from "../tools.js";
 import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
 import { exportChain } from "../chain/export.js";
@@ -246,6 +247,22 @@ async function main(): Promise<void> {
   // travel in `config.json`, so a device that joins mid-run has to pick them up
   // without a restart.
   let settings = await loadSettings(paths);
+  /**
+   * The owner's policy file (`<home>/policy.json`), when there is one. It is
+   * read once at boot: a broken file is ignored with a logged reason rather
+   * than breaking every turn, and the live tool rules still apply.
+   */
+  let ownerPolicy: Policy | null = null;
+  try {
+    const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "policy.json"), "utf8"));
+    ownerPolicy = parsePolicy(raw, paths.workspace, { fullDisk: settings.access.fullDisk });
+    log("policy: loaded policy.json");
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") {
+      log("policy: ignored policy.json (" + (error instanceof Error ? error.message : String(error)) + ")");
+    }
+  }
   // The file tools resolve paths through the policy, so the setting has to be
   // live in this process from the first turn, not just written to disk.
   setFullDiskAccess(settings.access.fullDisk);
@@ -1020,11 +1037,26 @@ async function main(): Promise<void> {
     );
     // Every tool passes the guard: it asks when the chain says so, always asks
     // before a dangerous shell line, and fires the tool hooks around the call.
+    // An owner policy file narrows that further; a tool it does not name keeps
+    // the chain's rules (so MCP and plugin tools are not denied by omission).
     const around = toolHooks(hooks, hookEnv);
+    const gatedPolicy =
+      ownerPolicy === null
+        ? undefined
+        : (() => {
+            const tools = { ...ownerPolicy.tools };
+            for (const tool of visible) if (!(tool.name in tools)) tools[tool.name] = "allow";
+            return { ...ownerPolicy, tools };
+          })();
     const gated = visible.map((tool) => {
       const rule = rules.get(tool.name);
       const ask = rule !== undefined && rule.ask && !approved.has(tool.name);
-      return guardTool(tool, { ask, askPermission, ...around });
+      return guardTool(tool, {
+        ask,
+        askPermission,
+        ...around,
+        ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }),
+      });
     });
     const relayNow = relayOptions();
     if (relayNow === null) return gated;
@@ -1038,7 +1070,7 @@ async function main(): Promise<void> {
           const current = session;
           return readNodes(current.store.read(current.identity.chainId, 1, 100_000));
         }),
-        { ask: false, askPermission, ...around },
+        { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
       ),
       // Computer use: mouse and keyboard of this device, only for a
       // conversation the owner allowed, and only for a few minutes.
@@ -1069,7 +1101,7 @@ async function main(): Promise<void> {
             return typeof answer.message.content === "string" ? answer.message.content : "";
           },
         }),
-        { ask: false, askPermission, ...around },
+        { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
       ),
       // Deep research and image generation: modules that existed with no door.
       createResearchTool(askModel),

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
-import { decide, defaultPolicy, pathAccessViolation, type Policy } from "./policy.js";
+import { decide, defaultPolicy, parsePolicy, pathAccessViolation, type Policy } from "./policy.js";
 
 let workspace = "";
 
@@ -114,5 +114,32 @@ describe("access.fullDisk on", () => {
     assert.equal(pathAccessViolation(policy(true), "/etc/hostname", false), null);
     assert.match(pathAccessViolation(policy(false), "/etc/hostname", false) ?? "", /access\.fullDisk/);
     assert.match(pathAccessViolation(policy(true), "/boot/vmlinuz", true) ?? "", /never writable/);
+  });
+});
+
+describe("the owner's policy file", () => {
+  it("changes the tools it names and leaves the rest at the default", () => {
+    const policy = parsePolicy(
+      { tools: { run_shell: "deny", write_file: "allow", my_mcp_tool: "ask" } },
+      "/work",
+    );
+    assert.equal(decide(policy, "run_shell", { command: "ls" }).decision, "deny");
+    assert.equal(decide(policy, "write_file", { path: "a.txt" }).decision, "allow");
+    // A tool the file names but the default does not: the file wins.
+    assert.equal(decide(policy, "my_mcp_tool", {}).decision, "ask");
+    // A read tool the file does not name keeps the default.
+    assert.equal(decide(policy, "read_file", { path: "a.txt" }).decision, "allow");
+  });
+
+  it("refuses an unknown decision or a non-list deny-dirs field", () => {
+    assert.throws(() => parsePolicy({ tools: { run_shell: "maybe" } }, "/work"), /must be "allow"/);
+    assert.throws(() => parsePolicy({ tools: "run_shell" }, "/work"), /tools must be an object/);
+    assert.throws(() => parsePolicy({ extraDenyDirs: "secrets" }, "/work"), /list of directories/);
+    assert.throws(() => parsePolicy([], "/work"), /JSON object/);
+  });
+
+  it("keeps the deny-dirs list from the file", () => {
+    const policy = parsePolicy({ extraDenyDirs: ["/home/me/private"] }, "/work");
+    assert.deepEqual(policy.extraDenyDirs, ["/home/me/private"]);
   });
 });

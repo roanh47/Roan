@@ -85,12 +85,15 @@ discipline, not a mechanism.
 `decide(policy, toolName, toolArgs)` that returns a verdict plus the reason the UI
 shows.
 
-The default policy, `defaultPolicy(workspace)`, allows `read_file`, `list_dir`,
-`search_files`, `web_search` and `web_fetch`, and asks for `write_file`,
-`apply_patch`, `run_shell` and `delete_file`. With no explicit entry, the fallback
-splits by capability: a tool in `WRITE_TOOLS` (`write_file`, `apply_patch`,
-`run_shell`, `delete_file`) gets `ask`, everything else gets `deny` — an unlisted
-tool is not assumed harmless.
+The default policy, `defaultPolicy(workspace)`, allows the readers (`read_file`,
+`list_dir`, `glob`, `grep`, `read_many`, `outline`, `tree`, `stat`, `hash`,
+`git_status`, `git_diff`, `git_log`, `web_search`, `web_fetch`, memory/skill
+readers, `research`) and asks for anything that writes, moves, deletes, executes
+or leaves the device (`write_file`, `edit_file`, `move_path`, `mkdir`,
+`delete_path`, `run_shell`, `process`, `run_on_node`, `delegate`, `computer`,
+`generate_image`, `browser`). With no explicit entry, the fallback splits by
+capability: a tool in `WRITE_TOOLS` gets `ask`, everything else gets `deny` — an
+unlisted tool is not assumed harmless.
 
 `ask` is not a second-class allow. The registry interface in `src/tools/registry.ts`
 puts `ask` tools in `allowed()` as well as `needsApproval()`, with the comment
@@ -98,15 +101,25 @@ that the agent may try them and the UI is the gate. `get()`/`has()` still return
 `undefined` for anything the policy denies, so a denied tool does not exist as far
 as the loop is concerned.
 
-**Does not cover:** nothing calls `policy.decide`. `src/tools/registry.ts` has its
-own `decide` that looks only at `policy.tools[name]` — it never sees the
-arguments, so it cannot apply the path rules in section 4 — and `buildRegistry`
-has no caller in `src/`. The live `run_shell` (`src/tools.ts`) and the `delegate`
-tool do not consult a policy at all. A tool that is allowed and a tool that is
-merely listed as `ask` are indistinguishable to the code that runs a turn;
-approval is a chain event the daemon enforces one layer up (`askPermission` →
-`approval_request` → `tool_approve`), and only for tools whose `tool_rule` says
-`ask`.
+**The owner's file.** `<home>/policy.json` is read once at daemon start:
+
+```json
+{ "tools": { "run_shell": "deny", "write_file": "allow" }, "extraDenyDirs": ["~/code/private"] }
+```
+
+`parsePolicy` merges it over the defaults, refuses an unknown decision word or a
+non-list `extraDenyDirs`, and a broken file is logged and ignored rather than
+breaking turns. The daemon hands the merged policy to `guardTool`, which calls
+`decide(policy, tool.name, args)` before every call: `deny` throws before the
+tool runs, `ask` puts the policy's reason in front of the owner. A tool the file
+does not name keeps the chain's live `tool_rule` behaviour, so MCP and plugin
+tools are never denied by omission.
+
+**Does not cover:** the registry's own `decide`/`buildRegistry` still have no
+caller, and the file's `extraDenyDirs` is applied by `decide`'s path rules only
+for tools routed through the guard with their arguments (which is every tool of
+a turn). Approval remains a chain event one layer up (`askPermission` →
+`approval_request` → `tool_approve`).
 
 ## 4. Path rules, including `secrets/`
 
