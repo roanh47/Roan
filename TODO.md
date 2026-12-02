@@ -7,6 +7,39 @@ reach moves to the next one; there is no second list.
 The feature-by-feature status is in `docs/feature-parity.md`. What is open
 there comes back here, per version.
 
+## 0.1.2 — the wiring pass
+
+Every module that existed with no caller now has a door. Shipped while 0.1.1's
+soak is still to run; all of it is inside the 0.1.1 builds.
+
+- [x] **The agent's hands.** `edit_file`, `glob`, `grep`, `read_many`,
+      `outline`, `tree`, `stat`, `hash`, `move_path`, `mkdir`, `delete_path`
+      are registered tools through the same workspace policy; `run_shell`
+      uses the hardened executor and `ROAN_SANDBOX=1` wraps it in the detected
+      sandbox (argv mode, so sandbox arguments are never shell-parsed).
+- [x] **Conversations.** Streaming answers into the transcript, archive/delete
+      and temporary chats in the drawer, message queueing with a visible strip,
+      `/btw` side questions (own session, never in the drawer or next prompt),
+      and `ask_user` — a question the turn waits on.
+- [x] **Sessions tell the truth.** Every turn event carries its session id;
+      assistant/error/tool events no longer rely on the fold guessing the
+      newest conversation (found live with `/btw`).
+- [x] **Integrations.** research, image generation, chart (markdown table),
+      signed webhooks, GitHub issues/file (read-only), device control
+      (allowlisted read-only commands with a chain-event grant), doctor on
+      About, git status/diff/log plus a Git page that commits, import that
+      writes, MCP auto-discovery in the env roots.
+- [x] **Safety and settings.** The owner's `policy.json` is enforced in the
+      guard; the model key travels with the config (rule 7); policy/webhooks/
+      generate/github settings travel (rule 9); dark/light/system theme is a
+      synced setting; command palette and shortcuts.
+- [x] **Sync.** One home `~/.Roan`, stable join identity, coalesced peer links,
+      per-link head/lag/last-seen, one-tap self-test (second hello confirms),
+      cross-chain refusal, 3-node chaos in CI, and the whole thing proven on a
+      real Android emulator join + turn.
+- [ ] **Soak on the real server and phone, then cut 0.1.1.** The build is
+      signed with the pinned key and verified; this is the last gate.
+
 ## 0.1.1 — sync that works
 
 A patch release, feature-frozen: two devices on one chain converge and the app
