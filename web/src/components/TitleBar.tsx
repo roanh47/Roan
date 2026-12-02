@@ -1,0 +1,97 @@
+import type { ReactElement } from "react";
+import type { EffortLevel } from "../chain.js";
+
+export interface TitleBarProps {
+  /** The window title: the open chat, the settings page, or "Settings". */
+  pageTitle: string;
+  /** A settings subpage is open, so the menu button becomes a back button. */
+  inSettingsSubpage: boolean;
+  menuOpen: boolean;
+  railExpanded: boolean;
+  effort: EffortLevel | null;
+  provider: string | undefined;
+  shownModel: string | undefined;
+  onBack: () => void;
+  onToggleMenu: () => void;
+  onToggleRail: () => void;
+  onOpenSheet: () => void;
+}
+
+/**
+ * The bar across the top: back/menu, rail toggle, title, thinking effort and
+ * the model. It draws state only; every action is a prop.
+ */
+export function TitleBar({
+  pageTitle,
+  inSettingsSubpage,
+  menuOpen,
+  railExpanded,
+  effort,
+  provider,
+  shownModel,
+  onBack,
+  onToggleMenu,
+  onToggleRail,
+  onOpenSheet,
+}: TitleBarProps): ReactElement {
+  return (
+    <header className="titlebar" data-tauri-drag-region>
+      {inSettingsSubpage ? (
+        <button
+          type="button"
+          className="titlebar__menu"
+          aria-label="Back"
+          onClick={onBack}
+        >
+          ‹
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="titlebar__menu titlebar__menu--drawer"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          onClick={onToggleMenu}
+        >
+          ☰
+        </button>
+      )}
+      <button
+        type="button"
+        className="titlebar__railtoggle"
+        aria-label={railExpanded ? "Hide sidebar" : "Show sidebar"}
+        aria-expanded={railExpanded}
+        aria-controls="rail"
+        onClick={onToggleRail}
+      >
+        ☰
+      </button>
+      <span className="titlebar__title" data-tauri-drag-region>
+        {pageTitle}
+      </span>
+      <button
+        type="button"
+        className={
+          effort === "high"
+            ? "titlebar__effort titlebar__effort--high"
+            : effort === "low"
+              ? "titlebar__effort titlebar__effort--low"
+              : "titlebar__effort"
+        }
+        aria-label={`Thinking effort: ${effort ?? "normal"} — tap to change`}
+        title={`Thinking effort: ${effort ?? "normal"} (low, normal, high)`}
+        onClick={onOpenSheet}
+      >
+        <span aria-hidden="true">◐</span>
+      </button>
+      <button
+        type="button"
+        className="titlebar__model"
+        onClick={onOpenSheet}
+        title={`${provider ?? "no provider"} — tap to switch`}
+      >
+        {shownModel ?? "Select a model"}
+      </button>
+    </header>
+  );
+}

@@ -42,7 +42,7 @@ Three documents carry the detail:
 
 Per-concept status against every mainstream harness is in
 [docs/history/feature-groups.md](docs/history/feature-groups.md); the reasoning per verdict is
-[docs/feature-parity.md](docs/feature-parity.md).
+[docs/manager/truth.md](docs/manager/truth.md): one row per claim, with the code or device proof behind it.
 
 ## What it is
 

@@ -12,7 +12,8 @@
     "test": "node --test dist/**/*.test.js",
     "dev": "tsx src/daemon/main.ts",
     "tauri": "tauri",
-    "status": "node scripts/status.mjs"
+    "status": "node scripts/status.mjs",
+    "ownership": "node scripts/ownership.mjs --check"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",

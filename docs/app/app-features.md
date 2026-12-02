@@ -1,3 +1,6 @@
+> **Superseded (2026-12-02):** this matrix is history. The single status
+> list is [docs/manager/truth.md](../manager/truth.md), checked against the tree.
+
 # App features: Hermes alongside Roan
 
 Only what you see and do in the app itself. Release work (MSIX, certificates,
