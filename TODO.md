@@ -75,6 +75,23 @@ install over 0.1.1.
       Reproduced and fixed on the Android 14 emulator with a release build;
       evidence in `local/evidence/android-insets-*.png`. versionCode 1002 so it
       installs over 0.1.1.
+- [x] **Two spacings at the top and bottom.** 0.1.2 applied the system-bar
+      insets natively *and* the stylesheet still added
+      `env(safe-area-inset-*)`, so the status bar and the navigation bar each
+      got two gaps. The page now adds no safe-area padding at all — the native
+      container is the single source of that space — and only the keyboard
+      inset is written by the shell. Verified on the Android 14 emulator
+      (`local/evidence/android-single-spacing-chat.png`).
+- [ ] **The Plan chip is not aligned with the message input.** In the composer
+      row the Plan control sits at a different vertical centre than the text
+      field; it should share one centre line with attach, input, mic and send,
+      at every height the composer can take.
+- [ ] **No thinking-level control in the composer.** `effort` (low/normal/high)
+      exists in Settings → Model roles and travels with the config, but the
+      place the owner writes a message offers no way to change it. Add an
+      inline control next to the model pill (or in the composer actions) that
+      shows the current level and sends the existing `effort` frame, so a
+      question can be asked cheap or deep without opening Settings.
 - [ ] **Real-phone confirmation.** Install 0.1.2 over 0.1.1: the header must
       sit below the clock and the composer above the keyboard. The emulator
       reproduces the layout; the owner's phone is the proof.
