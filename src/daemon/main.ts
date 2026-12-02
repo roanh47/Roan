@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { EventStore } from "../chain/store.js";
-import type { ChainResponse, DaemonState } from "./control-protocol.js";
-import { decodeJoinCode, encodeJoinCode } from "./control-protocol.js";
+import type { ChainResponse } from "./control-protocol.js";
+import { decodeJoinCode } from "./control-protocol.js";
+import { HOST, PORT, type DaemonContext } from "./context.js";
+import { createDaemonState, peerBind } from "./state.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
-import { advertiseHost, advertiseHosts, resolvePeerBind, type PeerBind } from "./advertise.js";
+import { advertiseHost } from "./advertise.js";
 import { leaveChain } from "./leave.js";
 import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
@@ -24,7 +26,6 @@ import { foldNodeRoster, nodesFromEvents, readNodes } from "../chain/nodes.js";
 import os from "node:os";
 import { createHash } from "node:crypto";
 import type { Logger } from "../sync/types.js";
-import { Presence } from "../sync/presence.js";
 import { runTurn } from "./turn-runner.js";
 import {
   createChartTool,
@@ -142,17 +143,6 @@ import { catalogSource, loadCatalog } from "../providers/live.js";
 import { presetsFromCatalog, fetchModels, loadProviders, saveProviders, upsertAccount, type ProviderAccount } from "./providers.js";
 import { saveSettings } from "./settings-write.js";
 
-/**
- * One port for everything this machine serves: the built web UI over HTTP, the
- * control socket on `/ws`, and peer sync on `/peer`. `ROAN_CONTROL_PORT` and
- * `ROAN_CONTROL_HOST` are the old names for the same two settings and still
- * work, so an existing unit file keeps starting.
- */
-const PORT = Number(process.env["ROAN_PORT"] ?? process.env["ROAN_CONTROL_PORT"] ?? 6769);
-// Listen on every interface: an app on a phone, a laptop and a server has to be
-// reachable from the same machine (loopback) and from the tailnet at once.
-const HOST = process.env["ROAN_HOST"] ?? process.env["ROAN_CONTROL_HOST"] ?? "0.0.0.0";
-
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
 
@@ -162,34 +152,6 @@ const SYSTEM_PROMPT = [
   "Read a file before you change it. Never invent file contents.",
   "Run the build or the tests after changing something, and report what actually happened.",
 ].join("\n");
-
-interface Session {
-  readonly identity: Identity;
-  readonly store: EventStore;
-}
-
-/**
- * Where the one port listens, phrased the way the invite and the announcement
- * understand it. The daemon binds every interface (`0.0.0.0`) unless the
- * operator narrowed it with `ROAN_HOST` (an address, or `lan` / `tailscale`).
- */
-function peerBind(): PeerBind {
-  const choice = HOST.trim();
-  if (choice === "lan" || choice === "tailscale") return resolvePeerBind(os.networkInterfaces(), { ROAN_PEER_BIND: choice });
-  if (choice === "0.0.0.0" || choice === "::") return { kind: "lan" };
-  if (choice === "127.0.0.1" || choice === "localhost" || choice === "::1") return { kind: "loopback" };
-  return { kind: "address", address: choice };
-}
-
-/**
- * Every address on which another device can call this device, best first — and
- * never more than the bind exposes. A loopback-only daemon advertises nothing,
- * because a peer that dials it would hit its own machine: sync needs a wider
- * bind, and the invite says so by being absent.
- */
-function dialHosts(): string[] {
-  return advertiseHosts(peerBind(), os.networkInterfaces());
-}
 
 /** Discovery belongs to the process, not to a session: it has to stop on shutdown. */
 let stopDiscovery: (() => void) | null = null;
@@ -243,7 +205,7 @@ async function main(): Promise<void> {
   // Image/video/music providers are plugins too; the tool reads the config of
   // this machine at call time, so a change applies without a restart.
   loadBundledGenerationPlugins(generationRegistry);
-  setGenerateConfigSource(() => loadGenerateConfig(paths.home, settings.apiKey));
+  setGenerateConfigSource(() => loadGenerateConfig(paths.home, ctx.settings.apiKey));
   const stateSplit = await migrateStateSplit(paths);
   if (stateSplit === "moved") log("home: chain database moved to state/");
   const bootstrapped = await ensureBootstrapFiles(paths);
@@ -257,10 +219,22 @@ async function main(): Promise<void> {
     );
   }
   await ensurePaths(paths);
-  // Reassigned when a snapshot from the chain lands: the key and the model
-  // travel in `config.json`, so a device that joins mid-run has to pick them up
-  // without a restart.
-  let settings = await loadSettings(paths);
+  // One explicit context for the process. The mutable state that more than one
+  // daemon module reads lives here — settings can be reloaded from the chain,
+  // a session appears on create or join, the control server starts later — and
+  // is handed to those modules instead of each keeping its own copy.
+  const ctx: DaemonContext = {
+    paths,
+    log,
+    // Reassigned when a snapshot from the chain lands: the key and the model
+    // travel in `config.json`, so a device that joins mid-run has to pick them up
+    // without a restart.
+    settings: await loadSettings(paths),
+    session: null,
+    /** The head the invite promised on join, until this device has reached it. */
+    syncTargetHead: null,
+    control: null,
+  };
   /**
    * The owner's policy file (`<home>/policy.json`), when there is one. It is
    * read once at boot: a broken file is ignored with a logged reason rather
@@ -269,7 +243,7 @@ async function main(): Promise<void> {
   let ownerPolicy: Policy | null = null;
   try {
     const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "policy.json"), "utf8"));
-    ownerPolicy = parsePolicy(raw, paths.workspace, { fullDisk: settings.access.fullDisk });
+    ownerPolicy = parsePolicy(raw, paths.workspace, { fullDisk: ctx.settings.access.fullDisk });
     log("policy: loaded policy.json");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
@@ -279,7 +253,7 @@ async function main(): Promise<void> {
   }
   // The file tools resolve paths through the policy, so the setting has to be
   // live in this process from the first turn, not just written to disk.
-  setFullDiskAccess(settings.access.fullDisk);
+  setFullDiskAccess(ctx.settings.access.fullDisk);
 
   // Everything this device knows before the first token: its own memory files
   // and the skills on its own disk. Both are copies, never a fetch from a peer.
@@ -290,9 +264,9 @@ async function main(): Promise<void> {
    * here has to reach the other devices of the chain.
    */
   const saveShared = async (patch: SettingsPatch): Promise<void> => {
-    settings = await saveSettings(paths, patch);
-    if (session === null) return;
-    const current = session;
+    ctx.settings = await saveSettings(paths, patch);
+    if (ctx.session === null) return;
+    const current = ctx.session;
     void publishEnv({
       store: current.store,
       chain: current.identity.chainId,
@@ -303,11 +277,11 @@ async function main(): Promise<void> {
   // Computer use: the permission is a synced setting (conversation → end
   // time), so one given on the phone counts on the desktop being controlled.
   const computerGrants = settingsGrantStore(
-    () => settings.computerGrants,
+    () => ctx.settings.computerGrants,
     (grants) => {
       // Held in memory at once, so the next action sees it; saved and
       // published right behind.
-      settings = { ...settings, computerGrants: grants };
+      ctx.settings = { ...ctx.settings, computerGrants: grants };
       void saveShared({ computerGrants: grants }).catch((error: unknown) => log("computer: " + String(error)));
     },
   );
@@ -378,117 +352,12 @@ async function main(): Promise<void> {
       }),
   };
 
-  let session: Session | null = null;
-  /** The head the invite promised on join, until this device has reached it. */
-  let syncTargetHead: number | null = null;
   const identity = await loadIdentity(paths);
-  if (identity) session = { identity, store: EventStore.open(paths.database) };
+  if (identity) ctx.session = { identity, store: EventStore.open(paths.database) };
+  // The state builder and the invite read the context, not a copy: both load
+  // late so a create or join mid-run is visible to the next caller.
+  const { state, joinCode, presenceNow } = createDaemonState(ctx);
 
-  /**
-   * Who is alive in this chain. The local node never depends on a heartbeat:
-   * while this process runs it is live, and its head is the chain on this disk.
-   * A peer counts as live when it is connected right now or spoke within the
-   * TTL, so an idle machine is not mistaken for a gone one.
-   */
-  let presence: Presence | null = null;
-  const presenceNow = (): Presence | null => {
-    if (session === null) return null;
-    const current = session;
-    if (presence === null || presence.self !== current.identity.nodeId || presence.chain !== current.identity.chainId) {
-      presence = new Presence({
-        self: { node: current.identity.nodeId, chain: current.identity.chainId },
-      });
-    }
-    presence.seeSelf(current.store.head(current.identity.chainId));
-    return presence;
-  };
-
-  const state = (): DaemonState => {
-    const connected = peerList();
-    const who = presenceNow();
-    const self = session?.identity.nodeId ?? null;
-    return {
-      model: settings.model,
-      provider: settings.provider,
-      theme: settings.theme,
-      onboarding: session === null,
-      sessions:
-        session === null
-          ? []
-          : readSessions(session.store.read(session.identity.chainId, 1, 10_000)).sessions.map((s) => ({
-              id: s.id,
-              title: s.title,
-              messages: s.messages,
-              ...(s.ephemeral ? { ephemeral: true } : {}),
-            })),
-      archivedSessions:
-        session === null
-          ? []
-          : readSessions(session.store.read(session.identity.chainId, 1, 10_000)).archived.map((s) => ({
-              id: s.id,
-              title: s.title,
-              messages: s.messages,
-            })),
-      activeSession:
-        session === null
-          ? null
-          : (readSessions(session.store.read(session.identity.chainId, 1, 10_000)).active?.id ?? null),
-      chain: session?.identity.chainId ?? null,
-      node: self,
-      head: session ? session.store.head(session.identity.chainId) : 0,
-      peers: connected,
-      sync:
-        session === null
-          ? undefined
-          : {
-              targetHead: syncTargetHead,
-              upToDate:
-                syncTargetHead === null || session.store.head(session.identity.chainId) >= syncTargetHead,
-              peers: peerLinks(),
-              grants: [...grantsFromEvents(session.store.read(session.identity.chainId, 1, 100_000)).values()],
-              ...(() => {
-                const events = session.store.read(session.identity.chainId, 1, 100_000);
-                const roster = nodesFromEvents(events).map((node) => node.node);
-                const report = testReport(events, session.identity.nodeId, roster, peerLinks());
-                return report === null ? {} : { test: report };
-              })(),
-            },
-      nodes:
-        session === null
-          ? []
-          : nodesFromEvents(session.store.read(session.identity.chainId, 1, 100_000)).map((n) => ({
-              node: n.node,
-              name: n.name,
-              host: n.host,
-              port: n.port,
-              // This machine is live by definition; a peer that is connected
-              // right now or spoke within the TTL is too. Nothing here makes
-              // the local node depend on hearing from someone else.
-              live: n.node === self || connected.includes(n.node) || (who?.isLive(n.node) ?? false),
-            })),
-      invite: session === null ? null : joinCode(session.identity),
-    };
-  };
-
-  /**
-   * The code another device pastes in, or null when there is nothing to paste:
-   * a loopback-only daemon has no address another machine can dial, and a code
-   * without one is a lie that fails at the first handshake.
-   */
-  function joinCode(identity: Identity): string | null {
-    const hosts = dialHosts();
-    if (hosts.length === 0) return null;
-    return encodeJoinCode({
-      v: 2,
-      chain: identity.chainId,
-      token: identity.token,
-      hosts,
-      port: PORT,
-      head: session?.store.head(identity.chainId) ?? 0,
-    });
-  }
-
-  let control: Awaited<ReturnType<typeof startControlServer>> | null = null;
   /** The turn in flight, so "stop" has something to abort. */
   let activeTurn: AbortController | null = null;
   /** Messages typed while a turn runs: one queue per conversation, FIFO. */
@@ -509,7 +378,7 @@ async function main(): Promise<void> {
     return queue;
   };
   const broadcastQueue = (sessionId: string): void => {
-    control?.broadcast({ t: "queue", session: sessionId, items: messageQueues.get(sessionId)?.toArray() ?? [] });
+    ctx.control?.broadcast({ t: "queue", session: sessionId, items: messageQueues.get(sessionId)?.toArray() ?? [] });
   };
   let replicating = false;
 
@@ -529,7 +398,7 @@ async function main(): Promise<void> {
   const stopDaemon = async (reason: string): Promise<void> => {
     log("daemon: stopping (" + reason + ")");
     try {
-      await control?.close();
+      await ctx.control?.close();
     } catch {
       // already closed or a socket refusing politely; the loop drains either way
     }
@@ -539,8 +408,8 @@ async function main(): Promise<void> {
   };
 
   const startReplication = async (): Promise<void> => {
-    if (session === null || replicating) return;
-    const node = new ChainNodeStore(session.store, session.identity.nodeId, session.identity.chainId);
+    if (ctx.session === null || replicating) return;
+    const node = new ChainNodeStore(ctx.session.store, ctx.session.identity.nodeId, ctx.session.identity.chainId);
     // A tool request that another device addressed to us arrives as a replicated
     // event; it is carried out here, on this machine, and answered in the chain.
     node.watchApplied((event) => {
@@ -550,7 +419,7 @@ async function main(): Promise<void> {
       // it: the app windows on this machine see the message live, and session
       // metadata (a new conversation, a rename) also refreshes the drawer.
       const chainEvent = event as unknown as import("../protocol/types.js").Event;
-      control?.broadcast({ t: "append", event: chainEvent });
+      ctx.control?.broadcast({ t: "append", event: chainEvent });
       if (
         chainEvent.type === "session" ||
         chainEvent.type === "session_title" ||
@@ -558,7 +427,7 @@ async function main(): Promise<void> {
         chainEvent.type === "node_remove" ||
         chainEvent.type === "probe"
       ) {
-        control?.sendState();
+        ctx.control?.sendState();
       }
       if (chainEvent.type === "node_remove") {
         // A tombstone is a statement about a device that stopped answering. If
@@ -567,7 +436,7 @@ async function main(): Promise<void> {
         // how a machine that was removed while it was away comes back the
         // moment it connects and catches up.
         const target = (chainEvent.data as { node?: unknown } | null)?.node;
-        if (typeof target === "string" && target === session?.identity.nodeId) {
+        if (typeof target === "string" && target === ctx.session?.identity.nodeId) {
           void announceNode().catch((error: unknown) => log("node: " + String(error)));
         }
       }
@@ -607,12 +476,12 @@ async function main(): Promise<void> {
     });
     await startPeers({
       store: node,
-      token: session.identity.token,
+      token: ctx.session.identity.token,
       logger: peerLogger,
       onError: (error) => log("peer error: " + error.message),
       // Peers ride the same port as the app: `/peer` on the control server,
       // no second listener.
-      mount: (handler) => control?.mountUpgrade(PEER_PATH, handler) ?? (() => undefined),
+      mount: (handler) => ctx.control?.mountUpgrade(PEER_PATH, handler) ?? (() => undefined),
     });
     replicating = true;
     log("peer: mounted on " + HOST + ":" + String(PORT) + PEER_PATH);
@@ -641,8 +510,8 @@ async function main(): Promise<void> {
    * already backs off, so a machine that is off is retried without spinning.
    */
   const seedPeersFromRoster = (): void => {
-    if (session === null) return;
-    const current = session;
+    if (ctx.session === null) return;
+    const current = ctx.session;
     let roster;
     try {
       roster = nodesFromEvents(current.store.read(current.identity.chainId, 1, 100_000));
@@ -678,8 +547,8 @@ async function main(): Promise<void> {
    * and a restart does not fill the chain with the same announcement.
    */
   const announceNode = async (): Promise<void> => {
-    if (session === null) return;
-    const current = session;
+    if (ctx.session === null) return;
+    const current = ctx.session;
     const chain = current.identity.chainId;
     // One source of truth for "where can you call me": the same address the
     // invites carry. The tailscale scan stays for the discovery list; the
@@ -708,8 +577,8 @@ async function main(): Promise<void> {
       type: "node",
       data,
     });
-    control?.broadcast({ t: "append", event });
-    control?.sendState();
+    ctx.control?.broadcast({ t: "append", event });
+    ctx.control?.sendState();
     log(
       `node: announced ${data.name}${host.length > 0 ? " at " + host : " without an address"}` +
         (announced ? " (back in the chain)" : ""),
@@ -717,8 +586,8 @@ async function main(): Promise<void> {
   };
 
   const syncEnv = async (): Promise<void> => {
-    if (session === null) return;
-    const current = session;
+    if (ctx.session === null) return;
+    const current = ctx.session;
     const chain = current.identity.chainId;
     const known = latestEnv(current.store, chain);
     // A snapshot this device wrote itself is older than what is on its disk by
@@ -730,7 +599,7 @@ async function main(): Promise<void> {
         log("env: adopted the chain's copy");
         // `config.json` arrived with the chain, so the provider, the model and
         // the key it carries have to work from now on — not after a restart.
-        settings = await loadSettings(paths);
+        ctx.settings = await loadSettings(paths);
         log("env: settings reloaded from the chain");
       }
     }
@@ -748,7 +617,7 @@ async function main(): Promise<void> {
   // created or joined — a fresh install must not wait for a restart to sync.
   let envTimer: NodeJS.Timeout | null = null;
   const startEnvLoop = async (): Promise<void> => {
-    if (session === null) return;
+    if (ctx.session === null) return;
     await syncEnv().catch((error: unknown) => log("env: " + String(error)));
     if (envTimer !== null) return;
     envTimer = setInterval(() => {
@@ -769,8 +638,8 @@ async function main(): Promise<void> {
   let blobKnown: Map<string, FileEntry> = new Map();
 
   const publishWorkspace = async (): Promise<void> => {
-    if (session === null) return;
-    const current = session;
+    if (ctx.session === null) return;
+    const current = ctx.session;
     const root = paths.syncedWorkspace;
     const scanned = await scanWorkspace(root);
     if (workspaceKnown === null) {
@@ -812,7 +681,7 @@ async function main(): Promise<void> {
           type: "blob",
           data: { hash, path: entry.path, ...part },
         });
-        control?.broadcast({ t: "append", event: chunkEvent });
+        ctx.control?.broadcast({ t: "append", event: chunkEvent });
       }
       const putEvent = current.store.append(current.identity.chainId, {
         id: uuid(),
@@ -820,7 +689,7 @@ async function main(): Promise<void> {
         type: "workspace",
         data: { op: "put", path: entry.path, blobHash: hash, bytes: buffer.length },
       });
-      control?.broadcast({ t: "append", event: putEvent });
+      ctx.control?.broadcast({ t: "append", event: putEvent });
     }
     blobKnown = new Map(scanned.blobs);
     workspaceKnown = scanned.files;
@@ -828,8 +697,8 @@ async function main(): Promise<void> {
 
   /** Replays every file event in the chain onto this disk, oldest first. */
   const applyChainWorkspace = async (root: string): Promise<void> => {
-    if (session === null) return;
-    const events = session.store.read(session.identity.chainId, 1, 100_000);
+    if (ctx.session === null) return;
+    const events = ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000);
     const slate = new BlobSlate();
     for (const event of events) {
       if (event.type === "blob") slate.add(event);
@@ -844,8 +713,8 @@ async function main(): Promise<void> {
   const chainWorkspaceIndex = (): Map<string, FileEntry> => {
     const index = new Map<string, FileEntry>();
     for (const [path, entry] of chainBlobIndex()) index.set(path, entry);
-    if (session === null) return index;
-    for (const event of session.store.read(session.identity.chainId, 1, 100_000)) {
+    if (ctx.session === null) return index;
+    for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
       if (event.type !== "workspace") continue;
       const data = event.data as { op?: unknown; path?: unknown; hash?: unknown; blobHash?: unknown };
       if (typeof data.path !== "string") continue;
@@ -859,8 +728,8 @@ async function main(): Promise<void> {
   /** What the chain already says each blob file is, keyed the same way. */
   const chainBlobIndex = (): Map<string, FileEntry> => {
     const index = new Map<string, FileEntry>();
-    if (session === null) return index;
-    for (const event of session.store.read(session.identity.chainId, 1, 100_000)) {
+    if (ctx.session === null) return index;
+    for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
       if (event.type !== "workspace") continue;
       const data = event.data as { op?: unknown; path?: unknown; blobHash?: unknown };
       if (typeof data.path !== "string") continue;
@@ -871,7 +740,7 @@ async function main(): Promise<void> {
   };
 
   const startWorkspaceLoop = async (): Promise<void> => {
-    if (session === null) return;
+    if (ctx.session === null) return;
     if (workspaceKnown === null) workspaceKnown = chainWorkspaceIndex();
     if (blobKnown.size === 0) blobKnown = chainBlobIndex();
     await publishWorkspace().catch((error: unknown) => log("workspace: " + String(error)));
@@ -919,7 +788,7 @@ async function main(): Promise<void> {
   };
 
   const tickCron = async (): Promise<void> => {
-    if (session === null) return;
+    if (ctx.session === null) return;
     const jobs = await loadCron(paths.home);
     if (jobs.length === 0) return;
     // A `schedule` that does not parse is skipped, never rounded to a
@@ -933,7 +802,7 @@ async function main(): Promise<void> {
     for (const job of due) {
       lastRun.set(job.id, Date.now());
       await writeFileAsync(cronStatePath, JSON.stringify(Object.fromEntries(lastRun)), "utf8").catch(() => undefined);
-      const existing = readSessions(session.store.read(session.identity.chainId, 1, 100_000)).sessions.find(
+      const existing = readSessions(ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)).sessions.find(
         (entry) => entry.title === job.title,
       );
       const target = existing?.id ?? startSession(job.title);
@@ -944,7 +813,7 @@ async function main(): Promise<void> {
   };
 
   const startCron = async (): Promise<void> => {
-    if (session === null) return;
+    if (ctx.session === null) return;
     await readCronState();
     await tickCron().catch((error: unknown) => log("cron: " + String(error)));
     if (cronTimer !== null) return;
@@ -955,7 +824,7 @@ async function main(): Promise<void> {
   };
 
   // Both loops start here, after their definitions, for a chain that already exists.
-  if (session !== null) {
+  if (ctx.session !== null) {
     await startEnvLoop();
     await startWorkspaceLoop();
     // The first cron tick uses the session helpers, which are declared below.
@@ -966,11 +835,11 @@ async function main(): Promise<void> {
 
   /** Everything the relay needs, or null before this device has a chain. */
   const relayOptions = (): RelayOptions | null => {
-    if (session === null) return null;
+    if (ctx.session === null) return null;
     return {
-      store: session.store,
-      chain: session.identity.chainId,
-      node: session.identity.nodeId,
+      store: ctx.session.store,
+      chain: ctx.session.identity.chainId,
+      node: ctx.session.identity.nodeId,
       tools,
       cwd: paths.syncedWorkspace,
       log: (message) => log(message),
@@ -997,8 +866,8 @@ async function main(): Promise<void> {
     args: Record<string, unknown>,
     reason?: string,
   ): Promise<ApprovalAnswer> => {
-    if (session === null) return Promise.resolve("deny");
-    const current = session;
+    if (ctx.session === null) return Promise.resolve("deny");
+    const current = ctx.session;
     const req = uuid();
     const request = current.store.append(current.identity.chainId, {
       id: uuid(),
@@ -1006,7 +875,7 @@ async function main(): Promise<void> {
       type: "approval_request",
       data: { req, tool, args, ...(reason !== undefined ? { reason, once: true } : {}) },
     });
-    control?.broadcast({ t: "append", event: request });
+    ctx.control?.broadcast({ t: "append", event: request });
     return new Promise((resolve) => {
       pendingApprovals.set(req, { tool, learn: reason === undefined, resolve });
       setTimeout(() => {
@@ -1046,12 +915,12 @@ async function main(): Promise<void> {
    */
   /** How to reach the model of an auxiliary slot, or null for "the main model". */
   const auxProvider = async (slot: AuxSlot): Promise<ProviderConfig | null> => {
-    if (settings.auxiliary[slot] === null) return null;
+    if (ctx.settings.auxiliary[slot] === null) return null;
     const accounts = (await loadProviders(paths).catch(() => ({ accounts: [] }))).accounts;
     return resolveAux(
-      settings.auxiliary,
+      ctx.settings.auxiliary,
       slot,
-      { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model, providerId: settings.provider },
+      { baseUrl: ctx.settings.baseUrl, apiKey: ctx.settings.apiKey, model: ctx.settings.model, providerId: ctx.settings.provider },
       accounts,
     );
   };
@@ -1080,10 +949,10 @@ async function main(): Promise<void> {
    */
   const askModel = async (prompt: string): Promise<string> => {
     const answer = await buildAdapter({
-      baseUrl: settings.baseUrl,
-      apiKey: settings.apiKey,
-      model: settings.model,
-      providerId: settings.provider,
+      baseUrl: ctx.settings.baseUrl,
+      apiKey: ctx.settings.apiKey,
+      model: ctx.settings.model,
+      providerId: ctx.settings.provider,
     }).send([{ role: "user", content: prompt }], { maxTokens: 1500 });
     return typeof answer.message.content === "string" ? answer.message.content : "";
   };
@@ -1102,7 +971,7 @@ async function main(): Promise<void> {
       const timer = setTimeout(() => settle(null), ASK_TIMEOUT_MS);
       timer.unref?.();
       pendingAsks.set(id, { resolve: settle, timer });
-      control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
+      ctx.control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
     });
 
   /**
@@ -1139,8 +1008,8 @@ async function main(): Promise<void> {
     let rules = new Map<string, { enabled: boolean; ask: boolean }>();
     let approved = new Set<string>();
     let fleet: readonly Tool[] = [];
-    if (session !== null) {
-      const current = session;
+    if (ctx.session !== null) {
+      const current = ctx.session;
       const events = current.store.read(current.identity.chainId, 1, 100_000);
       const servers = mcpServersFromEvents(events);
       if (!mcp.matches(servers)) void mcp.sync(servers);
@@ -1153,7 +1022,7 @@ async function main(): Promise<void> {
     const unusable = new Set<string>();
     if ((process.env["BROWSER_CDP_URL"] ?? "").length === 0) unusable.add("browser");
     if (!computerDriver.available().available) unusable.add("computer");
-    if (session !== null && readNodes(session.store.read(session.identity.chainId, 1, 100_000)).length < 2) {
+    if (ctx.session !== null && readNodes(ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)).length < 2) {
       unusable.add("run_on_node");
     }
     const visible = [...tools, ...fleet].filter(
@@ -1190,8 +1059,8 @@ async function main(): Promise<void> {
       // here first, because here is where the owner can answer.
       guardTool(
         createRunOnNodeTool(relayNow, () => {
-          if (session === null) return [];
-          const current = session;
+          if (ctx.session === null) return [];
+          const current = ctx.session;
           return readNodes(current.store.read(current.identity.chainId, 1, 100_000));
         }),
         { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
@@ -1205,10 +1074,10 @@ async function main(): Promise<void> {
           driver: computerDriver,
           describe: async (shot, size, question) => {
             const seeing = (await auxProvider("vision")) ?? {
-              baseUrl: settings.baseUrl,
-              apiKey: settings.apiKey,
-              model: settings.model,
-              providerId: settings.provider,
+              baseUrl: ctx.settings.baseUrl,
+              apiKey: ctx.settings.apiKey,
+              model: ctx.settings.model,
+              providerId: ctx.settings.provider,
             };
             const answer = await buildAdapter(seeing).send(
               [
@@ -1230,16 +1099,16 @@ async function main(): Promise<void> {
       // Deep research, image generation, charts and signed webhooks: modules
       // that existed with no door.
       createResearchTool(askModel),
-      createGenerationTool("image", () => loadGenerateConfig(paths.home, settings.apiKey)),
+      createGenerationTool("image", () => loadGenerateConfig(paths.home, ctx.settings.apiKey)),
       createChartTool(),
       // The missing turn shape: a question that waits for the person.
       createAskUserTool(askOwner),
       // One read-only command on another device of the chain.
       createDeviceTool({
         send: (node, command) =>
-          session === null
+          ctx.session === null
             ? { sent: false, reason: "no chain" }
-            : sendDeviceRequest(node, command, session.identity.chainId),
+            : sendDeviceRequest(node, command, ctx.session.identity.chainId),
         wait: waitDeviceResult,
       }),
       ...createGithubTools(async () => {
@@ -1267,15 +1136,15 @@ async function main(): Promise<void> {
       }),
       // Recall: the agent looks up what was said and learned before, itself.
       createMemorySearchTool((query, limit) => {
-        if (session === null) return [];
-        return searchStoreMemories(session.store, session.identity.chainId, query, limit);
+        if (ctx.session === null) return [];
+        return searchStoreMemories(ctx.session.store, ctx.session.identity.chainId, query, limit);
       }),
       // The task list is chain state: every change is an event, so a restart
       // keeps it and every device shows what Roan is working on.
       createTodoTool(() => {
         const wanted = hookEnv["ROAN_SESSION"] ?? null;
-        if (session === null || wanted === null) throw new Error("no conversation for the task list");
-        const current = session;
+        if (ctx.session === null || wanted === null) throw new Error("no conversation for the task list");
+        const current = ctx.session;
         return new ChainTodoList({
           session: wanted,
           events: () => current.store.read(current.identity.chainId, 1, 100_000),
@@ -1286,7 +1155,7 @@ async function main(): Promise<void> {
               type: "todo",
               data,
             });
-            control?.broadcast({ t: "append", event });
+            ctx.control?.broadcast({ t: "append", event });
           },
         });
       }),
@@ -1294,15 +1163,15 @@ async function main(): Promise<void> {
       createSkillProposeTool({
         newId: () => uuid().slice(0, 8),
         append: (proposal) => {
-          if (session === null) return;
-          const current = session;
+          if (ctx.session === null) return;
+          const current = ctx.session;
           const event = current.store.append(current.identity.chainId, {
             id: uuid(),
             node: current.identity.nodeId,
             type: proposal.type,
             data: proposal.data,
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
         },
       }),
     ];
@@ -1328,17 +1197,17 @@ async function main(): Promise<void> {
           },
           required: ["task"],
         },
-        async run(args, ctx) {
+        async run(args, toolCtx) {
           const task = String(args["task"] ?? "").trim();
           if (task.length === 0) throw new Error("task is required");
           const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
           const background = args["background"] === true;
           // A Mini Roan may run on a model of its own; empty means the main one.
           const provider = (await auxProvider("mini")) ?? {
-            baseUrl: settings.baseUrl,
-            apiKey: settings.apiKey,
-            model: settings.model,
-            providerId: settings.provider,
+            baseUrl: ctx.settings.baseUrl,
+            apiKey: ctx.settings.apiKey,
+            model: ctx.settings.model,
+            providerId: ctx.settings.provider,
           };
           const systemPrompt = await agentContext.prompt();
           // Roan's own loop: the Mini Roan is the same agent and passes the
@@ -1348,7 +1217,7 @@ async function main(): Promise<void> {
             // Waited for, it also stops when the turn that asked is stopped;
             // one in the background outlives the turn on purpose.
             if (!background) {
-              ctx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
+              toolCtx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
             }
             return runMiniRoan(
               {
@@ -1356,7 +1225,7 @@ async function main(): Promise<void> {
                 systemPrompt,
                 tools: shared,
                 cwd: dir,
-                effort: settings.effort,
+                effort: ctx.settings.effort,
                 signal: handle.signal,
                 onActivity: handle.note,
               },
@@ -1377,8 +1246,8 @@ async function main(): Promise<void> {
    * named after the first thing that was said, so the list is never empty.
    */
   const resolveSession = (wanted?: string): string | null => {
-    if (session === null) return null;
-    const current = session;
+    if (ctx.session === null) return null;
+    const current = ctx.session;
     const index = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
     if (wanted !== undefined && index.all.some((entry) => entry.id === wanted)) return wanted;
     const active = index.active;
@@ -1398,8 +1267,8 @@ async function main(): Promise<void> {
     branchOf?: { session: string; seq: number },
     ephemeral?: boolean,
   ): string | null => {
-    if (session === null) return null;
-    const current = session;
+    if (ctx.session === null) return null;
+    const current = ctx.session;
     return openSession(
       current.store,
       current.identity.chainId,
@@ -1415,8 +1284,8 @@ async function main(): Promise<void> {
 
   /** A new chat from the app: adopt an untouched one, otherwise start one. */
   const openNewSession = (title?: string, ephemeral?: boolean): string | null => {
-    if (session === null) return null;
-    const current = session;
+    if (ctx.session === null) return null;
+    const current = ctx.session;
     const opened = openSession(
       current.store,
       current.identity.chainId,
@@ -1429,9 +1298,9 @@ async function main(): Promise<void> {
             reuseEmpty: true,
           },
     );
-    if (opened.event !== null) control?.broadcast({ t: "append", event: opened.event });
+    if (opened.event !== null) ctx.control?.broadcast({ t: "append", event: opened.event });
     log(`session: ${opened.created ? "started" : "adopted"} ${opened.id.slice(0, 8)}`);
-    control?.sendState();
+    ctx.control?.sendState();
     return opened.id;
   };
 
@@ -1442,8 +1311,8 @@ async function main(): Promise<void> {
     image?: { mime: string; data: string },
     sideOf?: { session: string; seq: number },
   ): Promise<void> => {
-    if (!session) return;
-    const current = session;
+    if (!ctx.session) return;
+    const current = ctx.session;
     const sessionId = resolveSession(wanted) ?? startSession(text.slice(0, 60));
     if (sessionId === null) return;
     // A turn owns the chain until it ends. Typing while it runs is not an
@@ -1473,7 +1342,7 @@ async function main(): Promise<void> {
         ...(sideOf === undefined ? {} : { sideOf }),
       },
     });
-    control?.broadcast({ t: "append", event: stored });
+    ctx.control?.broadcast({ t: "append", event: stored });
     // The first turn names the conversation after what was asked: a default
     // title is a placeholder, and the rename rides the chain like any other.
     const indexAfter = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
@@ -1487,8 +1356,8 @@ async function main(): Promise<void> {
           type: "session_title",
           data: { session: sessionId, title: autoTitle },
         });
-        control?.broadcast({ t: "append", event: named });
-        control?.sendState();
+        ctx.control?.broadcast({ t: "append", event: named });
+        ctx.control?.sendState();
       }
     }
     // Standing orders ride the system prompt of every new turn: they are the
@@ -1510,7 +1379,7 @@ async function main(): Promise<void> {
     if (endedJobs.length > 0) {
       // The owner should learn it too, not only the model: a job ending while
       // a screen is open becomes a notice there.
-      control?.broadcast({
+      ctx.control?.broadcast({
         t: "jobs_finished",
         jobs: endedJobs.map((job) => ({ id: job.id, command: job.command, status: job.status })),
       });
@@ -1562,7 +1431,7 @@ async function main(): Promise<void> {
     // A conversation may answer with its own model; the chain is the truth,
     // so the choice is folded here, not held in this process.
     const conversationEvents = current.store.read(current.identity.chainId, 1, 100_000);
-    const turnModel = modelForSession(conversationEvents, sessionId, settings.model);
+    const turnModel = modelForSession(conversationEvents, sessionId, ctx.settings.model);
     await runTurn(
       {
         ...(turnImage !== undefined ? { image: turnImage } : {}),
@@ -1570,7 +1439,7 @@ async function main(): Promise<void> {
         // The app draws the answer as it arrives; the chain still gets the
         // finished assistant event, so a dropped link loses nothing durable.
         onStream: (part) => {
-          control?.broadcast({
+          ctx.control?.broadcast({
             t: "stream",
             session: sessionId,
             kind: part.kind,
@@ -1581,14 +1450,14 @@ async function main(): Promise<void> {
         chain: current.identity.chainId,
         node: current.identity.nodeId,
         provider: {
-          baseUrl: settings.baseUrl,
-          apiKey: settings.apiKey,
+          baseUrl: ctx.settings.baseUrl,
+          apiKey: ctx.settings.apiKey,
           model: turnModel,
           // The id decides the adapter and how effort is spelled on the wire.
-          providerId: settings.provider,
+          providerId: ctx.settings.provider,
         },
-        effort: settings.effort,
-        fallbackModel: settings.fallbackModel,
+        effort: ctx.settings.effort,
+        fallbackModel: ctx.settings.fallbackModel,
         // The older part of a long conversation, summarised once per step by
         // the background model and remembered until the boundary moves again.
         condenseOlder: async (older) => {
@@ -1597,9 +1466,9 @@ async function main(): Promise<void> {
           if (known !== undefined) return known;
           const written = await condense(older, async (ask) => {
             const cheap = (await auxProvider("background")) ?? {
-              baseUrl: settings.baseUrl,
-              apiKey: settings.apiKey,
-              model: settings.model,
+              baseUrl: ctx.settings.baseUrl,
+              apiKey: ctx.settings.apiKey,
+              model: ctx.settings.model,
             };
             const reply = await chat(cheap, [{ role: "user", content: ask }], { maxTokens: 900 });
             return typeof reply.content === "string" ? reply.content : "";
@@ -1614,7 +1483,7 @@ async function main(): Promise<void> {
         steer: inbox,
         session: sessionId,
         onAppend: (event) => {
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           // Skills and memory are copies on every device: an env event that
           // arrives from a peer is written here, not fetched later.
           if (event.type === "env") {
@@ -1623,8 +1492,8 @@ async function main(): Promise<void> {
               log("env: applied a snapshot from the chain");
               // Everything is synced: a setting another device changed has
               // to hold here from now on, not after a restart.
-              settings = await loadSettings(paths);
-              setFullDiskAccess(settings.access.fullDisk);
+              ctx.settings = await loadSettings(paths);
+              setFullDiskAccess(ctx.settings.access.fullDisk);
             });
           }
         },
@@ -1654,7 +1523,7 @@ async function main(): Promise<void> {
           // Nobody reads this live, so the background slot does it when set.
           const background = await auxProvider("background");
           const answer = await chat(
-            background ?? { baseUrl: settings.baseUrl, apiKey: settings.apiKey, model: settings.model },
+            background ?? { baseUrl: ctx.settings.baseUrl, apiKey: ctx.settings.apiKey, model: ctx.settings.model },
             [{ role: "user", content: prompt }],
             { maxTokens: 300 },
           );
@@ -1668,7 +1537,7 @@ async function main(): Promise<void> {
           type: "memory",
           data: fact,
         });
-        control?.broadcast({ t: "append", event });
+        ctx.control?.broadcast({ t: "append", event });
       }
       await writeMemoryMd(paths.home, foldMemoryMd(current.store.read(current.identity.chainId, 1, 100_000)));
     } catch (error) {
@@ -1689,8 +1558,8 @@ async function main(): Promise<void> {
     // Creating twice must not make a second chain: a double tap on the button,
     // or a client that asks again after a reconnect, would otherwise leave this
     // device with two identities and half its history in each.
-    if (session !== null) {
-      const existing = session.identity;
+    if (ctx.session !== null) {
+      const existing = ctx.session.identity;
       const code = joinCode(existing);
       return {
         t: "chain",
@@ -1700,7 +1569,7 @@ async function main(): Promise<void> {
       };
     }
     const created = await createIdentity(paths);
-    session = { identity: created, store: EventStore.open(paths.database) };
+    ctx.session = { identity: created, store: EventStore.open(paths.database) };
     // A fresh chain has its own conversations: what was issued for the previous
     // one means nothing here.
     newSessionIssued.clear();
@@ -1737,13 +1606,13 @@ async function main(): Promise<void> {
       // Repeating a join must be idempotent. Without this, every retry (a second
       // tap, a restart while the first join is still syncing) minted a new node
       // id and the chain saw a brand-new device each time.
-      if (session !== null) {
-        syncTargetHead = parsed.head ?? syncTargetHead;
+      if (ctx.session !== null) {
+        ctx.syncTargetHead = parsed.head ?? ctx.syncTargetHead;
         return {
           t: "chain",
           chain: joined.chainId,
           node: joined.nodeId,
-          head: session.store.head(joined.chainId),
+          head: ctx.session.store.head(joined.chainId),
           ...(parsed.head === undefined ? {} : { targetHead: parsed.head }),
         };
       }
@@ -1751,8 +1620,8 @@ async function main(): Promise<void> {
       joined = joinIdentity(parsed.chain, parsed.token);
       await saveIdentity(paths, joined);
     }
-    session = { identity: joined, store: EventStore.open(paths.database) };
-    syncTargetHead = parsed.head ?? null;
+    ctx.session = { identity: joined, store: EventStore.open(paths.database) };
+    ctx.syncTargetHead = parsed.head ?? null;
     newSessionIssued.clear();
     await startReplication();
     // Give replication a moment to hand over the chain: a joining device must
@@ -1778,12 +1647,12 @@ async function main(): Promise<void> {
       t: "chain",
       chain: joined.chainId,
       node: joined.nodeId,
-      head: session.store.head(joined.chainId),
+      head: ctx.session.store.head(joined.chainId),
       ...(parsed.head === undefined ? {} : { targetHead: parsed.head }),
     };
   };
 
-  control = await startControlServer({
+  ctx.control = await startControlServer({
     port: PORT,
     // One address, one port. Loopback by default: the app on this device is
     // the only caller with business on the control socket. A wider bind makes
@@ -1794,8 +1663,8 @@ async function main(): Promise<void> {
     // Read on every connection, so the switch in the app works at once.
     // The switch wins over the environment: with "this device only" on,
     // nothing but loopback opens the socket or loads the UI.
-    isLocal: (address) => mayControl(settings, address, process.env["ROAN_ALLOW_REMOTE_CONTROL"] === "1"),
-    allowWeb: (address) => mayLoadUi(settings, address),
+    isLocal: (address) => mayControl(ctx.settings, address, process.env["ROAN_ALLOW_REMOTE_CONTROL"] === "1"),
+    allowWeb: (address) => mayLoadUi(ctx.settings, address),
     // Where the browser comes back to after the owner signed in to a
     // connection. Answered here, then finished in the background.
     onPage: (req, res) => {
@@ -1837,8 +1706,8 @@ async function main(): Promise<void> {
             resource: waiting.resource,
           });
           log(`connection ${waiting.id}: signed in`);
-          if (session !== null) {
-            const current = session;
+          if (ctx.session !== null) {
+            const current = ctx.session;
             await mcp.sync(mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)));
             void publishEnv({
               store: current.store,
@@ -1855,7 +1724,7 @@ async function main(): Promise<void> {
       })();
       return true;
     },
-    store: () => session?.store ?? null,
+    store: () => ctx.session?.store ?? null,
     state,
     onMessage: runMessage,
     onRequest: async (kind, data, reply) => {
@@ -1907,7 +1776,7 @@ async function main(): Promise<void> {
         if (kind === "workspace_write") {
           const path = typeof data["path"] === "string" ? data["path"] : "";
           const content = typeof data["content"] === "string" ? data["content"] : null;
-          if (content === null || session === null) {
+          if (content === null || ctx.session === null) {
             reply({ error: "no content" });
             return;
           }
@@ -1919,7 +1788,7 @@ async function main(): Promise<void> {
           await mkdir(dirname(full), { recursive: true });
           await writeFileAsync(full, content, "utf8");
           const hash = hashContent(content);
-          const current = session;
+          const current = ctx.session;
           current.store.append(current.identity.chainId, {
             id: uuid(),
             node: current.identity.nodeId,
@@ -1939,8 +1808,8 @@ async function main(): Promise<void> {
         if (kind === "cron_save") {
           const jobs = Array.isArray(data["jobs"]) ? data["jobs"] : [];
           await writeFileAsync(join(paths.home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
-          if (session !== null) {
-            const current = session;
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -1960,11 +1829,11 @@ async function main(): Promise<void> {
             return;
           }
           const seq = typeof data["seq"] === "number" ? data["seq"] : 0;
-          if (session === null || seq <= 0) {
+          if (ctx.session === null || seq <= 0) {
             reply({ error: "nothing to regenerate" });
             return;
           }
-          const current = session;
+          const current = ctx.session;
           let text = "";
           let fromSession: string | undefined;
           for (const event of current.store.read(current.identity.chainId, 1, 100_000)) {
@@ -1986,7 +1855,7 @@ async function main(): Promise<void> {
             type: "checkpoint",
             data: { label: "regenerate", ...(fromSession !== undefined ? { session: fromSession } : {}) },
           });
-          control?.broadcast({ t: "append", event: marked });
+          ctx.control?.broadcast({ t: "append", event: marked });
           reply({ ok: true });
           void runMessage(text, fromSession);
           return;
@@ -2020,8 +1889,8 @@ async function main(): Promise<void> {
           const name = typeof data["name"] === "string" ? data["name"].trim() : "";
           const publish = (): void => {
             sessionPrompts.clear();
-            if (session === null) return;
-            const current = session;
+            if (ctx.session === null) return;
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -2057,7 +1926,7 @@ async function main(): Promise<void> {
             reply({ ok: true, name: slug });
             return;
           }
-          const events = session === null ? [] : session.store.read(session.identity.chainId, 1, 100_000);
+          const events = ctx.session === null ? [] : ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000);
           const usage = skillUsage(events);
           const all = await skills.list();
           reply({
@@ -2083,8 +1952,8 @@ async function main(): Promise<void> {
           // What Roan learned is folded from the chain, so the page edits the
           // chain: a correction written to the file alone would be undone by
           // the next fold. Forgetting is an event too, and it is synced.
-          if (target === "memory" && session !== null) {
-            const current = session;
+          if (target === "memory" && ctx.session !== null) {
+            const current = ctx.session;
             const read = () => foldFacts(current.store.read(current.identity.chainId, 1, 100_000));
             if (kind === "memory_edit") {
               const text = typeof data["text"] === "string" ? data["text"].replace(/\s+/g, " ").trim() : "";
@@ -2097,7 +1966,7 @@ async function main(): Promise<void> {
                   type: "memory",
                   data: payload,
                 });
-                control?.broadcast({ t: "append", event });
+                ctx.control?.broadcast({ t: "append", event });
               };
               const action = data["action"];
               if (action === "add" && text.length > 0) record({ text });
@@ -2132,8 +2001,8 @@ async function main(): Promise<void> {
               return;
             }
             sessionPrompts.clear();
-            if (session !== null) {
-              const current = session;
+            if (ctx.session !== null) {
+              const current = ctx.session;
               void publishEnv({
                 store: current.store,
                 chain: current.identity.chainId,
@@ -2183,8 +2052,8 @@ async function main(): Promise<void> {
             return;
           }
           await writeFileAsync(join(paths.home, "mcp.json"), `${JSON.stringify(parsed, null, 2)}\n`, { mode: 0o600 });
-          if (session !== null) {
-            const current = session;
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -2215,7 +2084,7 @@ async function main(): Promise<void> {
         if (kind === "tools_state") {
           // The per-tool screen: everything the model could reach, what the
           // chain says about it, and which MCP servers are live right now.
-          const current = session;
+          const current = ctx.session;
           const events = current === null ? [] : current.store.read(current.identity.chainId, 1, 100_000);
           const rules = toolRulesFromEvents(events);
           const approvedList = [...approvedToolsFromEvents(events)];
@@ -2251,7 +2120,7 @@ async function main(): Promise<void> {
           // Starts a browser sign-in: find who signs people in for this
           // service, introduce Roan, and hand the app the address to open.
           // The browser comes back to this device on /oauth/callback.
-          const current = session;
+          const current = ctx.session;
           const id = typeof data["id"] === "string" ? data["id"].trim() : "";
           const server =
             current === null
@@ -2292,7 +2161,7 @@ async function main(): Promise<void> {
           // Connections: the services Roan can reach, whether the owner is
           // signed in to each, and whether this device is connected right
           // now. A token travels with the config and is never sent to the app.
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain to keep connections on yet" });
             return;
@@ -2345,7 +2214,7 @@ async function main(): Promise<void> {
         if (kind === "mcp_server_save") {
           // An MCP server is chain config: the event travels, every instance
           // folds the same fleet. The id is the app's address for it.
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain to configure MCP servers on yet" });
             return;
@@ -2372,13 +2241,13 @@ async function main(): Promise<void> {
               enabled: data["enabled"] !== false,
             },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           void mcp.sync(mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)));
           reply({ ok: true, id });
           return;
         }
         if (kind === "mcp_server_delete") {
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain to configure MCP servers on yet" });
             return;
@@ -2394,13 +2263,13 @@ async function main(): Promise<void> {
             type: "mcp_server",
             data: { id, removed: true },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           void mcp.sync(mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)));
           reply({ ok: true, id });
           return;
         }
         if (kind === "tool_rule") {
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain for tool rules yet" });
             return;
@@ -2420,7 +2289,7 @@ async function main(): Promise<void> {
               ...(typeof data["ask"] === "boolean" ? { ask: data["ask"] } : {}),
             },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true, tool });
           return;
         }
@@ -2441,8 +2310,8 @@ async function main(): Promise<void> {
           const tool = answered.tool;
           // A yes to one dangerous call is not a yes to the tool from now on.
           const learned = allow && answered.learn;
-          if (session !== null) {
-            const current = session;
+          if (ctx.session !== null) {
+            const current = ctx.session;
             // Every answer is recorded so the card closes on every device. Only
             // "allow" is learned by the fold; "once" and "deny" answer this call.
             const event = current.store.append(current.identity.chainId, {
@@ -2451,13 +2320,13 @@ async function main(): Promise<void> {
               type: "tool_approval",
               data: { tool, req, decision: learned ? "allow" : allow ? "once" : "deny" },
             });
-            control?.broadcast({ t: "append", event });
+            ctx.control?.broadcast({ t: "append", event });
           }
           reply({ ok: true, tool, learned });
           return;
         }
         if (kind === "tool_approval_reset") {
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain for approvals yet" });
             return;
@@ -2473,7 +2342,7 @@ async function main(): Promise<void> {
             type: "tool_approval",
             data: { tool, decision: "reset" },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true, tool });
           return;
         }
@@ -2504,7 +2373,7 @@ async function main(): Promise<void> {
             ...(preset !== undefined ? { preset } : {}),
           };
           await saveProviders(paths, upsertAccount(file, account));
-          control?.sendState();
+          ctx.control?.sendState();
           reply({ ok: true, id, keySet: account.apiKey.length > 0 });
           return;
         }
@@ -2522,7 +2391,7 @@ async function main(): Promise<void> {
           return;
         }
         if (kind === "export") {
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain to export yet" });
             return;
@@ -2637,9 +2506,9 @@ async function main(): Promise<void> {
             ...(account.apiKey.length > 0 ? { apiKey: account.apiKey } : {}),
             ...(model.length > 0 ? { model } : {}),
           });
-          settings = await loadSettings(paths);
-          if (session !== null) {
-            const current = session;
+          ctx.settings = await loadSettings(paths);
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -2649,8 +2518,8 @@ async function main(): Promise<void> {
           }
           // The model pill on every connected screen follows the state, so a
           // pick must be announced, not only stored.
-          control?.sendState();
-          reply({ ok: true, provider: account.id, model: settings.model });
+          ctx.control?.sendState();
+          reply({ ok: true, provider: account.id, model: ctx.settings.model });
           return;
         }
         if (kind === "models_list") {
@@ -2703,11 +2572,11 @@ async function main(): Promise<void> {
             return;
           }
           await saveSettings(paths, patch);
-          settings = await loadSettings(paths);
+          ctx.settings = await loadSettings(paths);
           // Turning the setting on or off takes effect for the next tool call.
-          setFullDiskAccess(settings.access.fullDisk);
-          if (session !== null) {
-            const current = session;
+          setFullDiskAccess(ctx.settings.access.fullDisk);
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -2716,13 +2585,13 @@ async function main(): Promise<void> {
             }).catch(() => undefined);
           }
           // Never echo the value: a key in a reply is a key in a log.
-          reply({ ok: true, model: settings.model, provider: settings.provider, keySet: settings.apiKey.length > 0 });
+          reply({ ok: true, model: ctx.settings.model, provider: ctx.settings.provider, keySet: ctx.settings.apiKey.length > 0 });
           return;
         }
         if (kind === "todo_set") {
           // The owner ticking a box on the task card is the same change the
           // agent makes through the todo tool: one chain event either way.
-          const current = session;
+          const current = ctx.session;
           const wanted =
             typeof data["session"] === "string" && data["session"].length > 0
               ? data["session"]
@@ -2751,14 +2620,14 @@ async function main(): Promise<void> {
             type: "todo",
             data: payload,
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true });
           return;
         }
         if (kind === "session_model_set") {
           // A model for one conversation, not for the machine: the choice is a
           // chain event, so every device shows and answers with the same one.
-          const current = session;
+          const current = ctx.session;
           const wanted =
             typeof data["session"] === "string" && data["session"].length > 0
               ? data["session"]
@@ -2774,7 +2643,7 @@ async function main(): Promise<void> {
             type: "session_model",
             data: { session: wanted, model },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true, session: wanted, model });
           return;
         }
@@ -2789,9 +2658,9 @@ async function main(): Promise<void> {
           const saved = await saveSettings(paths, { model, baseUrl: entry.api });
           // Picking a model in the app has to take effect in this process; the
           // settings were read once at boot.
-          settings = await loadSettings(paths);
-          if (session !== null) {
-            const current = session;
+          ctx.settings = await loadSettings(paths);
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -2806,7 +2675,7 @@ async function main(): Promise<void> {
           // A question beside the conversation: its own session id (never in
           // the drawer), a marker naming the parent message it quotes, and a
           // normal turn. The parent's transcript and next prompt stay clean.
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain" });
             return;
@@ -2846,7 +2715,7 @@ async function main(): Promise<void> {
             type: "session",
             data: { id: sideId, title: "Side question", sideOf: parent },
           });
-          control?.broadcast({ t: "append", event: started });
+          ctx.control?.broadcast({ t: "append", event: started });
           reply({ ok: true, session: sideId });
           sideStarting = true;
           void runMessage(question, sideId, undefined, undefined, {
@@ -2863,7 +2732,7 @@ async function main(): Promise<void> {
           // The owner allows one other device to ask this node for allowlisted,
           // read-only commands. The grant is a chain event, so it holds on every
           // device and can be revoked the same way.
-          const current = session;
+          const current = ctx.session;
           const node = typeof data["node"] === "string" ? data["node"].trim() : "";
           if (current === null || node.length === 0) {
             reply({ ok: false, error: "a device grant needs a chain and a node" });
@@ -2876,7 +2745,7 @@ async function main(): Promise<void> {
             type: "device_grant",
             data: { node, enabled },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true, node, enabled });
           return;
         }
@@ -2893,7 +2762,7 @@ async function main(): Promise<void> {
           return;
         }
         if (kind === "queue_remove") {
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain" });
             return;
@@ -2912,7 +2781,7 @@ async function main(): Promise<void> {
         if (kind === "sync_test") {
           // A probe on the chain plus a reconnect of every link: each peer's
           // next hello is its own statement of how far it is.
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain to test" });
             return;
@@ -2925,16 +2794,16 @@ async function main(): Promise<void> {
             type: "probe",
             data: { id: probeId, at, by: current.identity.nodeId },
           });
-          control?.broadcast({ t: "append", event: probe });
+          ctx.control?.broadcast({ t: "append", event: probe });
           const reconnected = reconnectPeers();
-          control?.sendState();
+          ctx.control?.sendState();
           // A hello on the first reconnect reports where the peer was *before*
           // it applied the probe. One more reconnect after the backlog lands
           // makes each peer's own statement include it, so a device that is
           // fine says "confirmed" instead of "one behind".
           setTimeout(() => {
             reconnectPeers();
-            control?.sendState();
+            ctx.control?.sendState();
           }, 1_500);
           reply({ ok: true, probe: { id: probeId, seq: probe.seq, at }, reconnected });
           return;
@@ -2948,23 +2817,23 @@ async function main(): Promise<void> {
           const startedAt = Date.now() - Math.round(process.uptime() * 1000);
           const health = describeHealth({
             version: VERSION,
-            head: session === null ? 0 : session.store.head(session.identity.chainId),
+            head: ctx.session === null ? 0 : ctx.session.store.head(ctx.session.identity.chainId),
             peers: peerList(),
             dataPath: paths.home,
-            chain: session?.identity.chainId ?? null,
-            node: session?.identity.nodeId ?? null,
+            chain: ctx.session?.identity.chainId ?? null,
+            node: ctx.session?.identity.nodeId ?? null,
             startedAt,
           });
           const diagnostics = collectDiagnostics({
             appVersion: VERSION,
-            ...(session === null
+            ...(ctx.session === null
               ? {}
               : {
-                  chainId: session.identity.chainId,
-                  headSeq: session.store.head(session.identity.chainId),
+                  chainId: ctx.session.identity.chainId,
+                  headSeq: ctx.session.store.head(ctx.session.identity.chainId),
                 }),
-            providerId: settings.provider,
-            model: settings.model,
+            providerId: ctx.settings.provider,
+            model: ctx.settings.model,
             workspace: paths.workspace,
             peers: peerList().length,
           });
@@ -3009,8 +2878,8 @@ async function main(): Promise<void> {
         }
         if (kind === "checkpoints_list") {
           const list: { seq: number; label: string; ts: number; session?: string }[] = [];
-          if (session !== null) {
-            for (const event of session.store.read(session.identity.chainId, 1, 100_000)) {
+          if (ctx.session !== null) {
+            for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
               if (event.type !== "checkpoint") continue;
               const payload = event.data as { label?: unknown; session?: unknown };
               list.push({
@@ -3025,7 +2894,7 @@ async function main(): Promise<void> {
           return;
         }
         if (kind === "import_discover" || kind === "import_plan" || kind === "import_apply") {
-          const current = session;
+          const current = ctx.session;
           if (current === null) {
             reply({ ok: false, error: "no chain" });
             return;
@@ -3079,7 +2948,7 @@ async function main(): Promise<void> {
           return;
         }
         if (kind === "session_archive" || kind === "session_delete") {
-          const current = session;
+          const current = ctx.session;
           const wanted = typeof data["id"] === "string" ? data["id"] : "";
           if (current === null || wanted.length === 0) {
             reply({ ok: false, error: "no chain or session id" });
@@ -3091,8 +2960,8 @@ async function main(): Promise<void> {
             type: "session",
             data: kind === "session_delete" ? { id: wanted, deleted: true } : { id: wanted, archived: data["archived"] !== false },
           });
-          control?.broadcast({ t: "append", event });
-          control?.sendState();
+          ctx.control?.broadcast({ t: "append", event });
+          ctx.control?.sendState();
           reply({ ok: true });
           return;
         }
@@ -3166,7 +3035,7 @@ async function main(): Promise<void> {
           // slot it is a question; an empty model hands the job back to the
           // main model.
           if (data["slot"] === undefined) {
-            reply({ ok: true, auxiliary: settings.auxiliary });
+            reply({ ok: true, auxiliary: ctx.settings.auxiliary });
             return;
           }
           if (!isAuxSlot(data["slot"]) || typeof data["model"] !== "string") {
@@ -3174,11 +3043,11 @@ async function main(): Promise<void> {
             return;
           }
           const provider = typeof data["provider"] === "string" ? data["provider"] : "";
-          settings = await saveSettings(paths, {
-            auxiliary: withAuxModel(settings.auxiliary, data["slot"], data["model"], provider),
+          ctx.settings = await saveSettings(paths, {
+            auxiliary: withAuxModel(ctx.settings.auxiliary, data["slot"], data["model"], provider),
           });
-          if (session !== null) {
-            const current = session;
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -3186,23 +3055,23 @@ async function main(): Promise<void> {
               home: paths.home,
             }).catch(() => undefined);
           }
-          reply({ ok: true, auxiliary: settings.auxiliary });
+          reply({ ok: true, auxiliary: ctx.settings.auxiliary });
           return;
         }
         if (kind === "fallback_model") {
           // The model a turn retries on when the first one fails. Without a
           // value it is a question; an empty string turns it off.
           if (data["model"] === undefined) {
-            reply({ ok: true, model: settings.fallbackModel });
+            reply({ ok: true, model: ctx.settings.fallbackModel });
             return;
           }
           if (typeof data["model"] !== "string") {
             reply({ ok: false, error: "model must be a model id, or empty to turn the fallback off" });
             return;
           }
-          settings = await saveSettings(paths, { fallbackModel: data["model"] });
-          if (session !== null) {
-            const current = session;
+          ctx.settings = await saveSettings(paths, { fallbackModel: data["model"] });
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -3210,7 +3079,7 @@ async function main(): Promise<void> {
               home: paths.home,
             }).catch(() => undefined);
           }
-          reply({ ok: true, model: settings.fallbackModel });
+          reply({ ok: true, model: ctx.settings.fallbackModel });
           return;
         }
         if (kind === "access") {
@@ -3219,7 +3088,7 @@ async function main(): Promise<void> {
           // device, and applies to the next connection (the gate reads the
           // setting each time).
           if (data["deviceOnly"] === undefined) {
-            reply({ ok: true, deviceOnly: settings.deviceOnly });
+            reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
             return;
           }
           if (typeof data["deviceOnly"] !== "boolean") {
@@ -3227,14 +3096,14 @@ async function main(): Promise<void> {
             return;
           }
           await saveShared({ deviceOnly: data["deviceOnly"] });
-          log(`access: ${settings.deviceOnly ? "each device only" : "each device and the tailnet"}`);
-          reply({ ok: true, deviceOnly: settings.deviceOnly });
+          log(`access: ${ctx.settings.deviceOnly ? "each device only" : "each device and the tailnet"}`);
+          reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
           return;
         }
         if (kind === "skill_approve" || kind === "skill_reject") {
           // The owner's answer to a skill the agent proposed. A yes writes the
           // skill to this device; the env loop carries it to the others.
-          const current = session;
+          const current = ctx.session;
           const id = typeof data["id"] === "string" ? data["id"].trim() : "";
           if (current === null || id.length === 0) {
             reply({ ok: false, error: "no chain, or no proposal id" });
@@ -3262,7 +3131,7 @@ async function main(): Promise<void> {
               ? { kind: SKILL_APPROVAL_KIND, id, status: "approved" }
               : { kind: SKILL_REJECTION_KIND, id },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           if (approve) {
             void publishEnv({
               store: current.store,
@@ -3277,7 +3146,7 @@ async function main(): Promise<void> {
         if (kind === "command_save" || kind === "command_remove") {
           // The owner's own slash commands are chain events, so a command
           // saved on one device works on all of them.
-          const current = session;
+          const current = ctx.session;
           const raw = typeof data["name"] === "string" ? data["name"].trim().replace(/^\//, "") : "";
           const name = parseCommandLine(`/${raw}`)?.name === raw ? raw : null;
           const prompt = typeof data["prompt"] === "string" ? data["prompt"].trim() : "";
@@ -3295,12 +3164,12 @@ async function main(): Promise<void> {
             type: "command",
             data: kind === "command_save" ? { name, prompt } : { name, removed: true },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true, name });
           return;
         }
         if (kind === "goal") {
-          const current = session;
+          const current = ctx.session;
           const text = typeof data["text"] === "string" ? data["text"].trim() : "";
           if (current === null || text.length === 0) {
             reply({ ok: false, error: "no chain or empty goal text" });
@@ -3312,12 +3181,12 @@ async function main(): Promise<void> {
             type: "goal",
             data: { id: uuid(), text, status: "open", createdAt: Date.now() },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true });
           return;
         }
         if (kind === "goal_update") {
-          const current = session;
+          const current = ctx.session;
           const goal = typeof data["id"] === "string" ? data["id"] : "";
           const status = data["status"] === "done" || data["status"] === "cancelled" || data["status"] === "open" ? data["status"] : null;
           if (current === null || goal.length === 0 || status === null) {
@@ -3330,7 +3199,7 @@ async function main(): Promise<void> {
             type: "goal_update",
             data: { goal, status, ...(typeof data["note"] === "string" ? { note: data["note"] } : {}) },
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true });
           return;
         }
@@ -3338,7 +3207,7 @@ async function main(): Promise<void> {
           // How the app looks is a setting like the model: it travels with the
           // env, so changing it on the phone changes it on the PC too.
           if (data["theme"] === undefined) {
-            reply({ ok: true, theme: settings.theme });
+            reply({ ok: true, theme: ctx.settings.theme });
             return;
           }
           const requested = typeof data["theme"] === "string" ? data["theme"] : "";
@@ -3347,9 +3216,9 @@ async function main(): Promise<void> {
             return;
           }
           await saveSettings(paths, { theme: requested });
-          settings = await loadSettings(paths);
-          control?.sendState();
-          reply({ ok: true, theme: settings.theme });
+          ctx.settings = await loadSettings(paths);
+          ctx.control?.sendState();
+          reply({ ok: true, theme: ctx.settings.theme });
           return;
         }
         if (kind === "effort") {
@@ -3358,7 +3227,7 @@ async function main(): Promise<void> {
           // typo never becomes a request field.
           // Without a level it is a question: the picker asks what is set.
           if (data["effort"] === undefined) {
-            reply({ ok: true, effort: settings.effort });
+            reply({ ok: true, effort: ctx.settings.effort });
             return;
           }
           const requested = typeof data["effort"] === "string" ? data["effort"] : "";
@@ -3366,13 +3235,13 @@ async function main(): Promise<void> {
             reply({ ok: false, error: "effort must be low, normal or high" });
             return;
           }
-          settings = await saveSettings(paths, { effort: requested });
+          ctx.settings = await saveSettings(paths, { effort: requested });
           // The config travels: the level is part of how the agent behaves, so
           // the other devices should run their turns the same way. The file is
           // what publishes it — an `effort` event would be chain state, and
           // this is not.
-          if (session !== null) {
-            const current = session;
+          if (ctx.session !== null) {
+            const current = ctx.session;
             void publishEnv({
               store: current.store,
               chain: current.identity.chainId,
@@ -3380,11 +3249,11 @@ async function main(): Promise<void> {
               home: paths.home,
             }).catch(() => undefined);
           }
-          reply({ ok: true, effort: settings.effort });
+          reply({ ok: true, effort: ctx.settings.effort });
           return;
         }
         if (kind === "plan_mode") {
-          const current = session;
+          const current = ctx.session;
           const wanted = typeof data["session"] === "string" && data["session"].length > 0 ? data["session"] : resolveSession();
           if (current === null || wanted === null) {
             reply({ ok: false, error: "no chain or session for plan mode" });
@@ -3397,7 +3266,7 @@ async function main(): Promise<void> {
             type: payload.type,
             data: payload.data,
           });
-          control?.broadcast({ t: "append", event });
+          ctx.control?.broadcast({ t: "append", event });
           reply({ ok: true, session: wanted, enabled: payload.data.enabled });
           return;
         }
@@ -3428,8 +3297,8 @@ async function main(): Promise<void> {
       }
     },
     onCheckpoint: (label?: string) => {
-      if (session === null) return;
-      const current = session;
+      if (ctx.session === null) return;
+      const current = ctx.session;
       current.store.append(current.identity.chainId, {
         id: uuid(),
         node: current.identity.nodeId,
@@ -3447,7 +3316,7 @@ async function main(): Promise<void> {
       // so this is a replay, not a guess. New file events follow from the sync
       // loop, which is how every other device learns about the restore.
       startSession(`Rewind to #${String(seq)}`, { session: active, seq });
-      const current = session;
+      const current = ctx.session;
       if (current !== null) {
         const events = current.store.read(current.identity.chainId, 1, 100_000);
         void restoreWorkspaceAt(paths.syncedWorkspace, events, seq)
@@ -3464,15 +3333,15 @@ async function main(): Promise<void> {
                 (outcome.skipped.length > 0 ? ", " + String(outcome.skipped.length) + " skipped" : "") +
                 ")",
             );
-            control?.sendState();
+            ctx.control?.sendState();
           })
           .catch((error: unknown) => log("rewind: could not restore the shared workspace: " + String(error)));
       }
       log("rewind: new session from " + String(seq));
     },
     onRenameNode: (wanted: string, name: string) => {
-      if (session === null) return;
-      const current = session;
+      if (ctx.session === null) return;
+      const current = ctx.session;
       const roster = readNodes(current.store.read(current.identity.chainId, 1, 100_000));
       const known = roster.find((entry) => entry.node === wanted);
       if (known === undefined) return;
@@ -3485,10 +3354,10 @@ async function main(): Promise<void> {
         type: "node",
         data: { node: known.node, name, host: known.host, port: known.port },
       });
-      control?.sendState();
+      ctx.control?.sendState();
     },
     onLeaveChain: () => {
-      if (session === null) return;
+      if (ctx.session === null) return;
       try {
         const archive = leaveChain(paths);
         log("chain: left — identity and history archived at " + archive + "; restart into onboarding");
@@ -3502,8 +3371,8 @@ async function main(): Promise<void> {
       setTimeout(() => void stopDaemon("left the chain"), 250);
     },
     onRenameSession: (wanted: string, title: string) => {
-      if (session === null) return;
-      const current = session;
+      if (ctx.session === null) return;
+      const current = ctx.session;
       const index = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
       if (!index.all.some((entry) => entry.id === wanted)) return;
       current.store.append(current.identity.chainId, {
@@ -3512,13 +3381,13 @@ async function main(): Promise<void> {
         type: "session_title",
         data: { session: wanted, title },
       });
-      control?.sendState();
+      ctx.control?.sendState();
     },
     onRemoveNode: (wanted: string) => {
-      if (session === null) {
+      if (ctx.session === null) {
         return { ok: false as const, message: "this device is not in a chain yet" };
       }
-      const current = session;
+      const current = ctx.session;
       const removed = removeNode(
         current.store,
         current.identity.chainId,
@@ -3529,8 +3398,8 @@ async function main(): Promise<void> {
       if (removed.event !== null) {
         // Membership is a chain fact like any other: the event travels to every
         // device, and the fold is what decides who is still here.
-        control?.broadcast({ t: "append", event: removed.event });
-        control?.sendState();
+        ctx.control?.broadcast({ t: "append", event: removed.event });
+        ctx.control?.sendState();
         log("node: removed " + (removed.name ?? removed.node) + " (" + removed.node + ")");
       }
       return { ok: true as const };
@@ -3546,20 +3415,20 @@ async function main(): Promise<void> {
 
   // The port exists now, so peers can be mounted on it and the app's own
   // windows have somewhere to connect.
-  if (session !== null) await startReplication();
+  if (ctx.session !== null) await startReplication();
 
   const st = state();
   log(
     st.onboarding
-      ? "roan daemon: waiting for a chain (port " + String(control.port) + ", " + control.url + ")"
+      ? "roan daemon: waiting for a chain (port " + String(ctx.control.port) + ", " + ctx.control.url + ")"
       : "roan daemon: chain " +
           String(st.chain) +
           ", node " +
           String(st.node) +
           ", port " +
-          String(control.port) +
+          String(ctx.control.port) +
           " (" +
-          control.url +
+          ctx.control.url +
           ")",
   );
 }
