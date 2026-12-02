@@ -31,30 +31,42 @@ const RELEASE_BASE = "https://github.com/roanh47/Roan/releases/download/v0.1.1";
 const EXE_BODY = Buffer.from("nsis installer bytes\n", "utf8");
 const EXE_SHA = createHash("sha256").update(EXE_BODY).digest("hex");
 
-/** The four assets a release publishes, named exactly as CI names them. */
+/** The six assets a release publishes, named exactly as CI names them. */
 function releaseAssets(): unknown[] {
   return [
     {
-      name: "Roan-0.1.1-x64.msi",
-      browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
+      name: "Roan-Windows-0.1.1-x64.msi",
+      browser_download_url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`,
       size: EXE_BODY.byteLength,
       digest: `sha256:${EXE_SHA}`,
     },
     {
-      name: "Roan-0.1.1-arm64.dmg",
-      browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-arm64.dmg`,
+      name: "Roan-macOS-0.1.1-arm64.dmg",
+      browser_download_url: `${RELEASE_BASE}/Roan-macOS-0.1.1-arm64.dmg`,
       size: 2_000,
       digest: null,
     },
     {
-      name: "Roan-0.1.1-x86_64.AppImage",
-      browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`,
+      name: "Roan-Linux-0.1.1-x86_64.AppImage",
+      browser_download_url: `${RELEASE_BASE}/Roan-Linux-0.1.1-x86_64.AppImage`,
       size: 3_000,
       digest: null,
     },
     {
-      name: "Roan-0.1.1.apk",
-      browser_download_url: `${RELEASE_BASE}/Roan-0.1.1.apk`,
+      name: "Roan-Linux-0.1.1-x86_64.deb",
+      browser_download_url: `${RELEASE_BASE}/Roan-Linux-0.1.1-x86_64.deb`,
+      size: 3_100,
+      digest: null,
+    },
+    {
+      name: "Roan-Linux-0.1.1-x86_64.rpm",
+      browser_download_url: `${RELEASE_BASE}/Roan-Linux-0.1.1-x86_64.rpm`,
+      size: 3_200,
+      digest: null,
+    },
+    {
+      name: "Roan-Android-0.1.1.apk",
+      browser_download_url: `${RELEASE_BASE}/Roan-Android-0.1.1.apk`,
       size: 4_000,
       digest: null,
     },
@@ -149,8 +161,8 @@ describe("checkGithubRelease", () => {
     assert.equal(result.current, "0.1.0");
     assert.equal(result.latest, "0.1.1");
     assert.equal(result.notes, "Fixed the update card.");
-    assert.equal(result.asset.name, "Roan-0.1.1-x86_64.AppImage");
-    assert.equal(result.asset.url, `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`);
+    assert.equal(result.asset.name, "Roan-Linux-0.1.1-x86_64.AppImage");
+    assert.equal(result.asset.url, `${RELEASE_BASE}/Roan-Linux-0.1.1-x86_64.AppImage`);
     assert.equal(result.asset.size, 3_000);
   });
 
@@ -173,8 +185,8 @@ describe("checkGithubRelease", () => {
       releaseDocument({
         assets: [
           {
-            name: "Roan-0.1.1-x64.msi",
-            browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
+            name: "Roan-Windows-0.1.1-x64.msi",
+            browser_download_url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`,
             size: 19,
             digest: `SHA256:${EXE_SHA.toUpperCase()}`,
           },
@@ -193,8 +205,8 @@ describe("checkGithubRelease", () => {
       releaseDocument({
         assets: [
           {
-            name: "Roan-0.1.1-x64.msi",
-            browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
+            name: "Roan-Windows-0.1.1-x64.msi",
+            browser_download_url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`,
             size: 19,
             digest: "sha512:abcdef",
           },
@@ -297,7 +309,7 @@ describe("checkGithubRelease", () => {
     assert.equal(result.kind, "invalid");
     if (result.kind !== "invalid") return;
     assert.match(result.reason, /no asset for darwin\/x64/);
-    assert.match(result.reason, /Roan-0\.1\.1-arm64\.dmg/);
+    assert.match(result.reason, /Roan-macOS-0\.1\.1-arm64\.dmg/);
   });
 
   it("returns invalid when the release publishes no downloads at all", async () => {
@@ -338,34 +350,34 @@ const ASSET = (name: string): GithubReleaseAsset => ({
 describe("pickAsset", () => {
   it("picks the AppImage on linux/x64 and nothing else", () => {
     const assets = [
-      ASSET("Roan-0.1.1-x64.msi"),
-      ASSET("Roan-0.1.1-arm64.dmg"),
-      ASSET("Roan-0.1.1-x86_64.AppImage"),
-      ASSET("Roan-0.1.1.apk"),
+      ASSET("Roan-Windows-0.1.1-x64.msi"),
+      ASSET("Roan-macOS-0.1.1-arm64.dmg"),
+      ASSET("Roan-Linux-0.1.1-x86_64.AppImage"),
+      ASSET("Roan-Android-0.1.1.apk"),
     ];
-    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-0.1.1-x86_64.AppImage");
+    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-Linux-0.1.1-x86_64.AppImage");
   });
 
   it("picks the arm64 AppImage on linux/arm64 when one exists", () => {
     const assets = [
-      ASSET("Roan-0.1.1-x86_64.AppImage"),
+      ASSET("Roan-Linux-0.1.1-x86_64.AppImage"),
       ASSET("Roan-0.1.1-aarch64.AppImage"),
     ];
     assert.equal(pickAsset(assets, "linux", "arm64")?.name, "Roan-0.1.1-aarch64.AppImage");
   });
 
   it("returns null on linux/arm64 rather than handing over an x86_64 build", () => {
-    assert.equal(pickAsset([ASSET("Roan-0.1.1-x86_64.AppImage")], "linux", "arm64"), null);
+    assert.equal(pickAsset([ASSET("Roan-Linux-0.1.1-x86_64.AppImage")], "linux", "arm64"), null);
   });
 
   it("picks the .msi on win32 and refuses an arm64 package for x64", () => {
-    assert.equal(pickAsset([ASSET("Roan-0.1.1-x64.msi")], "win32", "x64")?.name, "Roan-0.1.1-x64.msi");
+    assert.equal(pickAsset([ASSET("Roan-Windows-0.1.1-x64.msi")], "win32", "x64")?.name, "Roan-Windows-0.1.1-x64.msi");
     assert.equal(pickAsset([ASSET("Roan-0.1.1-arm64.msi")], "win32", "x64"), null);
   });
 
   it("picks the matching .dmg per macOS architecture", () => {
-    const assets = [ASSET("Roan-0.1.1-arm64.dmg"), ASSET("Roan-0.1.1-x64.dmg")];
-    assert.equal(pickAsset(assets, "darwin", "arm64")?.name, "Roan-0.1.1-arm64.dmg");
+    const assets = [ASSET("Roan-macOS-0.1.1-arm64.dmg"), ASSET("Roan-0.1.1-x64.dmg")];
+    assert.equal(pickAsset(assets, "darwin", "arm64")?.name, "Roan-macOS-0.1.1-arm64.dmg");
     assert.equal(pickAsset(assets, "darwin", "x64")?.name, "Roan-0.1.1-x64.dmg");
   });
 
@@ -377,7 +389,7 @@ describe("pickAsset", () => {
 
   it("prefers the ABI-specific APK over the universal one", () => {
     const assets = [
-      ASSET("Roan-0.1.1.apk"),
+      ASSET("Roan-Android-0.1.1.apk"),
       ASSET("Roan-0.1.1-arm64-v8a.apk"),
       ASSET("Roan-0.1.1-x86_64.apk"),
     ];
@@ -386,8 +398,8 @@ describe("pickAsset", () => {
   });
 
   it("falls back to the universal APK when no split matches", () => {
-    const assets = [ASSET("Roan-0.1.1.apk"), ASSET("Roan-0.1.1-x86_64.apk")];
-    assert.equal(pickAsset(assets, "android", "arm64")?.name, "Roan-0.1.1.apk");
+    const assets = [ASSET("Roan-Android-0.1.1.apk"), ASSET("Roan-0.1.1-x86_64.apk")];
+    assert.equal(pickAsset(assets, "android", "arm64")?.name, "Roan-Android-0.1.1.apk");
   });
 
   it("does not read x86_64 as the 32-bit x86 ABI", () => {
@@ -395,7 +407,7 @@ describe("pickAsset", () => {
   });
 
   it("returns null for an unknown platform, an unknown architecture or no assets", () => {
-    const assets = [ASSET("Roan-0.1.1-x86_64.AppImage")];
+    const assets = [ASSET("Roan-Linux-0.1.1-x86_64.AppImage")];
     assert.equal(pickAsset(assets, "freebsd", "x64"), null);
     assert.equal(pickAsset(assets, "linux", "riscv64"), null);
     assert.equal(pickAsset([], "linux", "x64"), null);
@@ -412,8 +424,8 @@ const UPDATE_RESULT = {
   latest: "0.1.1",
   notes: "Fixed the update card.",
   asset: {
-    name: "Roan-0.1.1-x86_64.AppImage",
-    url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`,
+    name: "Roan-Linux-0.1.1-x86_64.AppImage",
+    url: `${RELEASE_BASE}/Roan-Linux-0.1.1-x86_64.AppImage`,
     size: 3_000,
   },
 };
@@ -473,12 +485,12 @@ describe("planGithubUpdate", () => {
   it("marks Android as manual: the download needs the system installer", () => {
     const apk = {
       ...UPDATE_RESULT,
-      asset: { name: "Roan-0.1.1.apk", url: `${RELEASE_BASE}/Roan-0.1.1.apk`, size: 4_000 },
+      asset: { name: "Roan-Android-0.1.1.apk", url: `${RELEASE_BASE}/Roan-Android-0.1.1.apk`, size: 4_000 },
     };
     const plan = planGithubUpdate(apk, { platform: "android", arch: "arm64" });
 
     assert.equal(plan.action, "manual");
-    assert.equal(plan.url, `${RELEASE_BASE}/Roan-0.1.1.apk`);
+    assert.equal(plan.url, `${RELEASE_BASE}/Roan-Android-0.1.1.apk`);
     const notes = plan.notes.join("\n");
     assert.match(notes, /cannot replace the app that is running/);
     assert.match(notes, /system package installer/);
@@ -489,7 +501,7 @@ describe("planGithubUpdate", () => {
   it("downloads the Windows MSI and names the signing caveat", () => {
     const exe = {
       ...UPDATE_RESULT,
-      asset: { name: "Roan-0.1.1-x64.msi", url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`, size: 19 },
+      asset: { name: "Roan-Windows-0.1.1-x64.msi", url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`, size: 19 },
     };
     const plan = planGithubUpdate(exe, { platform: "win32", arch: "x64" });
 
@@ -503,7 +515,7 @@ describe("planGithubUpdate", () => {
   it("downloads the macOS image and names Gatekeeper", () => {
     const dmg = {
       ...UPDATE_RESULT,
-      asset: { name: "Roan-0.1.1-arm64.dmg", url: `${RELEASE_BASE}/Roan-0.1.1-arm64.dmg`, size: 2_000 },
+      asset: { name: "Roan-macOS-0.1.1-arm64.dmg", url: `${RELEASE_BASE}/Roan-macOS-0.1.1-arm64.dmg`, size: 2_000 },
     };
     const plan = planGithubUpdate(dmg, { platform: "darwin", arch: "arm64" });
 
@@ -527,10 +539,10 @@ function bodyFetch(body: Buffer, status = 200): typeof fetch {
 describe("downloadAndVerify", () => {
   it("writes the file at dest only after the sha256 matches", async () => {
     await withTempDir(async (dir) => {
-      const dest = join(dir, "Roan-0.1.1-x64.msi");
+      const dest = join(dir, "Roan-Windows-0.1.1-x64.msi");
       const outcome = await downloadAndVerify({
         fetch: bodyFetch(EXE_BODY),
-        url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
+        url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`,
         dest,
         sha256: EXE_SHA,
         maxBytes: 1_000,
@@ -538,16 +550,16 @@ describe("downloadAndVerify", () => {
 
       assert.deepEqual(outcome, { ok: true, path: dest, bytes: EXE_BODY.byteLength, sha256: EXE_SHA });
       assert.equal(await readFile(dest, "utf8"), EXE_BODY.toString("utf8"));
-      assert.deepEqual(await readdir(dir), ["Roan-0.1.1-x64.msi"]);
+      assert.deepEqual(await readdir(dir), ["Roan-Windows-0.1.1-x64.msi"]);
     });
   });
 
   it("keeps no file when the sha256 does not match", async () => {
     await withTempDir(async (dir) => {
-      const dest = join(dir, "Roan-0.1.1-x64.msi");
+      const dest = join(dir, "Roan-Windows-0.1.1-x64.msi");
       const outcome = await downloadAndVerify({
         fetch: bodyFetch(EXE_BODY),
-        url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
+        url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`,
         dest,
         sha256: "0".repeat(64),
       });
@@ -564,7 +576,7 @@ describe("downloadAndVerify", () => {
       const dest = join(dir, "big.AppImage");
       const outcome = await downloadAndVerify({
         fetch: bodyFetch(Buffer.alloc(64, 1)),
-        url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`,
+        url: `${RELEASE_BASE}/Roan-Linux-0.1.1-x86_64.AppImage`,
         dest,
         maxBytes: 8,
       });
@@ -578,10 +590,10 @@ describe("downloadAndVerify", () => {
 
   it("reports an HTTP failure without creating the file", async () => {
     await withTempDir(async (dir) => {
-      const dest = join(dir, "Roan-0.1.1.apk");
+      const dest = join(dir, "Roan-Android-0.1.1.apk");
       const outcome = await downloadAndVerify({
         fetch: bodyFetch(Buffer.from("gone"), 500),
-        url: `${RELEASE_BASE}/Roan-0.1.1.apk`,
+        url: `${RELEASE_BASE}/Roan-Android-0.1.1.apk`,
         dest,
       });
 
@@ -598,8 +610,8 @@ describe("downloadAndVerify", () => {
         fetch: async () => {
           throw new Error("socket hang up");
         },
-        url: `${RELEASE_BASE}/Roan-0.1.1.apk`,
-        dest: join(dir, "Roan-0.1.1.apk"),
+        url: `${RELEASE_BASE}/Roan-Android-0.1.1.apk`,
+        dest: join(dir, "Roan-Android-0.1.1.apk"),
       });
 
       assert.equal(outcome.ok, false);
@@ -610,10 +622,10 @@ describe("downloadAndVerify", () => {
 
   it("accepts a download the release publishes no digest for, and returns the hash", async () => {
     await withTempDir(async (dir) => {
-      const dest = join(dir, "Roan-0.1.1-arm64.dmg");
+      const dest = join(dir, "Roan-macOS-0.1.1-arm64.dmg");
       const outcome = await downloadAndVerify({
         fetch: bodyFetch(EXE_BODY),
-        url: `${RELEASE_BASE}/Roan-0.1.1-arm64.dmg`,
+        url: `${RELEASE_BASE}/Roan-macOS-0.1.1-arm64.dmg`,
         dest,
       });
 
@@ -631,8 +643,8 @@ describe("downloadAndVerify", () => {
           called += 1;
           return new Response(EXE_BODY);
         },
-        url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
-        dest: join(dir, "Roan-0.1.1-x64.msi"),
+        url: `${RELEASE_BASE}/Roan-Windows-0.1.1-x64.msi`,
+        dest: join(dir, "Roan-Windows-0.1.1-x64.msi"),
         sha256: "not-a-digest",
       });
 
@@ -658,7 +670,7 @@ describe("downloadAndVerify", () => {
 
 describe("assetFileName", () => {
   it("reduces a published name to a plain file name", () => {
-    assert.equal(assetFileName("Roan-0.1.1-x86_64.AppImage"), "Roan-0.1.1-x86_64.AppImage");
+    assert.equal(assetFileName("Roan-Linux-0.1.1-x86_64.AppImage"), "Roan-Linux-0.1.1-x86_64.AppImage");
     assert.equal(assetFileName("../../etc/passwd"), "passwd");
     assert.equal(assetFileName("a b.apk"), "a_b.apk");
   });

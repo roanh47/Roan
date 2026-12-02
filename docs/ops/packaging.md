@@ -32,16 +32,17 @@ inside it.
 ## 2. What a release is
 
 A tag of the form `v<version>`, where `<version>` matches `version` in
-`src-tauri/tauri.conf.json`. Four files hang off it — one Windows, one macOS,
-one Linux, one APK — named `Roan-<version>-<arch>.<ext>` and nothing else.
+`src-tauri/tauri.conf.json`. Six files hang off it — two Windows/macOS, three
+Linux, one APK — named `Roan-<Platform>-<version>-<arch>.<ext>` and nothing
+else.
 Android is a second shell built from the same `web/dist/` and is not covered
 here.
 
 | Platform | Artifact | Produced by |
 | --- | --- | --- |
-| Windows x64 | one `.exe` installer, NSIS | `npx @tauri-apps/cli build --bundles nsis` |
+| Windows x64 | one `.msi` installer, WiX | `npx @tauri-apps/cli build --bundles msi` |
 | macOS arm64 | `.dmg` | the same command with `--bundles dmg` and `--target aarch64-apple-darwin` |
-| Linux x86_64 | `.AppImage` | the same command with `--bundles appimage` |
+| Linux x86_64 | `.AppImage`, `.deb`, `.rpm` | the same command with `--bundles appimage,deb,rpm` |
 
 Each platform builds on its own machine. A Tauri app links against the system
 webview — WebView2, WKWebView, WebKitGTK — so there is no cross-compiling a
@@ -49,9 +50,10 @@ desktop bundle from one host.
 
 ## 3. Windows
 
-The artifact is a single self-contained NSIS installer, `Roan-<version>-x64.exe`.
-It carries the app and the web bundle; WebView2 is fetched by the installer's
-bootstrapper if the machine does not already have it.
+The artifact is an MSI, `Roan-Windows-<version>-x64.msi`, built by WiX. It
+carries the app and the web bundle and gives the standard Windows Installer
+semantics (install, upgrade, uninstall, repair). WebView2 is a runtime
+dependency the Tauri MSI handles; it is not shipped inside the MSI.
 
 Nothing signs it. Authenticode needs a code-signing certificate and a
 `signtool` step on the build machine, and neither exists here. Until that
@@ -59,7 +61,7 @@ changes, Windows shows the publisher as unknown and SmartScreen warns on first
 run. The signing certificate is not a build input anyone can commit; it is
 purchased, identified and stored by the owner of the project.
 
-Manual steps: obtain and hold the certificate, sign the `.exe` after the
+Manual steps: obtain and hold the certificate, sign the `.msi` after the
 bundler finishes, verify the signature on the file itself, and install it on a
 clean machine to see the real warnings a user would see.
 
@@ -86,20 +88,21 @@ does not call Apple and holds no credentials.
 
 ## 5. Linux
 
-The artifact is an AppImage, `Roan-<version>-x86_64.AppImage`. It is one
-executable file: the user makes it executable and runs it. It carries no
-installer and no package metadata of its own.
+The Linux assets are `Roan-Linux-<version>-x86_64.AppImage`, `…-x86_64.deb` and
+`…-x86_64.rpm`, all built in one job (`--bundles appimage,deb,rpm`). The
+AppImage is one executable file: the user makes it executable and runs it; it
+installs nothing. The `.deb` and `.rpm` are real packages: a menu entry, a
+package-manager dependency list and a package-manager uninstall.
 
 There is no signature. AppImages can carry an embedded GPG signature via
 `appimagetool`, but that requires a key, a published public half, and a user who
 checks it — none of which exist here. The practical integrity story is a
 published SHA-256 next to the file.
 
-An AppImage also does not put anything in the application menu. A user who
-wants a launcher entry needs one written to
-`~/.local/share/applications/`, with the correct absolute path to wherever they
-put the file. That entry is what the desktop-entry helper generates; installing
-it remains a manual step, or a job for a real package format.
+The AppImage does not put anything in the application menu; a user who wants a
+launcher entry either writes one to `~/.local/share/applications/` (the
+desktop-entry helper generates the content) or installs the `.deb`/`.rpm`,
+which place the entry themselves.
 
 Manual steps: decide whether to sign, publish the checksum, install the desktop
 entry, and test on a distribution that is not the build machine — different
