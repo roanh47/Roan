@@ -2638,6 +2638,14 @@ async function main(): Promise<void> {
           control?.broadcast({ t: "append", event: probe });
           const reconnected = reconnectPeers();
           control?.sendState();
+          // A hello on the first reconnect reports where the peer was *before*
+          // it applied the probe. One more reconnect after the backlog lands
+          // makes each peer's own statement include it, so a device that is
+          // fine says "confirmed" instead of "one behind".
+          setTimeout(() => {
+            reconnectPeers();
+            control?.sendState();
+          }, 1_500);
           reply({ ok: true, probe: { id: probeId, seq: probe.seq, at }, reconnected });
           return;
         }

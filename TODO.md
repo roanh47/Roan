@@ -47,6 +47,26 @@ says so; if they cannot, it says why. Nothing new is added here.
 - [ ] **Soak server + phone for 24h, then cut 0.1.1.** The release gate is the
       self-test green on both real devices and the integration suite green.
 
+## Bug list
+
+Bugs the owner found, kept here until they are fixed and proven.
+
+- [ ] **The composer hides under the keyboard on Android.** When the soft
+      keyboard opens, the input bar (and its Send button) should sit directly
+      above it, like WhatsApp and every other app; today the page does not move
+      and the keyboard covers the composer. Seen on the emulator (Android 14,
+      release-code path) on 2026-12-02.
+      Fix with the platform's inset, not a guess: the web UI listens to
+      `window.visualViewport` resize/scroll and writes a `--keyboard-inset`
+      custom property, and the footer adds it to its bottom padding while the
+      transcript keeps its scroll position. The Android shell must keep the
+      webview edge-to-edge and pass the IME inset (`WindowInsets.ime`); it must
+      not just resize the whole page under a fixed element.
+      Done when: tapping the composer brings the keyboard up, the bar and the
+      Send button stay visible above it, the conversation does not jump, and
+      closing the keyboard restores the layout no matter how far the page was
+      scrolled.
+
 ## 0.1.0
 
 - [ ] **Two workspaces, used the way they are meant.** `workspace/` is local:

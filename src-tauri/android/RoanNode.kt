@@ -7,6 +7,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Runs the Roan daemon inside the app.
@@ -146,11 +149,16 @@ object RoanNode {
   }
 
   /**
-   * Copies the daemon log into Downloads/roan-daemon-log.txt.
+   * Copies the daemon log into Downloads with a timestamped name.
    *
    * Internal storage is private to the app, and the one moment the log matters
    * is the moment the app cannot talk to its daemon. Downloads is readable and
-   * shareable, so the user can send it on without a cable.
+   * shareable, so the user can send it on without a cable. The name carries the
+   * moment of writing: a fixed name made MediaStore refuse the second export
+   * ("failed to build unique file"), which looked like a lost log.
+   *
+   * If Downloads is not writable the log still lands in the app's own files
+   * directory, so it is never dropped silently.
    */
   private fun exportLog(context: Context, log: File) {
     if (!log.exists()) return
@@ -160,27 +168,35 @@ object RoanNode {
       Log.w(TAG, "cannot read the daemon log", error)
       return
     }
+    val name = "roan-daemon-log-" +
+      SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val values = ContentValues().apply {
-          put(MediaStore.Downloads.DISPLAY_NAME, "roan-daemon-log.txt")
+          put(MediaStore.Downloads.DISPLAY_NAME, name)
           put(MediaStore.Downloads.MIME_TYPE, "text/plain")
           put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
         }
         val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         if (uri != null) {
           context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) }
-          Log.i(TAG, "daemon log exported to Downloads")
+          Log.i(TAG, "daemon log exported to Downloads/$name")
           return
         }
       }
       @Suppress("DEPRECATION")
       val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
       dir.mkdirs()
-      File(dir, "roan-daemon-log.txt").writeText(text)
-      Log.i(TAG, "daemon log written to Downloads")
+      File(dir, name).writeText(text)
+      Log.i(TAG, "daemon log written to Downloads/$name")
     } catch (error: Throwable) {
-      Log.w(TAG, "cannot export the daemon log", error)
+      Log.w(TAG, "cannot export the daemon log to Downloads; keeping it in app files", error)
+      try {
+        File(context.filesDir, "roan-daemon-log.txt").writeText(text)
+        Log.i(TAG, "daemon log kept in app files")
+      } catch (fallbackError: Throwable) {
+        Log.w(TAG, "cannot write the daemon log anywhere", fallbackError)
+      }
     }
   }
 
