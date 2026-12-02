@@ -1,5 +1,5 @@
 /**
- * The env is the part of `~/.roan` that travels in the chain: config, identity
+ * The env is the part of `~/.Roan` that travels in the chain: config, identity
  * files, memory notes, skills and MCP definitions. It is the agent itself, so a
  * joining node adopts it as-is — no merge, no push.
  *
@@ -80,7 +80,7 @@ export interface EnvSnapshot {
 
 /** What a park did. `null` from `parkEnv` means there was nothing to park. */
 export interface ParkResult {
-  /** Absolute path of `~/.roan/workspace/parked/<timestamp>/`. */
+  /** Absolute path of `~/.Roan/workspace/parked/<timestamp>/`. */
   path: string;
   createdAt: string;
   /** Relative paths that were moved into `path`. */
@@ -112,11 +112,11 @@ export const silentEnvLogger: EnvLogger = {
 };
 
 /**
- * The agent home. `~/.roan` on every platform; the caller may override it for
+ * The agent home. `~/.Roan` on every platform; the caller may override it for
  * tests or for a node that keeps its home elsewhere.
  */
 export function resolveAgentHome(home?: string): string {
-  return path.resolve(home ?? path.join(os.homedir(), ".roan"));
+  return path.resolve(home ?? path.join(os.homedir(), ".Roan"));
 }
 
 /** Normalise a snapshot path to `a/b/c`; rejects anything that could escape. */

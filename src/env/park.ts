@@ -2,7 +2,7 @@
  * Parking: move the local env aside before a join replaces it.
  *
  * Moving, never deleting. If anything goes wrong halfway through an apply, the
- * previous state is still on disk under `~/.roan/workspace/parked/<timestamp>/`
+ * previous state is still on disk under `~/.Roan/workspace/parked/<timestamp>/`
  * and the error names that path.
  */
 
@@ -19,7 +19,7 @@ import {
 } from "./types.js";
 
 export interface ParkOptions {
-  /** Agent home, normally `~/.roan`. */
+  /** Agent home, normally `~/.Roan`. */
   home?: string;
   /** Injectable clock; the timestamp in the directory name comes from it. */
   now?: Date;
@@ -96,7 +96,7 @@ async function existingManagedPaths(home: string): Promise<string[]> {
 }
 
 /**
- * Move the current env into `~/.roan/workspace/parked/<timestamp>/`.
+ * Move the current env into `~/.Roan/workspace/parked/<timestamp>/`.
  *
  * Only the env's own paths are moved. `secrets/`, `workspace/` and
  * `synced-workspace/` are not touched. Returns `null` when there is no env on

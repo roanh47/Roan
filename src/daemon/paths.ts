@@ -1,4 +1,4 @@
-import { mkdir, rename, stat } from "node:fs/promises";
+import { mkdir, readdir, rename, rmdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -36,35 +36,82 @@ export function resolvePaths(home = process.env["ROAN_HOME"] ?? join(homedir(), 
 }
 
 /**
- * Moves a pre-capital install into `~/.Roan`, once, before anything opens the
- * database. A rename keeps the chain, the keys and the workspace in one step —
- * nothing is copied, nothing is left behind. When both directories exist the
- * new one wins and the legacy one is left alone for the user to inspect.
+ * Ends the `~/.roan` / `~/.Roan` split, once, before anything opens the database.
+ *
+ * There is one home and it is `~/.Roan`: the folder that holds the data is the
+ * capital one, on every machine. A pre-capital install is renamed once; when
+ * both folders exist (the bug that made two homes on one machine) the legacy
+ * contents are merged into the capital home without deleting anything, and the
+ * legacy folder is archived next to it. When both sides hold a chain of their
+ * own, nothing is guessed: the caller is told, and a human decides.
  *
  * Only a home named `.Roan` is migrated: its legacy sibling is the lowercase
  * `.roan` in the same parent. An explicit `ROAN_HOME` with another name owns
  * its layout. Android's `filesDir/.Roan` matches by name — the Kotlin side
  * renames first, so the attempt here finds no legacy and does nothing.
  */
-export async function migrateLegacyHome(paths: RoanPaths): Promise<
-  "moved" | "new-only" | "none" | "both" | "env"
-> {
+export type LegacyHomeOutcome = "moved" | "merged" | "new-only" | "none" | "both" | "env";
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A timestamp safe in a filename, so archived entries can sit next to the live ones. */
+function stamp(): string {
+  return new Date().toISOString().replace(/[:.]/g, "-");
+}
+
+/**
+ * Move every entry of `from` into `to`, recursively, never deleting: a name
+ * that already exists in the capital home is archived next to itself first.
+ */
+async function mergeHome(from: string, to: string, mark: string): Promise<void> {
+  for (const name of await readdir(from)) {
+    const source = join(from, name);
+    const target = join(to, name);
+    if (!(await exists(target))) {
+      await rename(source, target);
+      continue;
+    }
+    const sourceStat = await stat(source);
+    const targetStat = await stat(target);
+    if (sourceStat.isDirectory() && targetStat.isDirectory()) {
+      await mergeHome(source, target, mark);
+      await rmdir(source).catch(() => undefined);
+      continue;
+    }
+    await rename(target, `${target}.pre-merge-${mark}`);
+    await rename(source, target);
+  }
+}
+
+export async function migrateLegacyHome(paths: RoanPaths): Promise<LegacyHomeOutcome> {
   if (basename(paths.home) !== HOME_DIR) return "env";
   const legacy = join(dirname(paths.home), LEGACY_HOME_DIR);
-  const exists = async (path: string): Promise<boolean> => {
-    try {
-      await stat(path);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   const legacyExists = await exists(legacy);
   const homeExists = await exists(paths.home);
   if (!legacyExists) return homeExists ? "new-only" : "none";
-  if (homeExists) return "both";
-  await rename(legacy, paths.home);
-  return "moved";
+  if (!homeExists) {
+    // Rename, so the chain, the keys and the workspace move in one step.
+    await rename(legacy, paths.home);
+    return "moved";
+  }
+
+  // Both exist. Two chains cannot be joined, so if each side has a chain of its
+  // own this is a decision for the owner; otherwise the merge is safe.
+  const homeHasChain = (await exists(join(paths.home, "secrets", "identity.json"))) || (await exists(paths.database));
+  const legacyHasChain = (await exists(join(legacy, "secrets", "identity.json"))) || (await exists(join(legacy, "state", "chain.db")));
+  if (homeHasChain && legacyHasChain) return "both";
+
+  const mark = stamp();
+  await mergeHome(legacy, paths.home, mark);
+  if (await exists(legacy)) await rename(legacy, `${legacy}.merged-${mark}`);
+  return "merged";
 }
 
 /**

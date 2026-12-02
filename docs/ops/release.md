@@ -202,7 +202,7 @@ they would have to uninstall and lose their local chain data.
 CI re-signs the Gradle output with that key (`ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and fails the
 job when the certificate does not match the pinned value. The keystore itself lives
-outside the repository, at `~/.roan/signing/roan-release.jks` on the machine that made
+outside the repository, at `~/.Roan/signing/roan-release.jks` on the machine that made
 it; back it up, never regenerate it.
 
 The same rule applies to the desktop updater key (`TAURI_SIGNING_PRIVATE_KEY`): replacing

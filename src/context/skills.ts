@@ -6,7 +6,7 @@ import { parseFrontmatter, type Frontmatter } from "./frontmatter.js";
 /**
  * Skills are instructions the agent reads only when a task calls for them.
  *
- * A skill is a directory under `~/.roan/skills` with a `SKILL.md` in it. The
+ * A skill is a directory under `~/.Roan/skills` with a `SKILL.md` in it. The
  * frontmatter says what it is for; that one line is all the agent carries in
  * its prompt. The body is loaded on demand, so ten skills that are each a page
  * long cost the context almost nothing until one is actually used.

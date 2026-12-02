@@ -225,7 +225,13 @@ async function main(): Promise<void> {
   const bootstrapped = await ensureBootstrapFiles(paths);
   if (bootstrapped.length > 0) log("home: wrote " + bootstrapped.join(", ") + " (first start)");
   if (migration === "moved") log("home: moved the old ~/.roan to ~/.Roan once");
-  else if (migration === "both") log("home: ~/.Roan exists and an old ~/.roan is still there; leaving it alone");
+  else if (migration === "merged") log("home: merged the old ~/.roan into ~/.Roan; the old folder is archived next to it");
+  else if (migration === "both") {
+    log(
+      "home: WARNING both ~/.roan and ~/.Roan hold a chain. Running on ~/.Roan. " +
+        "Two chains cannot be joined: export the one you do not want, then remove its folder.",
+    );
+  }
   await ensurePaths(paths);
   // Reassigned when a snapshot from the chain lands: the key and the model
   // travel in `config.json`, so a device that joins mid-run has to pick them up

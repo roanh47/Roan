@@ -5,7 +5,7 @@
  * week: a sequence of steps, a machine's quirk, a command that had to be run
  * twice. The agent may write that down as a skill proposal. A proposal is not a
  * skill. It lives in the chain as an `env` event with `kind: "skill_proposal"`,
- * it is never written into `~/.roan/skills`, and no fold hands it to the prompt.
+ * it is never written into `~/.Roan/skills`, and no fold hands it to the prompt.
  * Only a person approves it (a later `env` event with `kind: "skill_approval"`),
  * and only then is it loadable — see `fold.ts`, which owns that invariant.
  *

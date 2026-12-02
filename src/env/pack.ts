@@ -1,5 +1,5 @@
 /**
- * Packing: read the env part of an agent home (`~/.roan`) into one snapshot.
+ * Packing: read the env part of an agent home (`~/.Roan`) into one snapshot.
  *
  * `workspace/`, `synced-workspace/` and `secrets/` are never opened. Those are
  * per-machine by design, and a snapshot that carried them would leak keys and
@@ -26,7 +26,7 @@ import {
 export const EMPTY_SHA256 = createHash("sha256").update(Buffer.alloc(0)).digest("hex");
 
 export interface CollectOptions {
-  /** Absolute agent home, normally `~/.roan`. */
+  /** Absolute agent home, normally `~/.Roan`. */
   home: string;
   logger?: EnvLogger;
   /** Per-file ceiling; larger files are refused instead of silently dropped. */

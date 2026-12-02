@@ -93,7 +93,7 @@ export function createSkillTools(library: SkillLibrary): readonly Tool[] {
   ] as const;
 }
 
-/** Tools that read or write nothing outside `~/.roan`, so no approval is needed. */
+/** Tools that read or write nothing outside `~/.Roan`, so no approval is needed. */
 export function contextTools(store: MemoryStore, library: SkillLibrary): readonly Tool[] {
   return [createMemoryTool(store), ...createSkillTools(library)];
 }

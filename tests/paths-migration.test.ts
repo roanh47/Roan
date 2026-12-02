@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,18 +91,41 @@ test("a legacy ~/.roan is moved once, contents intact", async () => {
   }
 });
 
-test("when both homes exist the new one wins and the legacy one stays", async () => {
+test("when both homes exist they are merged into ~/.Roan, not left split", async () => {
   const root = mkdtempSync(join(tmpdir(), "roan-mig-both-"));
   try {
-    await mkdir(join(root, ".roan"), { recursive: true });
+    await mkdir(join(root, ".roan", "workspace"), { recursive: true });
     await mkdir(join(root, ".Roan"), { recursive: true });
     await writeFile(join(root, ".roan", "old.txt"), "old");
+    await writeFile(join(root, ".roan", "workspace", "chain.db"), "legacy chain");
     await writeFile(join(root, ".Roan", "new.txt"), "new");
     const paths = resolvePaths(join(root, ".Roan"));
 
-    assert.equal(await migrateLegacyHome(paths), "both");
-    assert.equal(await readFileOrNull(join(root, ".roan", "old.txt")), "old");
+    assert.equal(await migrateLegacyHome(paths), "merged");
+    // The legacy content is in the capital home, and the legacy folder is gone.
+    assert.equal(await readFileOrNull(join(root, ".Roan", "old.txt")), "old");
+    assert.equal(await readFileOrNull(join(root, ".Roan", "workspace", "chain.db")), "legacy chain");
     assert.equal(await readFileOrNull(join(root, ".Roan", "new.txt")), "new");
+    const entries = readdirSync(root);
+    assert.equal(entries.includes(".roan"), false, "the split home must not survive the merge");
+    assert.ok(entries.some((name) => name.startsWith(".roan.merged-")), "the legacy folder is archived");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("two chains, one on each side, is never merged behind the owner's back", async () => {
+  const root = mkdtempSync(join(tmpdir(), "roan-mig-two-chains-"));
+  try {
+    for (const home of [".roan", ".Roan"]) {
+      await mkdir(join(root, home, "secrets"), { recursive: true });
+      await writeFile(join(root, home, "secrets", "identity.json"), JSON.stringify({ chainId: home }));
+    }
+    const paths = resolvePaths(join(root, ".Roan"));
+    assert.equal(await migrateLegacyHome(paths), "both");
+    // Nothing was moved or archived: a human has to decide.
+    assert.equal(await readFileOrNull(join(root, ".roan", "secrets", "identity.json")), '{"chainId":".roan"}');
+    assert.equal(await readFileOrNull(join(root, ".Roan", "secrets", "identity.json")), '{"chainId":".Roan"}');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

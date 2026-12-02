@@ -28,7 +28,7 @@ import {
 export { parseEnvSnapshot, type ParseOptions } from "./snapshot.js";
 
 export interface ApplyOptions {
-  /** Agent home, normally `~/.roan`. */
+  /** Agent home, normally `~/.Roan`. */
   home?: string;
   logger?: EnvLogger;
   /** Recompute the content hash before applying anything. Default true. */

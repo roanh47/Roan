@@ -8,7 +8,7 @@ import type { Event } from "../protocol/types.js";
 /**
  * The agent travels with the chain.
  *
- * `~/.roan` holds the part of Roan that is the same everywhere: AGENTS.md,
+ * `~/.Roan` holds the part of Roan that is the same everywhere: AGENTS.md,
  * USER.md, MEMORY.md, config.json, `memory/`, `skills/` and `mcp/`. That is not
  * a place you fetch from — every device keeps its own copy on its own disk, and
  * the chain is how the copies stay equal.
