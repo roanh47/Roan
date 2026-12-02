@@ -1,10 +1,16 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { chmod, readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { RoanPaths } from "./paths.js";
 
 /**
  * What makes this machine part of a chain: who this node is, which chain it
  * belongs to, and the token peers must present. Lives in secrets/, per machine.
+ *
+ * This file is the one fact a device may never lose or silently replace: a new
+ * node id is a new device to every peer, and a new chain id is a new, empty
+ * history. So it is written atomically (temp file + rename) and a corrupt file
+ * is an error with the path in it, never a quiet fallback to a fresh identity.
  */
 export interface Identity {
   readonly nodeId: string;
@@ -26,19 +32,44 @@ export function newIdentity(): Identity {
   };
 }
 
+/**
+ * The identity of a device that is joining somebody else's chain: a fresh node
+ * id (this machine has to be distinguishable) but the chain id and token of the
+ * chain it adopts. Used only when there is no local identity yet.
+ */
+export function joinIdentity(chainId: string, token: string): Identity {
+  return {
+    nodeId: `node-${randomId(4)}`,
+    chainId,
+    token,
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export async function loadIdentity(paths: RoanPaths): Promise<Identity | null> {
   let raw: string;
   try {
     raw = await readFile(paths.identityFile, "utf8");
-  } catch {
-    return null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`could not read ${paths.identityFile}: ${String(err)}`);
   }
-  const parsed: unknown = JSON.parse(raw);
-  if (typeof parsed !== "object" || parsed === null) throw new Error("identity file is not an object");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      `identity file ${paths.identityFile} is not valid JSON. It is the one file a device may not lose, ` +
+        "so it is not replaced automatically: move it aside and join or create a chain again.",
+    );
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error(`identity file ${paths.identityFile} is not an object`);
+  }
   const p = parsed as Record<string, unknown>;
   for (const key of ["nodeId", "chainId", "token"] as const) {
     if (typeof p[key] !== "string" || (p[key] as string).length === 0) {
-      throw new Error(`identity file is missing ${key}`);
+      throw new Error(`identity file ${paths.identityFile} is missing ${key}`);
     }
   }
   return {
@@ -49,10 +80,24 @@ export async function loadIdentity(paths: RoanPaths): Promise<Identity | null> {
   };
 }
 
-/** Writes 0600 before the content lands, so the token is never world-readable. */
+/**
+ * Writes 0600 before the content lands, so the token is never world-readable.
+ * The rename is what makes it atomic: a crash leaves either the previous file
+ * or the new one, never a half-written identity that would read as a new device.
+ */
 export async function saveIdentity(paths: RoanPaths, identity: Identity): Promise<void> {
-  await writeFile(paths.identityFile, `${JSON.stringify(identity, null, 2)}\n`, { mode: 0o600 });
-  await chmod(paths.identityFile, 0o600);
+  const temp = join(
+    dirname(paths.identityFile),
+    `.${basename(paths.identityFile)}.${String(process.pid)}.${randomId(6)}.tmp`,
+  );
+  try {
+    await writeFile(temp, `${JSON.stringify(identity, null, 2)}\n`, { mode: 0o600 });
+    await chmod(temp, 0o600);
+    await rename(temp, paths.identityFile);
+  } catch (err) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw err;
+  }
 }
 
 export async function createIdentity(paths: RoanPaths): Promise<Identity> {

@@ -44,6 +44,15 @@ export interface DaemonState {
   }[];
   /** The code another device pastes in; null before there is a chain. */
   readonly invite: string | null;
+  /**
+   * How this device stands against the chain it joined: the head the invite
+   * promised and whether this device has reached it. Absent before a chain
+   * exists, so a fresh device is not "0 of 0 synced".
+   */
+  readonly sync?: {
+    readonly targetHead: number | null;
+    readonly upToDate: boolean;
+  };
   readonly model?: string;
   readonly provider?: string;
   readonly sessions?: readonly { readonly id: string; readonly title: string; readonly messages: number }[];
@@ -58,6 +67,10 @@ export interface ChainResponse {
   readonly node: string;
   /** Present after creating a chain: hand this to the next machine. */
   readonly invite?: string;
+  /** The head this device has right now, so a joiner knows what it already holds. */
+  readonly head?: number;
+  /** On join: the head the invite promises. The app shows "syncing" until this is reached. */
+  readonly targetHead?: number;
 }
 
 export interface ControlError { readonly t: "control_error"; readonly message: string }
@@ -76,6 +89,12 @@ export interface JoinCode {
   readonly token: string;
   readonly hosts: readonly string[];
   readonly port: number;
+  /**
+   * The head the inviter holds when the code was made. Optional so v1 and v2
+   * codes from older builds keep decoding; a joiner that has it can say
+   * "syncing 42/79" instead of showing an empty chain and calling it a sync bug.
+   */
+  readonly head?: number;
 }
 
 export function encodeJoinCode(code: JoinCode): string {
@@ -118,5 +137,7 @@ export function decodeJoinCode(text: string): JoinCode {
     for (const entry of p["hosts"]) pushHost(entry);
   }
   if (hosts.length === 0) throw new Error("invite code has no address");
-  return { v: 2, chain, token, hosts, port };
+  const head = p["head"];
+  const target = typeof head === "number" && Number.isInteger(head) && head >= 0 ? head : undefined;
+  return { v: 2, chain, token, hosts, port, ...(target === undefined ? {} : { head: target }) };
 }

@@ -352,33 +352,48 @@ test(
     assert.equal(frameType(created), "chain", `create_chain failed: ${JSON.stringify(created)}`);
 
     const chainValue = created["chain"];
-    const inviteValue = created["invite"];
     if (typeof chainValue !== "string" || chainValue.length === 0) {
       throw new Error(`create_chain returned no chain id: ${JSON.stringify(created)}`);
     }
-    if (typeof inviteValue !== "string" || inviteValue.length === 0) {
-      throw new Error(`create_chain returned no invite code: ${JSON.stringify(created)}`);
-    }
     const chain = chainValue;
-    const invite = inviteValue;
 
-    // Seed one event directly into A's store. Doing it through `append` would
-    // also start a model turn, and a failed turn would add an error event whose
-    // timing makes the convergence assertion flaky. This is still the real
-    // SQLite file the daemon reads, in WAL mode, from a second process.
-    const storeA = EventStore.open(join(homeA, "workspace", "chain.db"));
+    // Wait for the chain to settle (create seeds a session and the node
+    // announcement), then append one event through the real SQLite file the
+    // daemon reads. Doing it through `append` would start a model turn, and a
+    // failed turn would add an error event whose timing makes the convergence
+    // assertion flaky.
+    let settledHead = -1;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const state = await requestState(clientA);
+      const head = stateNumber(state, "head");
+      if (head === settledHead) break;
+      settledHead = head;
+      await sleep(100);
+    }
+    assert.ok(settledHead >= 0, "the daemon never reported a head");
+    const storeA = EventStore.open(join(homeA, "state", "chain.db"));
     try {
-      const seeded = storeA.append(chain, {
+      storeA.append(chain, {
         id: "two-daemons-seed",
         node: "node-fixture",
         ts: Date.now(),
         type: CHAIN_EVENT_TYPE,
         data: { text: "hello from node a" },
       });
-      assert.equal(seeded.seq, 1);
     } finally {
       storeA.close();
     }
+
+    // The invite a user copies is the one from `state`, and it now says how far
+    // the chain is: that is what a joiner shows as "syncing #n of #m".
+    const inviteReply = await requestState(clientA);
+    const invite = inviteReply["data"];
+    if (!isRecord(invite) || typeof invite["invite"] !== "string") {
+      throw new Error(`the daemon offered no invite after seeding: ${JSON.stringify(inviteReply)}`);
+    }
+    const code = invite["invite"];
+    const headA = stateNumber(inviteReply, "head");
+    assert.ok(headA >= 1, "the seeded event should be on A");
 
     const b = startDaemon(homeB, controlB);
     daemons.push(b);
@@ -391,50 +406,68 @@ test(
       (frame) => frameType(frame) === "chain" || frameType(frame) === "control_error",
       "the join_chain reply",
     );
-    clientB.send({ t: "join_chain", code: invite });
+    clientB.send({ t: "join_chain", code });
     const joined = await joinedReply;
     assert.equal(frameType(joined), "chain", `join_chain failed: ${JSON.stringify(joined)}`);
     const joinedChain = joined["chain"];
-    if (typeof joinedChain !== "string") {
-      throw new Error(`join_chain returned no chain id: ${JSON.stringify(joined)}`);
+    const joinedNode = joined["node"];
+    if (typeof joinedChain !== "string" || typeof joinedNode !== "string") {
+      throw new Error(`join_chain returned no chain/node: ${JSON.stringify(joined)}`);
     }
     assert.equal(joinedChain, chain, "the joining daemon adopted a different chain id");
+    // The invite promised headA, so the joiner knows what "done" looks like
+    // instead of showing an empty chain and hoping.
+    assert.equal(joined["targetHead"], headA, "the join reply must carry the head the invite promised");
 
     const converged = await waitFor(
       async () => {
         const stateA = await requestState(clientA);
         const stateB = await requestState(clientB);
-        const headA = stateNumber(stateA, "head");
-        const headB = stateNumber(stateB, "head");
-        if (headA !== headB) return null;
-        if (headA < 1) return null;
-        return { stateA, stateB, head: headA };
+        const headNowA = stateNumber(stateA, "head");
+        const headNowB = stateNumber(stateB, "head");
+        if (headNowB < headA) return null;
+        if (headNowB !== headNowA) return null;
+        return { stateA, stateB, head: headNowA };
       },
       "both daemons to report the same non-empty head",
       REPLICATION_TIMEOUT_MS,
     );
 
-    assert.equal(converged.head, 1, "both daemons should hold exactly the one seeded event");
     assert.equal(stateString(converged.stateA, "chain"), chain);
     assert.equal(stateString(converged.stateB, "chain"), chain);
-    assert.notEqual(
-      stateString(converged.stateA, "node"),
-      stateString(converged.stateB, "node"),
-      "the two daemons must have distinct node ids",
-    );
+    const nodeA = stateString(converged.stateA, "node");
+    const nodeB = stateString(converged.stateB, "node");
+    assert.equal(nodeB, joinedNode);
+    assert.notEqual(nodeA, nodeB, "the two daemons must have distinct node ids");
 
-    // The head alone could match by accident if B lost the event and both read
-    // zero, so check the actual bytes on both sides of the wire.
-    const finalA = EventStore.open(join(homeA, "workspace", "chain.db"));
-    const finalB = EventStore.open(join(homeB, "workspace", "chain.db"));
+    // Joining again must be a no-op: a second tap or a client retry may ask
+    // again while the first sync is still running, and must not mint a new
+    // device that the chain then has to learn about.
+    const againReply = clientB.next(
+      (frame) => frameType(frame) === "chain" || frameType(frame) === "control_error",
+      "the repeated join_chain reply",
+    );
+    clientB.send({ t: "join_chain", code });
+    const again = await againReply;
+    assert.equal(frameType(again), "chain", `the repeated join failed: ${JSON.stringify(again)}`);
+    assert.equal(again["node"], joinedNode, "joining twice must keep the same node id");
+    const stateB2 = await requestState(clientB);
+    assert.equal(stateString(stateB2, "node"), joinedNode);
+    assert.equal(stateNumber(stateB2, "head"), converged.head);
+
+    // The head alone could match by accident if B lost an event and both read
+    // the same wrong number, so check the actual bytes on both sides.
+    const finalA = EventStore.open(join(homeA, "state", "chain.db"));
+    const finalB = EventStore.open(join(homeB, "state", "chain.db"));
     try {
-      const eventsA = finalA.read(chain, 1, 10);
-      const eventsB = finalB.read(chain, 1, 10);
-      assert.equal(eventsA.length, 1);
-      assert.equal(eventsB.length, 1);
-      assert.equal(eventsB[0]?.id, eventsA[0]?.id);
-      assert.equal(eventsB[0]?.seq, eventsA[0]?.seq);
-      assert.deepEqual(eventsB[0]?.data, eventsA[0]?.data);
+      const eventsA = finalA.read(chain, 1, 10_000);
+      const eventsB = finalB.read(chain, 1, 10_000);
+      assert.equal(eventsA.length, converged.head, "A should hold every event up to the converged head");
+      assert.ok(eventsB.length >= eventsA.length, "B must not be behind A");
+      const idsA = eventsA.map((event) => event.id);
+      const idsB = eventsB.slice(0, idsA.length).map((event) => event.id);
+      assert.deepEqual(idsB, idsA, "both sides must hold the same events in the same order");
+      assert.ok(idsB.includes("two-daemons-seed"), "the seeded event must have reached the joiner");
     } finally {
       finalA.close();
       finalB.close();

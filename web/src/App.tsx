@@ -841,6 +841,16 @@ function DevicesPage({
           <span className="panel__path">Daemon</span>
           <span className="panel__src">{snapshot.status === "open" ? "running" : "waiting"}</span>
         </li>
+        <li className="panel__item">
+          <span className="panel__path">History</span>
+          <span className="panel__src">
+            {snapshot.sync === undefined
+              ? "not reported by this daemon"
+              : snapshot.sync.upToDate
+                ? `up to date at #${String(snapshot.lastSeq)}`
+                : `syncing #${String(snapshot.lastSeq)}${snapshot.sync.targetHead === null ? "" : ` of #${String(snapshot.sync.targetHead)}`}`}
+          </span>
+        </li>
       </ul>
 
       <h3 className="panel__label">Nodes in this chain</h3>

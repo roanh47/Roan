@@ -188,6 +188,11 @@ export interface ChainSnapshot {
   peers: readonly string[];
   /** Every node that announced itself in this chain, newest fact per node. */
   nodes: readonly NodeSummary[];
+  /** How this device stands against the chain it joined: target head and whether it got there. */
+  sync?: {
+    targetHead: number | null;
+    upToDate: boolean;
+  };
 }
 
 export interface NodeSummary {
@@ -346,6 +351,17 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const activeSession = typeof data.activeSession === "string" ? data.activeSession : null;
     const model = typeof data.model === "string" ? data.model : undefined;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
+    const rawSync = data.sync;
+    const sync =
+      typeof rawSync === "object" && rawSync !== null
+        ? {
+            targetHead:
+              typeof (rawSync as { targetHead?: unknown }).targetHead === "number"
+                ? ((rawSync as { targetHead: number }).targetHead)
+                : null,
+            upToDate: (rawSync as { upToDate?: unknown }).upToDate === true,
+          }
+        : undefined;
     return {
       t: "state",
       data: {
@@ -355,6 +371,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(peers !== undefined ? { peers } : {}),
         ...(nodes !== undefined ? { nodes } : {}),
         ...(sessions !== undefined ? { sessions } : {}),
+        ...(sync !== undefined ? { sync } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(provider !== undefined ? { provider } : {}),
         activeSession,
@@ -811,6 +828,7 @@ export class ChainClient {
         ...(frame.data.sessions !== undefined ? { sessions: frame.data.sessions } : {}),
         ...(frame.data.peers !== undefined ? { peers: frame.data.peers } : {}),
         ...(frame.data.nodes !== undefined ? { nodes: frame.data.nodes } : {}),
+        ...(frame.data.sync !== undefined ? { sync: frame.data.sync } : {}),
         ...(frame.data.model !== undefined ? { model: frame.data.model } : {}),
         ...(frame.data.provider !== undefined ? { provider: frame.data.provider } : {}),
         // Follow the daemon's newest session only when this device has not

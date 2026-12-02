@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { EventStore } from "../chain/store.js";
 import type { ChainResponse, DaemonState } from "./control-protocol.js";
 import { decodeJoinCode, encodeJoinCode } from "./control-protocol.js";
-import { createIdentity, loadIdentity, type Identity } from "./identity.js";
+import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths, type RoanPaths } from "./paths.js";
 import { advertiseHost, advertiseHosts, resolvePeerBind, type PeerBind } from "./advertise.js";
 import { leaveChain } from "./leave.js";
@@ -333,6 +333,8 @@ async function main(): Promise<void> {
   };
 
   let session: Session | null = null;
+  /** The head the invite promised on join, until this device has reached it. */
+  let syncTargetHead: number | null = null;
   const identity = await loadIdentity(paths);
   if (identity) session = { identity, store: EventStore.open(paths.database) };
 
@@ -380,6 +382,14 @@ async function main(): Promise<void> {
       node: self,
       head: session ? session.store.head(session.identity.chainId) : 0,
       peers: connected,
+      sync:
+        session === null
+          ? undefined
+          : {
+              targetHead: syncTargetHead,
+              upToDate:
+                syncTargetHead === null || session.store.head(session.identity.chainId) >= syncTargetHead,
+            },
       nodes:
         session === null
           ? []
@@ -405,7 +415,14 @@ async function main(): Promise<void> {
   function joinCode(identity: Identity): string | null {
     const hosts = dialHosts();
     if (hosts.length === 0) return null;
-    return encodeJoinCode({ v: 2, chain: identity.chainId, token: identity.token, hosts, port: PORT });
+    return encodeJoinCode({
+      v: 2,
+      chain: identity.chainId,
+      token: identity.token,
+      hosts,
+      port: PORT,
+      head: session?.store.head(identity.chainId) ?? 0,
+    });
   }
 
   let control: Awaited<ReturnType<typeof startControlServer>> | null = null;
@@ -1401,16 +1418,38 @@ async function main(): Promise<void> {
 
   const onJoin = async (code: string): Promise<ChainResponse> => {
     const parsed = decodeJoinCode(code);
-    const adopted = await createIdentity(paths);
-    const joined: Identity = {
-      nodeId: adopted.nodeId,
-      chainId: parsed.chain,
-      token: parsed.token,
-      createdAt: adopted.createdAt,
-    };
-    const { saveIdentity } = await import("./identity.js");
-    await saveIdentity(paths, joined);
+    const existing = await loadIdentity(paths);
+    if (existing !== null && existing.chainId !== parsed.chain) {
+      // Never overwrite a device's identity behind its back: the old chain and
+      // its history stay on this machine, and the owner has to say so first.
+      throw new Error(
+        "This device is already on another chain. Leave that chain first (Sync, then Leave this chain); " +
+          "its history stays here under a timestamped archive. Then join again.",
+      );
+    }
+    let joined: Identity;
+    if (existing !== null) {
+      joined = existing.token === parsed.token ? existing : { ...existing, token: parsed.token };
+      if (joined !== existing) await saveIdentity(paths, joined);
+      // Repeating a join must be idempotent. Without this, every retry (a second
+      // tap, a restart while the first join is still syncing) minted a new node
+      // id and the chain saw a brand-new device each time.
+      if (session !== null) {
+        syncTargetHead = parsed.head ?? syncTargetHead;
+        return {
+          t: "chain",
+          chain: joined.chainId,
+          node: joined.nodeId,
+          head: session.store.head(joined.chainId),
+          ...(parsed.head === undefined ? {} : { targetHead: parsed.head }),
+        };
+      }
+    } else {
+      joined = joinIdentity(parsed.chain, parsed.token);
+      await saveIdentity(paths, joined);
+    }
     session = { identity: joined, store: EventStore.open(paths.database) };
+    syncTargetHead = parsed.head ?? null;
     newSessionIssued.clear();
     await startReplication();
     // Give replication a moment to hand over the chain: a joining device must
@@ -1432,7 +1471,13 @@ async function main(): Promise<void> {
       addPeer({ host, port: parsed.port });
     }
     log("peer: joined via " + parsed.hosts.join(", ") + ":" + String(parsed.port));
-    return { t: "chain", chain: joined.chainId, node: joined.nodeId };
+    return {
+      t: "chain",
+      chain: joined.chainId,
+      node: joined.nodeId,
+      head: session.store.head(joined.chainId),
+      ...(parsed.head === undefined ? {} : { targetHead: parsed.head }),
+    };
   };
 
   control = await startControlServer({

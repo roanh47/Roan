@@ -7,6 +7,46 @@ reach moves to the next one; there is no second list.
 The feature-by-feature status is in `docs/feature-parity.md`. What is open
 there comes back here, per version.
 
+## 0.1.1 — sync that works
+
+A patch release, feature-frozen: two devices on one chain converge and the app
+says so; if they cannot, it says why. Nothing new is added here.
+
+- [x] **A join is idempotent and keeps the device's identity.** `join_chain`
+      used to mint a new node id on every call (`createIdentity` then overwrite),
+      so a second tap or a restart mid-sync made the phone a new device each
+      time. It now reuses an existing identity, refuses to overwrite one from
+      another chain, and writes `secrets/identity.json` atomically (temp +
+      rename). `src/daemon/identity.test.ts`, two-daemon join test.
+- [x] **The invite says how far the chain is.** A join code carries the
+      inviter's head; `state` carries the target and whether this device reached
+      it; the Sync page shows "up to date at #n" or "syncing #n of #m". No more
+      empty chain pretending to be synced.
+- [x] **The integration suite runs in CI.** `tests/integration/` was never part
+      of `npm test` (it drives source, not `dist/`), and `two-daemons` had gone
+      stale: it seeded into the wrong database path and expected one event where
+      create already writes several. Rewritten and wired into CI, together with
+      a new chaos test: a link cut mid-backfill (sessions closed, sockets
+      terminated, no close frame) must catch up on the next link, including two
+      drops in a row.
+- [ ] **One link per peer.** The log shows two simultaneous connections from the
+      same remote node id (both invite routes dialed). Coalesce by node id: the
+      newer link replaces the older, the duplicate stops reconnecting.
+- [ ] **Per-node head, lag and last-seen on the Sync page, plus a one-tap
+      self-test** that appends a probe and waits for every node. This is how a
+      bug report becomes a screen instead of a conversation.
+- [ ] **The phone survives.** Durable timestamped log on the device, the log tail
+      carried into the chain on start, and one libnode init (the 0.0.29 crash):
+      the server saw joins at `seq 0` followed by 1006 twice from two different
+      node ids, which matches a daemon restarting, not a network fault.
+- [ ] **Decide hard-conflict semantics.** Two nodes writing the same seq keep
+      both events but in a different order on each side; the session stops as
+      "conflicted". Freeze-and-report or deterministic merge — decide, then make
+      `tests/integration/sync-two-nodes.test.ts` prove it. It is skipped with
+      that reason today.
+- [ ] **Soak server + phone for 24h, then cut 0.1.1.** The release gate is the
+      self-test green on both real devices and the integration suite green.
+
 ## 0.1.0
 
 - [ ] **Two workspaces, used the way they are meant.** `workspace/` is local:
