@@ -1,0 +1,101 @@
+{
+  "comment": "One path, one owner. Longest matching prefix wins; an exact file beats a directory. scripts/ownership.mjs --check proves every tracked file under src/, web/src/ and src-tauri/ has exactly one seam owner.",
+  "seams": {
+    "core": {
+      "title": "Core",
+      "owner": "lead-core",
+      "charter": "The chain and the machines: events, order, sync, peers, identity, the daemon that hosts them, env that travels, workspace replication, schedules.",
+      "paths": [
+        "src/chain/",
+        "src/sync/",
+        "src/transport/",
+        "src/protocol/",
+        "src/env/",
+        "src/workspace/",
+        "src/net/",
+        "src/cron/",
+        "src/testing/",
+        "src/version.ts",
+        "src/daemon/"
+      ]
+    },
+    "tools": {
+      "title": "Tools",
+      "owner": "lead-tools",
+      "charter": "The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors.",
+      "paths": [
+        "src/agent.ts",
+        "src/agent.test.ts",
+        "src/tools.ts",
+        "src/tools/",
+        "src/safety/",
+        "src/turn/",
+        "src/providers/",
+        "src/provider.ts",
+        "src/context/",
+        "src/types.ts",
+        "src/config.ts",
+        "src/usage.ts",
+        "src/usage.test.ts",
+        "src/memory/",
+        "src/skills/",
+        "src/knowledge/",
+        "src/hooks/",
+        "src/mcp/",
+        "src/plugins/",
+        "src/browser/",
+        "src/computer/",
+        "src/generate/",
+        "src/research/",
+        "src/charts/",
+        "src/webhooks/",
+        "src/connectors/",
+        "src/import/",
+        "src/sudo/",
+        "src/codeintel/",
+        "src/voice/",
+        "src/stt/",
+        "src/side/",
+        "src/gitpanel/",
+        "src/web/",
+        "src/daemon/auxiliary.ts",
+        "src/daemon/auxiliary.test.ts",
+        "src/daemon/integration-tools.ts",
+        "src/daemon/integration-tools.test.ts",
+        "src/daemon/mcp-runtime.ts",
+        "src/daemon/mini.ts",
+        "src/daemon/mini.test.ts",
+        "src/daemon/mini-registry.ts",
+        "src/daemon/mini-registry.test.ts",
+        "src/daemon/plan-tools.ts",
+        "src/daemon/providers.ts",
+        "src/daemon/providers-presets.test.ts",
+        "src/daemon/relay.ts",
+        "src/daemon/turn-runner.ts",
+        "src/daemon/turn-runner.test.ts",
+        "src/daemon/turn-gates.test.ts",
+        "src/daemon/turn-recovery.test.ts",
+        "src/daemon/thought.ts",
+        "src/daemon/thought.test.ts",
+        "src/daemon/history.ts"
+      ]
+    },
+    "app": {
+      "title": "App",
+      "owner": "lead-app",
+      "charter": "Every surface: the web UI, the desktop and Android shells, installers and updates, deep links, mobile integration, the packaging pipeline.",
+      "paths": [
+        "web/",
+        "src-tauri/",
+        "src/mobile/",
+        "src/packaging/",
+        "src/deeplink.ts",
+        "src/deeplink.test.ts"
+      ]
+    }
+  },
+  "adjacent": {
+    "comment": "Outside the three seams; owned by the manager (integration) until a lead is given a slice.",
+    "paths": ["docs/", "scripts/", ".github/", "cli/", "sdk/"]
+  }
+}
