@@ -367,6 +367,35 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     setMenuOpen(false);
   }
 
+  // The soft keyboard must never cover the composer. The Android shell hands
+  // the IME inset over as a CSS variable (edge-to-edge window); where there is
+  // no native inset (a browser, a desktop window), visualViewport answers.
+  useEffect(() => {
+    const root = document.documentElement;
+    const vv = window.visualViewport;
+    const native = (): boolean => root.dataset["nativeKeyboard"] === "1";
+    const apply = (): void => {
+      if (vv === null || native()) return;
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      root.style.setProperty("--keyboard-inset", `${String(Math.round(inset))}px`);
+    };
+    const onKeyboard = (event: Event): void => {
+      const height = (event as CustomEvent<{ height?: number }>).detail?.height ?? 0;
+      if (height <= 0) return;
+      const scroller = document.querySelector(".transcript");
+      if (scroller !== null) scroller.scrollTo({ top: scroller.scrollHeight });
+    };
+    vv?.addEventListener("resize", apply);
+    vv?.addEventListener("scroll", apply);
+    window.addEventListener("roan-keyboard", onKeyboard);
+    apply();
+    return () => {
+      vv?.removeEventListener("resize", apply);
+      vv?.removeEventListener("scroll", apply);
+      window.removeEventListener("roan-keyboard", onKeyboard);
+    };
+  }, []);
+
   // The theme is a setting and travels; "system" follows the operating system.
   useEffect(() => {
     // A test environment or an old shell may not have matchMedia; the theme

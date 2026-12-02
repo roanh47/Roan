@@ -51,7 +51,11 @@ says so; if they cannot, it says why. Nothing new is added here.
 
 Bugs the owner found, kept here until they are fixed and proven.
 
-- [ ] **The composer hides under the keyboard on Android.** When the soft
+- [x] **The composer hides under the keyboard on Android.** Fixed and proven on
+      the Android 14 emulator: the shell passes the IME inset over as
+      `--keyboard-inset`, the footer adds it to its padding, and the answer
+      scrolls into view when the keyboard opens. Closing the keyboard restores
+      the layout. (Real phone still to confirm.) When the soft
       keyboard opens, the input bar (and its Send button) should sit directly
       above it, like WhatsApp and every other app; today the page does not move
       and the keyboard covers the composer. Seen on the emulator (Android 14,

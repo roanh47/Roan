@@ -2,8 +2,12 @@ package dev.roan
 
 import android.os.Bundle
 import android.graphics.Color
+import android.view.View
+import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -23,6 +27,29 @@ class MainActivity : TauriActivity() {
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+  }
+
+  /**
+   * The soft keyboard must not sit on top of the composer.
+   *
+   * The window is edge-to-edge, so the webview keeps its full height when the
+   * keyboard opens; the inset is handed to the page as a CSS variable and the
+   * footer adds it to its padding. `visualViewport` in the page covers the
+   * desktop and any Android version that resizes the webview instead; the flag
+   * set here tells the page not to count the keyboard twice.
+   */
+  override fun onWebViewCreate(webView: WebView) {
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { _, insets ->
+      val density = resources.displayMetrics.density
+      val keyboardPx = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      val cssPx = (keyboardPx / density).toInt()
+      val js = "document.documentElement.dataset.nativeKeyboard='1';" +
+        "document.documentElement.style.setProperty('--keyboard-inset','" + cssPx + "px');" +
+        "window.dispatchEvent(new CustomEvent('roan-keyboard',{detail:{height:" + cssPx + "}}));"
+      webView.evaluateJavascript(js, null)
+      insets
+    }
+    ViewCompat.requestApplyInsets(webView)
   }
 
   override fun onNewIntent(intent: android.content.Intent) {

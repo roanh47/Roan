@@ -673,7 +673,10 @@ pre {
 
 .dock {
   grid-area: dock;
-  padding: 6px 12px max(calc(10px + env(safe-area-inset-bottom, 0px)), 14px);
+  /* The composer sits above the soft keyboard, not under it: the Android shell
+     (or visualViewport) writes --keyboard-inset. */
+  padding: 6px 12px
+    calc(max(calc(10px + env(safe-area-inset-bottom, 0px)), 14px) + var(--keyboard-inset, 0px));
   background: linear-gradient(to top, var(--bg) 70%, rgba(14, 16, 19, 0));
 }
 
