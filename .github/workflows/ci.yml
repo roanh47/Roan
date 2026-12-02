@@ -45,6 +45,11 @@ jobs:
       - name: Test
         run: npm test
 
+      # tests/ runs from source too (tsc only compiles src/). These are the
+      # turn-level suites: the real runner, store and tools with a stub model.
+      - name: Source tests (real turns, stub model)
+        run: node --import tsx --test tests/*.test.ts
+
       # The integration suite drives the real daemon entry point and real
       # sockets, so it runs from source and is not part of dist/.
       - name: Integration (real daemons, real sockets)
