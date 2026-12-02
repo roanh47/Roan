@@ -198,7 +198,7 @@ Rules of this list:
 | S07 | in-app update install/apply | download only `web/src/panels/UpdateCard.tsx:83` | build platform installers |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
 | S10 | installable CLI | no `bin` in `package.json` | later |
-| S12 | libnode for x86_64/armv7 | arm64 only: `scripts/android-daemon.sh arm64-v8a` in `.github/workflows/release.yml` (CI), `src-tauri/android/` ships only arm64 libnode | decide device support |
+| S12 | libnode for x86_64/armv7 | arm64 only: `.github/workflows/release.yml` runs `scripts/android-daemon.sh arm64-v8a`, so other ABIs carry no Node runtime | decide device support |
 | S15/S16 | push/quiet hours | none | later |
 | S20 | OS deep-link scheme | no plugin/manifest filter | build scheme registration |
 | S26 | TUI | none | deliberate? terminal-first excluded |
@@ -215,7 +215,7 @@ Multiple agents/agent teams · remote steering (phone as a remote) · teams/orgs
 
 ### 1.5 Documents that contradict the code (fix with the next behaviour change)
 
-The documentation audit found ~90 false or obsolete statements. The rule: docs change in the same commit as behaviour. These are the ones that matter; the full auditor tables are in the review comment on PR #28 (the PR history keeps them).
+The documentation audit found ~90 false or obsolete statements. The rule: docs change in the same commit as behaviour. These are the ones that matter; the six audit passes are summarised in this list (their raw row sets were working notes, not artifacts).
 
 | doc | claim | reality (code) |
 |---|---|---|
@@ -243,7 +243,6 @@ The documentation audit found ~90 false or obsolete statements. The rule: docs c
 | docs/ops/updates.md:59,86,105 | Windows .exe/NSIS | `.msi` + `msiexec` `src/packaging/github-releases.ts:264,593` |
 | docs/app/gui.md:14,37 | four panes; no sidebar | 21 panels imported; rail rendered `web/src/App.tsx:774` |
 | docs/app/mobile.md:61,70 | foreground service not implemented; daemon never ran on phone | `RoanService.kt`; emulator soak evidence |
-| docs/status.md:3,12,18 | commit, release, counts | regenerated at writing time in §Where the line is |
 | docs/history/* matrices, docs/app/app-features.md | per-concept DONE/BUILD | superseded by this list |
 
 ## 2. Superseded documents
