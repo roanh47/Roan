@@ -6,6 +6,14 @@
  * internal list is never accidentally changed by a caller.
  */
 
+/** What the tools need from a list, in memory or backed by the chain. */
+export interface TodoList {
+  add(text: string): TodoItem;
+  complete(id: number): TodoItem;
+  remove(id: number): void;
+  list(): readonly TodoItem[];
+}
+
 /** One task in the list. */
 export interface TodoItem {
   /** Sequential id, starts at 1 and is never reused. */
@@ -16,7 +24,7 @@ export interface TodoItem {
   done: boolean;
 }
 
-export class TodoStore {
+export class TodoStore implements TodoList {
   /** Internal state; the order of insertion is preserved. */
   private readonly items = new Map<number, TodoItem>();
   /** Last issued id; 0 means nothing has been issued yet. */

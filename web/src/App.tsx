@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
 import { conversationModel } from "../../src/chain/session-model.js";
+import { todosFromEvents } from "../../src/chain/todos.js";
 import type { ChainSnapshot, EffortLevel, SessionSummary } from "./chain.js";
 import pkg from "../package.json";
 import { Composer } from "./components/Composer.js";
@@ -36,6 +37,7 @@ import { Shortcuts } from "./components/Shortcuts.js";
 import QueueBar from "./components/QueueBar.js";
 import { linkFromLocation, type AppLink } from "./deeplinks.js";
 import { ModelSheet } from "./components/ModelSheet.js";
+import { TodoSheet } from "./components/TodoSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 
@@ -215,6 +217,11 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     [snapshot.events, activeSession],
   );
   const shownModel = sessionModel ?? snapshot.model;
+
+  // The agent's task list for this conversation, folded from the chain; the
+  // sheet is the same list the `todo` tool writes.
+  const tasks = useMemo(() => todosFromEvents(snapshot.events, activeSession), [snapshot.events, activeSession]);
+  const [todoOpen, setTodoOpen] = useState(false);
 
   // The slash menu: the app's own commands plus the ones the chain defines.
   const commands = useMemo(() => slashCommands(snapshot.events), [snapshot.events]);
@@ -946,6 +953,15 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         >
           ◌ Temporary chat
         </button>
+        <button
+          type="button"
+          className="rail__new rail__new--tasks"
+          disabled={activeSession === null}
+          title="The task list Roan keeps for this conversation"
+          onClick={() => setTodoOpen(true)}
+        >
+          ☑ Task list{tasks.length > 0 ? ` · ${String(tasks.filter((task) => !task.done).length)} open` : ""}
+        </button>
 
         <input
           ref={searchRef}
@@ -1191,6 +1207,16 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           onCommand={runCommand}
         />
       </footer>
+
+      {todoOpen ? (
+        <TodoSheet
+          tasks={tasks}
+          onToggle={(id, done) => void client.todoSet(activeSession, done ? "done" : "reopen", id)}
+          onRemove={(id) => void client.todoSet(activeSession, "remove", id)}
+          onClear={() => void client.todoSet(activeSession, "clear")}
+          onClose={() => setTodoOpen(false)}
+        />
+      ) : null}
 
       {sheetOpen ? (
         <ModelSheet

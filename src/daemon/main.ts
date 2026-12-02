@@ -48,6 +48,7 @@ import { dirname, join, resolve } from "node:path";
 import { createRunOnNodeTool, serveDelegation, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
 import { modelForSession } from "../chain/session-model.js";
+import { ChainTodoList } from "../chain/todo-list.js";
 import { openSession } from "./session-open.js";
 import { removeNode } from "./membership.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
@@ -61,7 +62,6 @@ import {
 import { createSkillProposeTool, installSkill } from "../skills/propose-tool.js";
 import { searchStoreMemories } from "../knowledge/search.js";
 import { createMemorySearchTool, createTodoTool } from "../tools/recall-tools.js";
-import { TodoStore } from "../tools/todo.js";
 import { ProcessRegistry, createProcessTool, finishedJobsNote } from "../tools/processes.js";
 import { distilMemories, memoryTexts } from "../memory/index.js";
 import { foldFacts } from "../memory/distil.js";
@@ -1072,7 +1072,6 @@ async function main(): Promise<void> {
   const sessionPrompts = new Map<string, { orders: string; prompt: string }>();
   /** Summaries of the older part of long conversations, by where they were cut. */
   const sessionDigests = new Map<string, string>();
-  const todoLists = new Map<string, TodoStore>();
   /**
    * One non-streaming model call for the tools that need prose in and prose
    * out (research planning and the report). The main provider is used; a
@@ -1270,12 +1269,25 @@ async function main(): Promise<void> {
         if (session === null) return [];
         return searchStoreMemories(session.store, session.identity.chainId, query, limit);
       }),
-      // One task list per conversation, kept for as long as the daemon runs.
+      // The task list is chain state: every change is an event, so a restart
+      // keeps it and every device shows what Roan is working on.
       createTodoTool(() => {
-        const key = hookEnv["ROAN_SESSION"] ?? "";
-        const found = todoLists.get(key) ?? new TodoStore();
-        todoLists.set(key, found);
-        return found;
+        const wanted = hookEnv["ROAN_SESSION"] ?? null;
+        if (session === null || wanted === null) throw new Error("no conversation for the task list");
+        const current = session;
+        return new ChainTodoList({
+          session: wanted,
+          events: () => current.store.read(current.identity.chainId, 1, 100_000),
+          append: (data) => {
+            const event = current.store.append(current.identity.chainId, {
+              id: uuid(),
+              node: current.identity.nodeId,
+              type: "todo",
+              data,
+            });
+            control?.broadcast({ t: "append", event });
+          },
+        });
       }),
       // Self-improvement: the agent may propose a skill, only the owner saves it.
       createSkillProposeTool({
@@ -2695,6 +2707,42 @@ async function main(): Promise<void> {
           }
           // Never echo the value: a key in a reply is a key in a log.
           reply({ ok: true, model: settings.model, provider: settings.provider, keySet: settings.apiKey.length > 0 });
+          return;
+        }
+        if (kind === "todo_set") {
+          // The owner ticking a box on the task card is the same change the
+          // agent makes through the todo tool: one chain event either way.
+          const current = session;
+          const wanted =
+            typeof data["session"] === "string" && data["session"].length > 0
+              ? data["session"]
+              : resolveSession();
+          const op = typeof data["op"] === "string" ? data["op"] : "";
+          if (current === null || wanted === null) {
+            reply({ ok: false, error: "the task list needs a conversation" });
+            return;
+          }
+          if (op !== "done" && op !== "reopen" && op !== "remove" && op !== "clear") {
+            reply({ ok: false, error: "unknown task-list change" });
+            return;
+          }
+          const payload: Record<string, unknown> = { session: wanted, op };
+          if (op !== "clear") {
+            const id = data["id"];
+            if (typeof id !== "number" || !Number.isInteger(id) || id < 1) {
+              reply({ ok: false, error: "that change needs a task id" });
+              return;
+            }
+            payload["id"] = id;
+          }
+          const event = current.store.append(current.identity.chainId, {
+            id: uuid(),
+            node: current.identity.nodeId,
+            type: "todo",
+            data: payload,
+          });
+          control?.broadcast({ t: "append", event });
+          reply({ ok: true });
           return;
         }
         if (kind === "session_model_set") {

@@ -831,6 +831,11 @@ export class ChainClient {
     this.send({ t: "new_session", ...(title !== undefined ? { title } : {}), ...(ephemeral ? { ephemeral: true } : {}) });
   }
 
+  /** Ticks, reopens, removes or clears one task of a conversation. */
+  todoSet(session: string | null, op: "done" | "reopen" | "remove" | "clear", id?: number): Promise<unknown> {
+    return this.request("todo_set", { session, op, ...(id === undefined ? {} : { id }) });
+  }
+
   /** Picks the model one conversation answers with (not the whole chain). */
   setSessionModel(session: string, model: string): Promise<unknown> {
     return this.request("session_model_set", { session, model });

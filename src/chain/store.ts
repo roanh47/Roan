@@ -48,6 +48,7 @@ export type EventType =
   | "memory"
   | "plan_mode"
   | "session_model"
+  | "todo"
   | "cron_job"
   | "command"
   | "reasoning"
@@ -117,6 +118,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "memory",
   "plan_mode",
   "session_model",
+  "todo",
   "cron_job",
   "command",
   "reasoning",

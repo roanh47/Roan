@@ -1,6 +1,6 @@
 import type { Tool } from "../types.js";
 import type { MemoryHit } from "../knowledge/search.js";
-import { TodoStore } from "./todo.js";
+import { type TodoList } from "./todo.js";
 
 /**
  * Two tools the agent uses on itself: looking up what was said or learned
@@ -47,7 +47,7 @@ export function createMemorySearchTool(search: (query: string, limit: number) =>
 }
 
 /** The list as the model reads it back after every change. */
-export function renderTodos(store: TodoStore): string {
+export function renderTodos(store: TodoList): string {
   const items = store.list();
   if (items.length === 0) return "the task list is empty";
   return items.map((item) => `${String(item.id)}. [${item.done ? "x" : " "}] ${item.text}`).join("\n");
@@ -63,7 +63,7 @@ function todoId(value: unknown): number {
  * A task list for the work in one conversation. `storeFor` picks the list, so
  * two conversations never share one; the list lives as long as the daemon.
  */
-export function createTodoTool(storeFor: () => TodoStore): Tool {
+export function createTodoTool(storeFor: () => TodoList): Tool {
   return {
     name: "todo",
     description:

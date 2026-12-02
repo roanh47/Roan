@@ -55,6 +55,8 @@ export type EventType =
   | "plan_mode"
   /** One conversation answers with a different model; newest event wins. */
   | "session_model"
+  /** The agent's task list: one conversation's tasks, append-only. */
+  | "todo"
   /** A scheduled task: schedule, prompt, enabled. */
   | "cron_job"
   /** A user-defined slash command: name, prompt, tombstone. */

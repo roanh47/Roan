@@ -72,6 +72,7 @@ const EVENT_TYPES = {
   memory: true,
   plan_mode: true,
   session_model: true,
+  todo: true,
   cron_job: true,
   command: true,
   reasoning: true,
