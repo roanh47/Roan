@@ -10,6 +10,7 @@ import { historyFromEvents } from "./history.js";
 import { sessionMessages } from "../chain/sessions.js";
 import { compactMessages, latestCompaction, type ChatMessage } from "../chain/compaction.js";
 import type { EffortLevel } from "../providers/effort.js";
+import type { ProviderConfig } from "../providers/adapter.js";
 import type { TokenUsage } from "../usage.js";
 import { catalogCostUsd } from "../providers/usage.js";
 import { PLAN_MODE_PROMPT, planModeForbidden, planModeRefusal, planModeTools } from "./plan.js";
@@ -22,13 +23,8 @@ export interface TurnRunnerOptions {
   readonly node: string;
   /** Photos attached to this turn, base64; they ride on the live message only. */
   readonly images?: readonly { readonly mime: string; readonly data: string }[];
-  readonly provider: {
-    baseUrl: string;
-    apiKey: string;
-    model: string;
-    /** Catalog id, so the loop can pick the right adapter and effort spelling. */
-    readonly providerId?: string;
-  };
+  /** Catalog id inside decides the adapter; terminator mode rides along. */
+  readonly provider: ProviderConfig;
   /**
    * Writes the summary of the older part of a long conversation. The caller
    * decides which model does it and remembers the answer; without it the
@@ -40,12 +36,7 @@ export interface TurnRunnerOptions {
    * different saved provider entirely — tried once when the first fails
    * before answering anything.
    */
-  readonly fallback?: {
-    baseUrl: string;
-    apiKey: string;
-    model: string;
-    readonly providerId?: string;
-  };
+  readonly fallback?: ProviderConfig;
   /** How hard the model should think this turn; omitted means "normal". */
   readonly effort?: EffortLevel;
   readonly cwd: string;

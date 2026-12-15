@@ -91,7 +91,16 @@ import { discoverMcpServers } from "../mcp/discover.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
 import { catalogSource, loadCatalog } from "../providers/live.js";
-import { presetsFromCatalog, fetchModels, loadProviders, saveProviders, upsertAccount, type ProviderAccount } from "./providers.js";
+import {
+  accountStreamTerminator,
+  presetsFromCatalog,
+  fetchModels,
+  loadProviders,
+  saveProviders,
+  upsertAccount,
+  type ProviderAccount,
+} from "./providers.js";
+import { isStreamTerminatorMode } from "../providers/stream-terminator.js";
 import { saveSettings } from "./settings-write.js";
 import type { ComputerDriver } from "../computer/actions.js";
 import type { GrantStore } from "../computer/grant.js";
@@ -847,6 +856,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             baseUrl: account.baseUrl,
             keySet: account.apiKey.length > 0,
             preset: account.preset ?? null,
+            streamTerminator: accountStreamTerminator(account),
           })),
         });
         return;
@@ -1158,6 +1168,11 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         const baseUrl = typeof data["baseUrl"] === "string" ? data["baseUrl"].trim() : "";
         const apiKey = typeof data["apiKey"] === "string" ? data["apiKey"] : "";
         const preset = typeof data["preset"] === "string" ? data["preset"] : undefined;
+        const streamTerminator = data["streamTerminator"];
+        if (streamTerminator !== undefined && !isStreamTerminatorMode(streamTerminator)) {
+          reply({ error: "streamTerminator must be strict or lenient" });
+          return;
+        }
         const wanted = typeof data["id"] === "string" ? data["id"] : "";
         if (baseUrl.length === 0 || label.length === 0) {
           reply({ error: "a provider needs a name and a URL" });
@@ -1175,11 +1190,28 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           label,
           baseUrl,
           apiKey: apiKey.length > 0 ? apiKey : (existing?.apiKey ?? ""),
-          ...(preset !== undefined ? { preset } : {}),
+          ...((preset ?? existing?.preset) !== undefined
+            ? { preset: preset ?? existing?.preset }
+            : {}),
+          streamTerminator:
+            streamTerminator ??
+            (existing !== undefined ? accountStreamTerminator(existing) : "strict"),
         };
         await saveProviders(paths, upsertAccount(file, account));
+        // Toggling the provider in use takes effect on the next turn,
+        // without making the owner re-pick it: config.json holds the
+        // active account's copy, exactly like its base URL and key.
+        if (file.active === id) {
+          await saveSettings(paths, { streamTerminator: accountStreamTerminator(account) });
+          ctx.settings = await loadSettings(paths);
+        }
         ctx.control?.sendState();
-        reply({ ok: true, id, keySet: account.apiKey.length > 0 });
+        reply({
+          ok: true,
+          id,
+          keySet: account.apiKey.length > 0,
+          streamTerminator: accountStreamTerminator(account),
+        });
         return;
       }
       if (kind === "take_shared") {
@@ -1419,6 +1451,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         await saveSettings(paths, {
           provider: account.id,
           baseUrl: account.baseUrl,
+          streamTerminator: accountStreamTerminator(account),
           ...(account.apiKey.length > 0 ? { apiKey: account.apiKey } : {}),
           ...(model.length > 0 ? { model } : {}),
           // The picker remembers the pick on every device (rule 9).
@@ -1491,7 +1524,17 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ error: "nothing to save" });
           return;
         }
-        await saveSettings(paths, patch);
+        // Pointing the config at a different provider by hand leaves the
+        // saved accounts behind, so their terminator opt-in goes with
+        // them: the new endpoint starts strict until its account says
+        // otherwise.
+        const endpointChanged =
+          (patch["provider"] !== undefined && patch["provider"] !== ctx.settings.provider) ||
+          (patch["baseUrl"] !== undefined && patch["baseUrl"] !== ctx.settings.baseUrl);
+        await saveSettings(paths, {
+          ...patch,
+          ...(endpointChanged ? { streamTerminator: "strict" as const } : {}),
+        });
         ctx.settings = await loadSettings(paths);
         // Turning the setting on or off takes effect for the next tool call.
         setFullDiskAccess(ctx.settings.access.fullDisk);
@@ -1608,6 +1651,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         const saved = await saveSettings(paths, {
           model,
           baseUrl: entry.api,
+          streamTerminator: "strict",
           recentModels: withRecent(ctx.settings.recentModels, { provider, model }),
         });
         // Picking a model in the app has to take effect in this process; the

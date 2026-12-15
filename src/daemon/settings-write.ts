@@ -29,6 +29,10 @@ import {
   type ModelRef,
 } from "./model-prefs.js";
 import { isPermissionMode, type PermissionMode } from "../tools/permission-mode.js";
+import {
+  isStreamTerminatorMode,
+  type StreamTerminatorMode,
+} from "../providers/stream-terminator.js";
 import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
 import { parseBackupPatch, type BackupSettings } from "./backup-settings.js";
 
@@ -42,6 +46,7 @@ const SETTINGS_KEYS = [
   "model",
   "apiKey",
   "provider",
+  "streamTerminator",
   "effort",
   "access",
   "fallbackModel",
@@ -78,6 +83,7 @@ export interface SettingsPatch {
   model?: string;
   apiKey?: string;
   provider?: string;
+  streamTerminator?: StreamTerminatorMode;
   effort?: EffortLevel;
   access?: { fullDisk?: boolean };
   fallbackModel?: string;
@@ -163,6 +169,13 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "roleModels") {
       patch.roleModels = parseRoleModels(value);
+      continue;
+    }
+    if (key === "streamTerminator") {
+      if (!isStreamTerminatorMode(value)) {
+        throw new Error("streamTerminator must be strict or lenient");
+      }
+      patch.streamTerminator = value;
       continue;
     }
     if (key === "deviceOnly") {

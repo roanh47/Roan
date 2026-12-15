@@ -1,7 +1,7 @@
 import type { ComputerDriver } from "../computer/actions.js";
 import type { GrantStore } from "../computer/grant.js";
 import { type AgentContext, type DaemonContext } from "./context.js";
-import { loadSettings } from "./settings.js";
+import { loadSettings, mainProviderConfig } from "./settings.js";
 import { sendDeviceRequest } from "./peers.js";
 import { createDeviceTool } from "../tools/device-tools.js";
 import {
@@ -333,7 +333,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     return resolveAux(
       ctx.settings.auxiliary,
       slot,
-      { baseUrl: ctx.settings.baseUrl, apiKey: ctx.settings.apiKey, model: ctx.settings.model, providerId: ctx.settings.provider },
+      mainProviderConfig(ctx.settings),
       accounts,
     );
   };
@@ -347,12 +347,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
    * failure is the tool's failure, not the turn's.
    */
   const askModel = async (prompt: string): Promise<string> => {
-    const answer = await buildAdapter({
-      baseUrl: ctx.settings.baseUrl,
-      apiKey: ctx.settings.apiKey,
-      model: ctx.settings.model,
-      providerId: ctx.settings.provider,
-    }).send([{ role: "user", content: prompt }], { maxTokens: 1500 });
+    const answer = await buildAdapter(mainProviderConfig(ctx.settings)).send([{ role: "user", content: prompt }], { maxTokens: 1500 });
     return typeof answer.message.content === "string" ? answer.message.content : "";
   };
 
@@ -491,12 +486,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           grants: computerGrants,
           driver: computerDriver,
           describe: async (shot, size, question) => {
-            const seeing = (await auxProvider("vision")) ?? {
-              baseUrl: ctx.settings.baseUrl,
-              apiKey: ctx.settings.apiKey,
-              model: ctx.settings.model,
-              providerId: ctx.settings.provider,
-            };
+            const seeing = (await auxProvider("vision")) ?? mainProviderConfig(ctx.settings);
             const answer = await buildAdapter(seeing).send(
               [
                 {
@@ -623,12 +613,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
                     const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
                     const background = args["background"] === true;
                     // A Mini Roan may run on a model of its own; empty means the main one.
-                    const provider = (await auxProvider("mini")) ?? {
-                      baseUrl: ctx.settings.baseUrl,
-                      apiKey: ctx.settings.apiKey,
-                      model: ctx.settings.model,
-                      providerId: ctx.settings.provider,
-                    };
+                    const provider = (await auxProvider("mini")) ?? mainProviderConfig(ctx.settings);
                     const systemPrompt = await agentContext.prompt(dir);
                     // Roan's own loop: the Mini Roan is the same agent and passes the
                     // same guard, in a context nobody else reads. It is registered
@@ -939,12 +924,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         : [];
     const fallback = resolvePick(
       fallbackPick,
-      {
-        baseUrl: ctx.settings.baseUrl,
-        apiKey: ctx.settings.apiKey,
-        model: turnModel,
-        providerId: ctx.settings.provider,
-      },
+      mainProviderConfig(ctx.settings, turnModel),
       fallbackAccounts,
     );
     if (fallbackPick.model.length > 0 && fallback === null) {
@@ -967,13 +947,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         store: current.store,
         chain: current.identity.chainId,
         node: current.identity.nodeId,
-        provider: {
-          baseUrl: ctx.settings.baseUrl,
-          apiKey: ctx.settings.apiKey,
-          model: turnModel,
-          // The id decides the adapter and how effort is spelled on the wire.
-          providerId: ctx.settings.provider,
-        },
+        provider: mainProviderConfig(ctx.settings, turnModel),
         effort: ctx.settings.effort,
         ...(fallback !== null ? { fallback } : {}),
         // The older part of a long conversation, summarised once per step by
@@ -986,11 +960,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           const known = sessionDigests.get(key);
           if (known !== undefined) return known;
           const written = await condense(older, async (ask) => {
-            const cheap = (await auxProvider("background")) ?? {
-              baseUrl: ctx.settings.baseUrl,
-              apiKey: ctx.settings.apiKey,
-              model: ctx.settings.model,
-            };
+            const cheap = (await auxProvider("background")) ?? mainProviderConfig(ctx.settings);
             const reply = await chat(cheap, [{ role: "user", content: ask }], { maxTokens: 900 });
             return typeof reply.content === "string" ? reply.content : "";
           });
@@ -1046,7 +1016,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           // Nobody reads this live, so the background slot does it when set.
           const background = await auxProvider("background");
           const answer = await chat(
-            background ?? { baseUrl: ctx.settings.baseUrl, apiKey: ctx.settings.apiKey, model: ctx.settings.model },
+            background ?? mainProviderConfig(ctx.settings),
             [{ role: "user", content: prompt }],
             { maxTokens: 300 },
           );
@@ -1107,12 +1077,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
 
   const summarise = async (older: readonly PlainMessage[]): Promise<string> =>
     condense(older, async (ask) => {
-      const cheap = (await auxProvider("background")) ?? {
-        baseUrl: ctx.settings.baseUrl,
-        apiKey: ctx.settings.apiKey,
-        model: ctx.settings.model,
-        providerId: ctx.settings.provider,
-      };
+      const cheap = (await auxProvider("background")) ?? mainProviderConfig(ctx.settings);
       const reply = await chat(cheap, [{ role: "user", content: ask }], { maxTokens: 900 });
       return typeof reply.content === "string" ? reply.content : "";
     });

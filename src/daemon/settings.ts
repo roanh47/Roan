@@ -1,6 +1,13 @@
 import { readFile } from "node:fs/promises";
 import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
+import type { ProviderConfig } from "../providers/adapter.js";
+import {
+  parseStreamTerminatorMode,
+  type StreamTerminatorMode,
+} from "../providers/stream-terminator.js";
+
+export type { StreamTerminatorMode };
 import { NO_AUXILIARY, parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 import { parseRoleModels, type RolePins } from "../providers/roles.js";
 import {
@@ -80,6 +87,14 @@ export interface Settings {
   readonly model: string;
   readonly apiKey: string;
   readonly provider: string;
+  /**
+   * How strictly the provider in use must end its stream: strict (the
+   * default) refuses a missing terminator, lenient accepts a clean end
+   * of body. Per provider account in providers.json; this is the active
+   * account's copy, in config.json like its base URL and key, so every
+   * device that adopts the config judges the stream the same way.
+   */
+  readonly streamTerminator: StreamTerminatorMode;
   /**
    * How hard the model should think on every turn. A conversation-level
    * preference, not a per-message knob: it lives here so it survives a restart
@@ -192,11 +207,28 @@ export function modelConfigured(settings: Pick<Settings, "provider" | "model" | 
   return !untouchedDefault;
 }
 
+/**
+ * How to reach the provider in use, as one object: the single place the
+ * settings become an adapter config, so a field added here (the
+ * terminator mode was the lesson) reaches every turn, helper and
+ * background call instead of only the call sites someone remembered.
+ */
+export function mainProviderConfig(settings: Settings, model: string = settings.model): ProviderConfig {
+  return {
+    baseUrl: settings.baseUrl,
+    apiKey: settings.apiKey,
+    model,
+    providerId: settings.provider,
+    streamTerminator: settings.streamTerminator,
+  };
+}
+
 const DEFAULTS: Settings = {
   baseUrl: "http://127.0.0.1:1234/v1",
   model: "local-model",
   apiKey: "",
   provider: "lmstudio",
+  streamTerminator: "strict",
   effort: "normal",
   access: { fullDisk: false },
   fallbackModel: "",
@@ -279,6 +311,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       model: pick("model"),
       apiKey: pick("apiKey"),
       provider: pick("provider"),
+      streamTerminator: parseStreamTerminatorMode(parsed["streamTerminator"]),
       effort: isEffortLevel(level) ? level : DEFAULTS.effort,
       access: parseAccess(parsed["access"]),
       fallbackModel: typeof parsed["fallbackModel"] === "string" ? parsed["fallbackModel"].trim() : "",

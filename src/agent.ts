@@ -113,6 +113,9 @@ export function buildAdapter(provider: ProviderConfig): ChatAdapter {
     apiKey: provider.apiKey,
     model: provider.model,
     ...(provider.headers !== undefined ? { headers: provider.headers } : {}),
+    ...(provider.streamTerminator !== undefined
+      ? { streamTerminator: provider.streamTerminator }
+      : {}),
   });
 }
 

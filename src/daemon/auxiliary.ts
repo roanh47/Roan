@@ -71,6 +71,8 @@ export interface AuxAccount {
   readonly id: string;
   readonly baseUrl: string;
   readonly apiKey: string;
+  /** The account's stream-terminator mode; absent means strict. */
+  readonly streamTerminator?: ProviderConfig["streamTerminator"];
 }
 
 /**
@@ -106,7 +108,15 @@ export function resolvePick(
   }
   const account = accounts.find((entry) => entry.id === pick.provider);
   if (account === undefined) return null;
-  return { baseUrl: account.baseUrl, apiKey: account.apiKey, model: pick.model, providerId: account.id };
+  return {
+    baseUrl: account.baseUrl,
+    apiKey: account.apiKey,
+    model: pick.model,
+    providerId: account.id,
+    ...(account.streamTerminator !== undefined
+      ? { streamTerminator: account.streamTerminator }
+      : {}),
+  };
 }
 
 /** What the vision model is asked about an attached image. */

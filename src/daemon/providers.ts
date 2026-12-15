@@ -3,6 +3,12 @@ import { join } from "node:path";
 import type { RoanPaths } from "./paths.js";
 import { loadCatalog } from "../providers/live.js";
 import type { Catalog } from "../providers/types.js";
+import {
+  parseStreamTerminatorMode,
+  type StreamTerminatorMode,
+} from "../providers/stream-terminator.js";
+
+export type { StreamTerminatorMode };
 
 /**
  * The providers this person has, and which one is in use.
@@ -19,6 +25,18 @@ export interface ProviderAccount {
   readonly apiKey: string;
   /** Which known provider this came from, when it did. */
   readonly preset?: string;
+  /**
+   * How strictly this provider's stream must end. Absent means strict;
+   * `"lenient"` is the owner's opt-in for a server that closes the body
+   * without `[DONE]` or a finish_reason. Travels with the account in
+   * providers.json, and picking the account copies it into config.json.
+   */
+  readonly streamTerminator?: StreamTerminatorMode;
+}
+
+/** The mode an account runs with; only an explicit lenient opts in. */
+export function accountStreamTerminator(account: ProviderAccount): StreamTerminatorMode {
+  return parseStreamTerminatorMode(account.streamTerminator);
 }
 
 export interface ProviderFile {
@@ -107,7 +125,18 @@ function asAccount(raw: unknown): ProviderAccount | null {
   const apiKey = typeof value["apiKey"] === "string" ? value["apiKey"] : "";
   if (id.length === 0 || label.length === 0 || baseUrl.length === 0) return null;
   const preset = typeof value["preset"] === "string" ? value["preset"] : undefined;
-  return { id, label, baseUrl, apiKey, ...(preset !== undefined ? { preset } : {}) };
+  const streamTerminator =
+    value["streamTerminator"] === "lenient" || value["streamTerminator"] === "strict"
+      ? value["streamTerminator"]
+      : undefined;
+  return {
+    id,
+    label,
+    baseUrl,
+    apiKey,
+    ...(preset !== undefined ? { preset } : {}),
+    ...(streamTerminator !== undefined ? { streamTerminator } : {}),
+  };
 }
 
 export async function loadProviders(paths: RoanPaths): Promise<ProviderFile> {
