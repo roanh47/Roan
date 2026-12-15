@@ -50,7 +50,7 @@ export function OnboardingScreen({
         </div>
       </header>
 
-      <ConnectionBanner status={snapshot.status} reason={snapshot.error} onRetry={onRetry} />
+      <ConnectionBanner status={snapshot.status} reason={snapshot.error} issue={snapshot.connectionIssue} onRetry={onRetry} />
       <CommandPalette actions={paletteActions} onRun={onRunPalette} />
       <Shortcuts open={shortcutsOpen} onClose={onCloseShortcuts} />
 

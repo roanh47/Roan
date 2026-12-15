@@ -156,9 +156,16 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   }, [notice]);
 
   const blocked = snapshot.status !== "open";
-  const disabled = blocked || turn !== null;
+  // Offline no longer locks the composer: a message typed while the daemon
+  // is down queues in the client and flushes on reconnect. Only a running
+  // turn locks it (steering is the mid-turn path).
+  const disabled = turn !== null;
 
-  const placeholder = turn ? `${turn.owner} is working…` : "Message Roan";
+  const placeholder = turn
+    ? `${turn.owner} is working…`
+    : blocked
+      ? "Message Roan — queued until the daemon is back"
+      : "Message Roan";
 
   /** The sent message being edited; sending branches from just before it. */
   const [editing, setEditing] = useState<{ session: string; seq: number } | null>(null);
@@ -413,7 +420,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         onOpenSheet={() => setSheetOpen(true)}
       />
 
-      <ConnectionBanner status={snapshot.status} reason={snapshot.error} onRetry={retryConnection} />
+      <ConnectionBanner status={snapshot.status} reason={snapshot.error} issue={snapshot.connectionIssue} onRetry={retryConnection} />
       <CommandPalette actions={paletteActions} onRun={runPalette} />
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
@@ -464,7 +471,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
       <Rail
         menuOpen={menuOpen}
-        disabled={disabled}
+        disabled={disabled || blocked}
         activeSession={activeSession}
         sessions={sessions}
         archivedSessions={snapshot.archivedSessions}
@@ -496,6 +503,18 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       />
 
       <footer className={view === "chat" ? "dock" : "dock dock--hidden"}>
+        {notice !== null ? (
+          <div className="appnotice" role="status">
+            <span>{notice}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>
+              ×
+            </button>
+          </div>
+        ) : snapshot.error !== null && snapshot.status === "open" ? (
+          <div className="appnotice appnotice--error" role="alert">
+            <span>{snapshot.error}</span>
+          </div>
+        ) : null}
         {turn !== null ? (
           <div className={quiet >= 300_000 ? "dock__state dock__state--stuck" : "dock__state"}>
             <span className="dock__dot" aria-hidden="true" />
@@ -557,6 +576,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         ) : null}
         <Composer
           disabled={disabled}
+          offline={blocked}
           placeholder={placeholder}
           onSend={send}
           prefill={shared}

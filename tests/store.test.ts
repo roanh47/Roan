@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { EventStore } from "../src/chain/store.js";
+import { EventStore, readAllEvents } from "../src/chain/store.js";
 
 function tempDb(): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), "roan-store-"));
@@ -139,4 +139,21 @@ test("append rejects a mismatched chain and unknown event types", (t) => {
     }),
   );
   assert.equal(store.head("a"), 0);
+});
+
+test("a chain past 10_000 events reads whole: the limit is honoured, not capped", () => {
+  const store = EventStore.open(":memory:");
+  const total = 10_500;
+  for (let i = 1; i <= total; i += 1) {
+    store.append("chain-a", { id: `evt-${i}`, node: "node-1", type: "message", data: { i } });
+  }
+  // The old read silently stopped at 10_000 whatever limit was asked, so
+  // every "whole chain" fold truncated here.
+  assert.equal(store.read("chain-a", 1, 100_000).length, total);
+  assert.equal(store.read("chain-a", 10_001, 100_000).length, 500);
+  assert.equal(store.read("chain-a", 1, 10_000).length, 10_000, "an explicit limit still limits");
+  const all = readAllEvents(store, "chain-a");
+  assert.equal(all.length, total);
+  assert.equal(all[total - 1]?.seq, total);
+  store.close();
 });

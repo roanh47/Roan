@@ -108,25 +108,35 @@ rejects values that cannot be serialised.
 
 ## Conflict rule
 
-A conflict is the **same chain, same `seq`, different `id`**. Both sides
-already hold an event in that slot, so the chains have diverged and one would
-have to be discarded.
+A conflict is the **same chain, same `seq`, different `id`**: two writers
+took one place. Nothing is discarded and no side is chosen. Each node keeps
+its own event where it is and rebases the other branch behind its head, so
+every event survives on every node — in mirrored order, which is the honest
+price of two writers on one append-only line. Whether that mirror is the
+final semantics is the owner's open decision (S50, `docs/manager/truth.md`
+§1.7); the integration test that encodes the old freeze semantics stays
+skipped until that call is made.
 
-- Detected in `applyRemote` when `seq <= head` and `idAt(seq) !== id`, when the
-  store's `append` reports an existing id, and when two different events are
-  buffered for one `seq`.
-- Same `id` is a duplicate: ignored, never rewritten; the chain has one id slot.
-- On conflict, `reportConflict` builds one `ConflictReport`:
-  `{kind: "seq-id-mismatch", chain, seq, localNode, remoteNode, localId,
-  remoteId}`. It sets status `conflicted`, clears `pending`, unsubscribes,
-  closes the transport with reason `conflict`, and calls `onConflict` once.
-- **No side is chosen.** No event is deleted or overwritten, the session does
-  not resume, and there is no merge. Recovery is a human decision about which
-  chain to keep.
-- Not conflicts: a gap (buffered up to `MAX_PENDING = 10_000` ahead), a
-  duplicate id, a `store-hole` (`seq <= head` with nothing stored), another
-  chain, a bad frame or a version mismatch. Those set status `failed`, emit a
-  `SyncError` and close the transport; only a seq/id mismatch reports a conflict.
+- Detected in `applyRemote` when `seq <= head` and `idAt(seq) !== id`, when
+  the store's `append` reports an existing id, and when two different events
+  are buffered for one `seq`. Siblings buffered together are placed by the
+  shared `(ts, node, id)` order (`src/sync/order.ts`).
+- Same `id` is a duplicate: ignored, never rewritten, whether it arrives
+  live, in a batch, out of order, or again after a reconnect.
+- On divergence a `ConflictReport` is recorded and `onConflict` fires, the
+  link stays live, and the local chain is pushed whole once per session:
+  a branch written while the link was down is invisible to the hello
+  exchange (the peer ahead only gets asked), and the push is how the peer
+  learns it. The peer dedupes by id, so the exchange terminates.
+- Corrupted input fails the session, never the daemon: a malformed frame,
+  an event with a fractional/negative `ts`, an empty node/type, an unsafe
+  `seq`, an `events` frame over 1000 events, a gap buffered past
+  `MAX_PENDING = 10_000`, or a store refusal (for example an event type the
+  chain does not know) all set status `failed`, emit a `SyncError`, and
+  close the transport. A reconnect starts from the hello again; events
+  buffered behind a gap when a peer drops are discarded and re-fetched
+  that way. A send that throws on a closing socket is logged, never
+  propagated to the writer whose event is already durable.
 
 ## Bounds and helpers
 
@@ -135,5 +145,5 @@ its largest field; `size.ts` truncates on code-point boundaries with `…`;
 `redact.ts` scrubs credentials. All are opt-in: the codec enforces no size cap
 and no redaction. Replication remembers 2048 remote ids to suppress echoes.
 `src/transport/parse.ts` is a second, stricter parser (512-character names,
-non-empty `events`, 1000 events by default, `seq >= 0`); `src/protocol` wins
+non-empty `events`, 1000 events by default, `seq >= 1`, integer `ts >= 0`); `src/protocol` wins
 where they disagree.

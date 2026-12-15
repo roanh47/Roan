@@ -256,3 +256,29 @@ test("C44 the compaction digest reaches the model request", async () => {
     await daemon.close();
   }
 });
+
+test("a resent message (same client id) runs one turn, not two", async () => {
+  // The app resends a message whose echo it never saw — sent, then the
+  // socket dropped. The chain event deduped by id already; the turn must
+  // not run again for the resend.
+  const daemon = await startWalkingDaemon([answer("Answered once."), DISTIL]);
+  try {
+    const frame = {
+      t: "append",
+      event: { id: "client-msg-1", type: "message", data: { text: "did that land" } },
+    };
+    daemon.send(frame);
+    await daemon.waitIdle();
+    daemon.send(frame);
+    // Give a wrong second turn time to start, then prove it did not.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await daemon.waitIdle();
+    const messages = daemon.events().filter((event) => event.type === "message");
+    assert.equal(messages.length, 1);
+    const assistants = daemon.events().filter((event) => event.type === "assistant");
+    assert.equal(assistants.length, 1);
+    assert.equal(lastText(daemon.events(), "assistant"), "Answered once.");
+  } finally {
+    await daemon.close();
+  }
+});

@@ -52,8 +52,12 @@ export function Conversation({
               ? "live-answer live-answer--reasoning"
               : "live-answer"
           }
-          aria-live="polite"
         >
+          {/* Announced once, not per streamed chunk: the finished answer
+              lands in the transcript log, which is the live region. */}
+          <span className="sr-only" role="status">
+            {stream.kind === "reasoning" ? "Roan is thinking" : "Roan is answering"}
+          </span>
           {stream.kind === "reasoning" ? (
             <span className="live-answer__label">Thinking</span>
           ) : null}

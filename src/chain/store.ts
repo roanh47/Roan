@@ -402,8 +402,15 @@ export class EventStore {
   }
 
   /**
-   * Read events from `fromSeq` (inclusive) upward, at most `limit`, oldest first.
-   * `fromSeq` defaults to 1; `limit` defaults to 1000 and is capped at 10000.
+   * Read events from `fromSeq` (inclusive) upward, at most `limit`, oldest
+   * first. `fromSeq` defaults to 1; `limit` defaults to 1000.
+   *
+   * The limit is honoured, not silently capped: asking for 100_000 on a
+   * 50_000-event chain returns 50_000 events, paged through the index in
+   * MAX_LIMIT rows at a time. The old silent cap at 10_000 meant every
+   * caller that asked for "the whole chain" (turn context, sessions, env,
+   * roster) quietly folded only the first 10_000 events once a chain grew
+   * past that. Callers that want everything use `readAllEvents`.
    */
   read(chain: string, fromSeq = 1, limit = DEFAULT_LIMIT): Event[] {
     this.assertOpen();
@@ -414,9 +421,18 @@ export class EventStore {
     if (!Number.isSafeInteger(limit) || limit < 1) {
       throw new StoreError("limit must be a positive integer");
     }
-    const capped = Math.min(limit, MAX_LIMIT);
-    const rows = this.selectRange.all({ chain, from: fromSeq, limit: capped });
-    return rows.map(toEvent);
+    const events: Event[] = [];
+    let cursor = fromSeq;
+    while (events.length < limit) {
+      const pageSize = Math.min(MAX_LIMIT, limit - events.length);
+      const rows = this.selectRange.all({ chain, from: cursor, limit: pageSize });
+      for (const row of rows) events.push(toEvent(row));
+      if (rows.length < pageSize) break;
+      // Advance past the last seq actually read, not by count: a hole in a
+      // damaged chain must not make the next page re-read or skip events.
+      cursor = (events[events.length - 1]?.seq ?? cursor) + 1;
+    }
+    return events;
   }
 
   /** Highest seq in `chain`, or 0 when the chain has no events. */
@@ -478,5 +494,21 @@ export class EventStore {
       // The transaction is already gone (e.g. the commit itself failed); the
       // original error is the one worth surfacing.
     }
+  }
+}
+
+/**
+ * The whole chain, oldest first, however long it is. Pages through `read`
+ * so no caller has to guess a limit big enough — a guessed limit is a
+ * silent truncation waiting for the chain to outgrow it.
+ */
+export function readAllEvents(store: EventStore, chain: string): Event[] {
+  const events: Event[] = [];
+  let cursor = 1;
+  for (;;) {
+    const page = store.read(chain, cursor, MAX_LIMIT);
+    events.push(...page);
+    if (page.length < MAX_LIMIT) return events;
+    cursor = (page[page.length - 1]?.seq ?? cursor) + 1;
   }
 }

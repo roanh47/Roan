@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useModalFocus } from "../useModalFocus.js";
 import type { MouseEvent, ReactElement } from "react";
 
 export interface ShortcutRow {
@@ -24,25 +25,9 @@ const DEFAULT_SHORTCUTS: readonly ShortcutRow[] = [
 ];
 
 export function Shortcuts({ open, onClose, shortcuts }: ShortcutsProps): ReactElement | null {
-  const closeButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const rows = shortcuts ?? DEFAULT_SHORTCUTS;
-
-  useEffect(() => {
-    if (!open) return;
-    closeButton.current?.focus();
-
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-      }
-    }
-
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, onClose]);
+  useModalFocus(panel, open, onClose);
 
   if (!open) return null;
 
@@ -53,6 +38,7 @@ export function Shortcuts({ open, onClose, shortcuts }: ShortcutsProps): ReactEl
   return (
     <div className="shortcuts" onClick={onBackdropClick}>
       <div
+        ref={panel}
         className="shortcuts__panel"
         role="dialog"
         aria-modal="true"
@@ -63,7 +49,6 @@ export function Shortcuts({ open, onClose, shortcuts }: ShortcutsProps): ReactEl
             Keyboard shortcuts
           </h2>
           <button
-            ref={closeButton}
             className="shortcuts__close"
             type="button"
             aria-label="Close help"

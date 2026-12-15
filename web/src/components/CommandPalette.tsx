@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cssVar, fonts, radii, space } from "../theme";
+import { useModalFocus } from "../useModalFocus.js";
 
 export interface CommandAction { id: string; label: string; hint?: string }
 
@@ -50,7 +51,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const restoreRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -75,13 +76,14 @@ export function CommandPalette({
     return (): void => { window.removeEventListener("keydown", onKeyDown); };
   }, [open, onClose]);
 
-  // Reopen clean, and hand focus back to whatever had it before.
+  // Focus in, Tab trap, Escape and focus return are the shared modal
+  // contract. Declared before the reopen effect so it captures the opener
+  // as the focus to return to, not the query input.
+  useModalFocus(panelRef, open, () => { setOpen(false); onClose?.(); });
   useEffect(() => {
     if (!open) return;
-    restoreRef.current = document.activeElement as HTMLElement | null;
     setQuery(""); setSelected(0);
     inputRef.current?.focus();
-    return (): void => { restoreRef.current?.focus(); };
   }, [open]);
 
   // Keep the highlight inside the result set whenever the filter narrows it.
@@ -118,7 +120,7 @@ export function CommandPalette({
       style={backdrop}
       onClick={(event): void => { if (event.target === event.currentTarget) close(); }}
     >
-      <div style={panel} role="dialog" aria-modal="true" aria-label="Command palette">
+      <div ref={panelRef} style={panel} role="dialog" aria-modal="true" aria-label="Command palette">
         <input
           ref={inputRef} className="commandpalette__query" type="text" style={inputStyle}
           value={query} placeholder={placeholder} aria-label="Search commands"

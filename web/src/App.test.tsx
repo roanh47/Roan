@@ -166,7 +166,10 @@ describe("the daemon's state in the window", () => {
     await act(async () => {
       socket().close();
     });
-    expect(query<HTMLTextAreaElement>("#composer-input").placeholder).toBe("Message Roan");
+    // The composer stays usable and says the message will queue; it does
+    // not turn into a connection status line.
+    expect(query<HTMLTextAreaElement>("#composer-input").placeholder).toContain("queued until the daemon is back");
+    expect(query<HTMLTextAreaElement>("#composer-input").disabled).toBe(false);
     expect(container.textContent).not.toMatch(/waiting for the daemon/i);
     expect(container.textContent).not.toMatch(/connecting to the daemon/i);
   });
@@ -302,5 +305,36 @@ describe("approval cards stay in their conversation", () => {
       row.click();
     });
     expect(query(".approval").textContent).toContain("Roan asks to use run_shell");
+  });
+});
+
+describe("sending while the daemon is down", () => {
+  it("queues the message visibly and flushes it on reconnect", async () => {
+    await mount();
+    await connect();
+    await act(async () => {
+      socket().close();
+    });
+    const field = query<HTMLTextAreaElement>("#composer-input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(field, "are you there");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(".composer__send");
+    // The words are on screen, marked queued, and nothing was sent.
+    expect(container.textContent).toContain("are you there");
+    expect(container.textContent).toContain("queued — sends when the daemon is back");
+    expect(socket().sent.some((frame) => frame.t === "append")).toBe(false);
+
+    // Reconnect: a fresh socket opens and the queued message goes out.
+    await click(".connbanner__retry");
+    await act(async () => {
+      socket().open();
+    });
+    const appends = socket().sent.filter((frame) => frame.t === "append");
+    expect(appends.length).toBe(1);
+    expect(JSON.stringify(appends[0])).toContain("are you there");
+    expect(container.textContent).not.toContain("queued — sends when the daemon is back");
   });
 });

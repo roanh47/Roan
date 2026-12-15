@@ -143,6 +143,9 @@ export type ControlPush =
       readonly jobs: readonly { id: number; command: string; status: string }[];
     };
 
+/** Events per backlog frame when a client connects. */
+const GREET_PAGE = 1_000;
+
 /** A polite refusal on a socket that was about to become a WebSocket. */
 function refuseUpgrade(socket: Duplex, status: number, reason: string, body: string): void {
   if (socket.destroyed) return;
@@ -298,8 +301,19 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     const st = options.state();
     send(socket, encodeFrame({ t: "hello", v: PROTOCOL_VERSION, chain: st.chain ?? "", node: st.node ?? "", haveSeq: st.head }));
     send(socket, { t: "state", data: st });
-    const backlog = store.read(st.chain ?? "", 1, 10_000);
-    if (backlog.length > 0) send(socket, encodeFrame({ t: "events", events: backlog }));
+    // The whole backlog, in frames the client can absorb one at a time.
+    // This used to stop at 10_000 events: a longer chain greeted the app
+    // with a silently truncated history and no way to ask for the rest.
+    const chain = st.chain ?? "";
+    let cursor = 1;
+    for (;;) {
+      const page = store.read(chain, cursor, GREET_PAGE);
+      if (page.length === 0) break;
+      send(socket, encodeFrame({ t: "events", events: page }));
+      if (page.length < GREET_PAGE) break;
+      cursor = (page[page.length - 1]?.seq ?? cursor) + 1;
+      if (socket.readyState !== socket.OPEN) break;
+    }
   };
 
   const broadcast = (frame: ControlPush): void => {

@@ -17,7 +17,7 @@ function readText(source: Record<string, unknown>, key: string): string | null {
 
 function readInteger(source: Record<string, unknown>, key: string, min: number): number | null {
   const value = source[key];
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min) return null;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min) return null;
   return value;
 }
 
@@ -27,13 +27,15 @@ export function parseEvent(value: unknown): Event | null {
   if (value["v"] !== PROTOCOL_VERSION) return null;
 
   const chain = readText(value, "chain");
-  const seq = readInteger(value, "seq", 0);
+  const seq = readInteger(value, "seq", 1);
   const id = readText(value, "id");
   const node = readText(value, "node");
   const type = readText(value, "type");
   const ts = value["ts"];
   if (chain === null || seq === null || id === null || node === null || type === null) return null;
-  if (typeof ts !== "number" || !Number.isFinite(ts)) return null;
+  // The chain store only writes a non-negative integer ts; a fractional or
+  // negative one is a corrupted event, refused here instead of at the append.
+  if (typeof ts !== "number" || !Number.isSafeInteger(ts) || ts < 0) return null;
   if (!("data" in value)) return null;
 
   return { v: PROTOCOL_VERSION, chain, seq, id, node, ts, type, data: value["data"] };

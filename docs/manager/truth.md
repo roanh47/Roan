@@ -549,3 +549,68 @@ Six code audits (conversation, models, tools, safety, platform, documentation)
 ran on 2026-12-02 against `main` at `9a6469e`, each row re-checked against the
 tree, not against the previous docs. The manager merged the results here.
 A row without a code or device proof is not PROVEN, whatever a document says.
+
+### Round 3 batch D on `muse-r3-d` (2026-12-15, not yet merged)
+
+Robustness, performance and accessibility. Conflict semantics (S50) were
+deliberately not touched: the skipped integration test now names the
+owner decision (§1.7) in its title and skip reason.
+
+- Chain sync edge cases (`src/sync/replicate.ts`, `src/transport/parse.ts`):
+  corrupted events (fractional/negative `ts`, empty node/type, unsafe
+  `seq`, `events` frame over 1000) are refused as bad frames; a store
+  refusal (unknown event type) fails the session instead of throwing
+  through the socket handler into the daemon; the pending buffer is
+  bounded by count as well as distance and one id cannot wait twice; a
+  send throwing on a closing socket no longer reaches the append caller.
+  Bug fixed: a branch event written while a link was down never reached
+  the peer after reconnect (the hello exchange only asks the side that is
+  ahead) — the first divergence now pushes the local chain whole once per
+  session and the peer dedupes by id. Proof: new cases in
+  `src/sync/replicate.test.ts` (shuffled+duplicate batch, disconnect
+  mid-sync then reconnect, corrupted variants, far-future flood) and
+  `src/daemon/peer-store.test.ts` (real store refusal).
+- Large chains no longer truncate at 10_000 events. `EventStore.read`
+  honours its limit (paging internally) instead of silently capping —
+  every `read(chain, 1, 100_000)` fold (turn context, sessions, env,
+  roster) was folding only the first 10_000 — and `readAllEvents` pages
+  the whole chain for callers that want everything. The control greeting
+  sends the backlog in 1_000-event pages past 10_000 instead of stopping
+  there, and `state()` reads the chain once (cached by chain+head)
+  instead of six capped scans. Proof: `tests/store.test.ts` (10_500-event
+  read), `src/daemon/control-hello.test.ts` (10_500-event greeting).
+- Web performance on a synthetic 10_000-event session (measured before/
+  after, same machine): client absorb of a 10k greeting batch 779 ms →
+  20 ms (batch merge instead of per-event array copy), 1_000 live appends
+  onto 10k 491 ms → 65 ms (tail fast path), transcript fold of 2_000
+  approval pairs 205 ms → 2.2 ms (approval index instead of row scan),
+  full 11k fold 107 ms → 51 ms. The transcript now draws the last 200
+  rows with a "Show earlier messages" expansion; an unresolved approval
+  is pinned above the window so it can never be hidden. Proof:
+  `web/src/chain.test.ts`, `web/src/transcript.test.ts`.
+- Offline queueing + error surfaces: a message typed while the daemon is
+  down queues in the client (bubble marked queued), flushes in order on
+  reconnect, and a message sent just before a drop is resent with the
+  same id; the daemon now treats a resent client id as a no-op (before,
+  the event deduped but the turn ran twice). Auth refusal is named: no
+  credential, or repeated pre-open refusals, shows "Daemon refused this
+  device" with the recovery instead of "daemon not answering". Bug
+  fixed: app notices (send/export/voice failures) and `control_error`
+  while connected were never rendered in the main view. Proof:
+  `web/src/chain.test.ts`, `web/src/App.test.tsx`,
+  `web/src/components/ConnectionBanner.test.tsx`, walking resent-message
+  test in `tests/walking-turns.test.ts`.
+- Accessibility + responsive: one modal keyboard contract
+  (`web/src/useModalFocus.ts` — focus in, Tab trap, Escape closes, focus
+  returns to the opener) now covers the command palette, shortcuts help,
+  model sheet and task sheet, none of which trapped Tab before; sheets
+  are `aria-modal`. The closed drawer leaves the tab order and the
+  accessibility tree (`visibility`, not just transform), opens with
+  focus in search, and Escape closes it back to the menu button.
+  Streaming announces "Roan is answering" once instead of re-reading
+  every chunk; approval cards and the ask card are labelled groups with
+  named buttons and focus; outline-none inputs show `:focus-visible`;
+  ≤480 px layout tightens composer/titlebar/banner/sheets; reduced
+  motion already covered animations and now also scroll/drawer.
+  Proof: `web/src/components/modal-focus.dom.test.tsx`. Real screen
+  reader and real small-screen device remain unverified.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 /**
@@ -15,9 +15,15 @@ export function AskCard({
   onAnswer: (answer: string) => void;
 }): ReactElement {
   const [answer, setAnswer] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  // The turn is blocked on this answer; keyboard focus belongs here, not
+  // in the disabled composer behind it.
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
   return (
-    <section className="panel ask" aria-label="A question from Roan">
-      <p className="ask__question">{question}</p>
+    <section className="panel ask" role="group" aria-labelledby="ask-question">
+      <p className="ask__question" id="ask-question">{question}</p>
       {options.length > 0 ? (
         <div className="ask__options">
           {options.map((option) => (
@@ -35,6 +41,7 @@ export function AskCard({
         }}
       >
         <input
+          ref={input}
           className="onboarding__input"
           value={answer}
           aria-label="Your answer"
