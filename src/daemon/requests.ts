@@ -2092,6 +2092,23 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
         return;
       }
+      if (kind === "setup_guide") {
+        // The first-run checklist's dismissal. Synced like every setting,
+        // so closing it on one device closes it everywhere; without a
+        // value it is a question.
+        if (data["dismissed"] === undefined) {
+          reply({ ok: true, dismissed: ctx.settings.setupGuideDismissed });
+          return;
+        }
+        if (typeof data["dismissed"] !== "boolean") {
+          reply({ ok: false, error: "dismissed must be true or false" });
+          return;
+        }
+        await saveShared({ setupGuideDismissed: data["dismissed"] });
+        ctx.control?.sendState();
+        reply({ ok: true, dismissed: ctx.settings.setupGuideDismissed });
+        return;
+      }
       if (kind === "platform_settings") {
         // The desktop switches: notifications and start-at-login. Synced
         // like every setting; each device applies them to itself. Without a

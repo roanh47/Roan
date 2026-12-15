@@ -88,6 +88,10 @@ export function providerFailure(
   let message = base;
   if (quotaExhausted) {
     message = `${provider} quota/limit reached (${String(status)}): ${detail} — retrying will not help until the quota resets or credit is added`;
+  } else if (status === 401 || status === 403) {
+    message = `${provider} refused the key (${String(status)}): ${detail} — check the API key in Settings \u2192 Models & keys, or pick another provider there`;
+  } else if (status === 404) {
+    message = `${provider} did not find that model or address (404): ${detail} — check the model name and provider in Settings \u2192 Models & keys`;
   } else if (status === 429) {
     const wait = retryAfterWords(retryAfterMs);
     message = `${provider} rate limit reached (429): ${detail}${wait === "" ? "" : ` — ${wait}`}`;
@@ -96,6 +100,27 @@ export function providerFailure(
     retryAfterMs: retryAfterMs ?? null,
     quotaExhausted,
   });
+}
+
+/**
+ * The error an adapter throws when the provider could not be reached at
+ * all (no route, DNS, refused, TLS): the raw fetch words plus the one
+ * recovery a first-run user can act on. An abort is the owner's stop,
+ * never dressed up as a provider failure. `detail` must already be
+ * scrubbed of any key.
+ */
+export function providerUnreachable(provider: string, detail: string): ProviderError {
+  return new ProviderError(
+    provider,
+    `could not reach the ${provider} provider (${detail}) \u2014 check this device's internet connection, and the provider address in Settings \u2192 Models & keys; a local provider (LM Studio, Ollama) must be running on this device`,
+    null,
+    { unreachable: true },
+  );
+}
+
+/** True for the owner's stop surfacing through fetch. */
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
 }
 
 /**
@@ -264,6 +289,7 @@ function abortReason(signal: AbortSignal): unknown {
 function isRetryableError(error: unknown): boolean {
   if (error instanceof ProviderError) {
     if (error.quotaExhausted) return false;
+    if (error.unreachable) return true;
     return error.status !== null && isRetryableStatus(error.status);
   }
   return isNetworkError(error);

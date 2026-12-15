@@ -18,7 +18,7 @@ import {
   type Usage,
 } from "./adapter.js";
 import { effortParams } from "./effort.js";
-import { providerFailure } from "./retry.js";
+import { isAbortError, providerFailure, providerUnreachable } from "./retry.js";
 
 /** `id` of this adapter; names the wire protocol, not the vendor. */
 const ADAPTER_ID = "openai-compat";
@@ -197,7 +197,9 @@ export function createOpenAiCompatAdapter(cfg: AdapterConfig): ChatAdapter {
   return {
     id: ADAPTER_ID,
     async send(messages: ChatMessage[], opts: ChatOptions = {}): Promise<ChatResponse> {
-      const res = await fetch(endpoint(cfg.baseUrl), {
+      let res: Response;
+      try {
+        res = await fetch(endpoint(cfg.baseUrl), {
         method: "POST",
         signal: opts.signal,
         headers: {
@@ -208,8 +210,13 @@ export function createOpenAiCompatAdapter(cfg: AdapterConfig): ChatAdapter {
           ...(cfg.baseUrl.includes("opencode.ai") ? { "x-opencode-session": openCodeSession } : {}),
           ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}),
         },
-        body: JSON.stringify(requestBody(cfg, messages, opts)),
-      });
+          body: JSON.stringify(requestBody(cfg, messages, opts)),
+        });
+      } catch (err: unknown) {
+        if (isAbortError(err)) throw err;
+        const reason = err instanceof Error ? err.message : "request failed";
+        throw providerUnreachable(cfg.providerId ?? ADAPTER_ID, reason);
+      }
 
       if (!res.ok || !res.body) {
         const text = await res.text().catch(() => "");

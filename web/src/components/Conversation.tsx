@@ -18,6 +18,7 @@ export interface ConversationProps {
   onEditMessage: (text: string, seq: number) => void;
   onReadAloud?: (text: string) => void;
   speakingText?: string | null;
+  emptyHint?: string | null;
 }
 
 /** The chat itself: the transcript, plus the answer that is still streaming. */
@@ -35,6 +36,7 @@ export function Conversation({
   onEditMessage,
   onReadAloud,
   speakingText,
+  emptyHint = null,
 }: ConversationProps): ReactElement {
   return (
     <>
@@ -50,6 +52,7 @@ export function Conversation({
         onEditMessage={onEditMessage}
         onReadAloud={onReadAloud}
         speakingText={speakingText}
+        emptyHint={emptyHint}
       />
       {stream !== null &&
       (stream.session === null || stream.session === activeSession) ? (

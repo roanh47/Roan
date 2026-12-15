@@ -33,6 +33,7 @@ function contextFor(paths: RoanPaths, store: EventStore, nodeId: string): Daemon
     notifications: true,
     permissionMode: "open",
     keybindings: {},
+    setupGuideDismissed: false,
     notificationPrefs: { turnDone: true, jobDone: true, question: true, approval: true, quietStart: "", quietEnd: "" },
     favoriteModels: [],
     recentModels: [],
@@ -105,6 +106,7 @@ test("two runners on one chain fire a due job once between them", async () => {
         notifications: true,
         permissionMode: "open",
     keybindings: {},
+    setupGuideDismissed: false,
         notificationPrefs: {
           turnDone: true,
           jobDone: true,

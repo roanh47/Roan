@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
+import { joinRecoveryHint } from "../onboarding.js";
 import type { ChainSnapshot } from "../chain.js";
 import { CommandPalette, type CommandAction } from "../components/CommandPalette.js";
 import { ConnectionBanner } from "../components/ConnectionBanner.js";
@@ -39,6 +40,22 @@ export function OnboardingScreen({
   logText,
   onLoadLog,
 }: OnboardingScreenProps): ReactElement {
+  const daemonReady = snapshot.status === "open";
+  const [busy, setBusy] = useState<"create" | "join" | null>(null);
+  const [slow, setSlow] = useState(false);
+  // A create or join that has not answered in 15 seconds is not lost,
+  // but it is stuck enough to name: the daemon log below says why.
+  useEffect(() => {
+    if (busy === null) return;
+    const timer = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+  const failure = notice ?? snapshot.error;
+  // A refusal ends the attempt: the buttons must wake up so the owner
+  // can fix the code and try again without restarting the app.
+  useEffect(() => {
+    if (failure !== null) setBusy(null);
+  }, [failure]);
   return (
     <div className="app app--onboarding">
       <header className="titlebar" data-tauri-drag-region>
@@ -60,17 +77,26 @@ export function OnboardingScreen({
         <p className="onboarding__text">
           A chain is the conversation and everything around it. Create one here,
           or join one that already exists — joining takes the chain's history as
-          your own.
+          your own. A laptop and a phone are enough: no server, no account.
+          Next you pick a model, and you can add your other device whenever.
         </p>
 
         <button
           type="button"
           className="onboarding__primary"
-          disabled={false}
-          onClick={onCreate}
+          disabled={!daemonReady || busy !== null}
+          onClick={() => {
+            setBusy("create");
+            setSlow(false);
+            onCreate();
+          }}
         >
-          Create a new chain
+          {busy === "create" ? "Creating your chain…" : "Create a new chain"}
         </button>
+        <p className="onboarding__hint">
+          First device? Create here. You will choose a model next, then invite
+          your phone or laptop from Settings → Sync.
+        </p>
 
         <div className="onboarding__sep" aria-hidden="true">
           or
@@ -84,7 +110,7 @@ export function OnboardingScreen({
             id="join-code"
             className="onboarding__input"
             value={joinCode}
-            placeholder="code from the other device"
+            placeholder="invite code from the other device"
             onChange={(event) => onJoinCodeChange(event.target.value)}
             spellCheck={false}
             autoComplete="off"
@@ -92,12 +118,24 @@ export function OnboardingScreen({
           <button
             type="button"
             className="onboarding__secondary"
-            disabled={joinCode.trim().length === 0}
-            onClick={onJoin}
+            disabled={!daemonReady || busy !== null || joinCode.trim().length === 0}
+            onClick={() => {
+              setBusy("join");
+              setSlow(false);
+              onJoin();
+            }}
           >
-            Join
+            {busy === "join" ? "Joining…" : "Join"}
           </button>
         </div>
+        <p className="onboarding__hint">
+          The invite code lives in Settings → Sync on the device that already
+          has the chain. Keep both devices awake and reachable — the same
+          Wi-Fi, or Tailscale when they are apart. School networks often block
+          devices from reaching each other; if joining stalls there, try home
+          Wi-Fi or Tailscale. Joining adopts the chain's model and key too, so
+          there is nothing else to set up on this device.
+        </p>
 
         {snapshot.invite !== null ? (
           <div className="onboarding__invite">
@@ -106,13 +144,25 @@ export function OnboardingScreen({
           </div>
         ) : null}
 
-        {snapshot.error !== null ? <p className="onboarding__error">{snapshot.error}</p> : null}
-        {notice !== null ? <p className="onboarding__error">{notice}</p> : null}
+        {failure !== null ? (
+          <>
+            <p className="onboarding__error" role="alert">{failure}</p>
+            <p className="onboarding__hint">{joinRecoveryHint(failure)}</p>
+          </>
+        ) : null}
+        {slow && busy !== null ? (
+          <p className="onboarding__hint" role="status">
+            Still working after 15 seconds. Keep both devices awake and on the
+            same network; if this does not finish, open the daemon log below —
+            and you can safely try again, creating or joining twice does not
+            make a second chain.
+          </p>
+        ) : null}
 
         <p className="onboarding__hint">
-          {snapshot.status === "open"
+          {daemonReady
             ? "The daemon is running on this device."
-            : "Create a chain to start, or join one with a code."}
+            : "Waiting for the daemon on this device to answer — the buttons wake up when it does. If it never does, the log below says why."}
         </p>
 
         <details className="onboarding__daemon">

@@ -23,6 +23,7 @@ import { McpRuntime } from "../src/daemon/mcp-runtime.js";
 import { MiniRegistry } from "../src/daemon/mini-registry.js";
 import { ensurePaths, resolvePaths, type RoanPaths } from "../src/daemon/paths.js";
 import { createControlHandlers } from "../src/daemon/requests.js";
+import { ControlPairing } from "../src/daemon/control-pairing.js";
 import { createInboundWebhook } from "../src/daemon/webhook-inbound.js";
 import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
 import { createDaemonState } from "../src/daemon/state.js";
@@ -124,6 +125,7 @@ export async function startWalkingDaemon(
       toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
       permissionMode: "open",
     keybindings: {},
+      setupGuideDismissed: false,
     },
     session: {
       identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },
@@ -179,7 +181,14 @@ export async function startWalkingDaemon(
     waitDeviceResult: async () => "no other device in a walking test",
   });
   const { state, joinCode } = createDaemonState(ctx);
+  // Pairing like main wires it, so first-run tests can mint and redeem.
+  const pairing = new ControlPairing();
   const handlers = createControlHandlers(ctx, {
+    pairingCreate: () => {
+      const offer = pairing.create();
+      return { code: offer.code, expiresAt: offer.expiresAt, urls: [] };
+    },
+    pairingCancel: () => pairing.cancel(),
     ...turns,
     joinCode,
     // Like main: save to the config file and hold the result live, so a
@@ -212,6 +221,7 @@ export async function startWalkingDaemon(
   const server = await startControlServer({
     port: 0,
     controlToken: CONTROL_TOKEN,
+    pairing,
     store: () => store,
     state,
     onMessage: (text, session, echoId, images, attachments) => {

@@ -61,6 +61,7 @@ const SETTINGS_KEYS = [
   "toolRateLimit",
   "permissionMode",
   "keybindings",
+  "setupGuideDismissed",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -105,6 +106,7 @@ export interface SettingsPatch {
   permissionMode?: PermissionMode;
   /** The whole override map; the caller merges one action at a time. */
   keybindings?: KeybindingOverrides;
+  setupGuideDismissed?: boolean;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -179,7 +181,7 @@ function parsePatch(input: unknown): SettingsPatch {
       patch.accent = value;
       continue;
     }
-    if (key === "notifications" || key === "autostart") {
+    if (key === "notifications" || key === "autostart" || key === "setupGuideDismissed") {
       if (typeof value !== "boolean") throw new Error(`setting ${key} must be a boolean`);
       patch[key] = value;
       continue;

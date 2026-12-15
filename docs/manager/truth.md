@@ -50,6 +50,15 @@ Rules of this list:
   import, MCP resources/prompts, chart rendering, permission-mode presets.
   Inbound webhook frames are `webhook_inbound_*` (the outbound config kept
   `webhook_config_*`/`webhook_secret_*`).
+- Round 5 batch B on `r5-b` (2026-12-15, onboarding for laptop+phone, no
+  server): setup guide (model → second device → first message) derived
+  from synced state with a synced dismissal, gated create/join with join
+  recovery, pairing timeout/recovery, no-peers guidance, empty-state
+  setup hint, and provider error recovery wording (bad key, missing
+  model, unreachable — unreachable stays retryable, fixing Anthropic's
+  non-retryable wrap). Gate: typecheck, build, 1,476 unit, 170 source,
+  331 web, web build, ownership check (681 files). Not pushed. Real
+  first run on a phone/laptop and a real school network unverified.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
@@ -141,7 +150,7 @@ Rules of this list:
 | S18 | share-sheet intake | UNPROVEN | `MainActivity.kt`; `src/daemon/main.ts` take_shared | no emulator/device proof |
 | S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts` (URL + raw OS path); routing `web/src/useDeepLink.ts` | no device proof that a clicked link lands in the app |
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts:44`; `advertise.test.ts` covers 100.64.0.x only | 100.65–100.127 untested; phone proof needed |
-| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
+| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence; round 5 batch B adds synced `setupGuideDismissed`, `modelConfigured` in state, `setup_guide` frame, and provider error recovery wording (bad key / missing model / unreachable, unreachable stays retryable) with unit tests in `src/daemon/settings.test.ts` + `src/providers/retry.test.ts` | setup guide + onboarding recovery UI landed in the same batch (`web/src/onboarding.ts`, `SetupGuide`, gated create/join, join recovery hints; web tests); pairing timeout/recovery + no-peers guidance and empty-state setup hint landed in the same batch; walked by `tests/walking-onboarding.test.ts` (default-not-configured, refused join, bad key, unreachable, pairing wrong/right/replay, synced dismissal, first turn against the stub); real-device first run still open |
 | S34 | accessibility | UNPROVEN | aria/role usage; reduced-motion | no a11y test/device pass |
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |

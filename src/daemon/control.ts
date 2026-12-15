@@ -347,10 +347,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
           reason: result.reason,
           error:
             result.reason === "rate-limited"
-              ? "too many pairing attempts; wait and ask for a new code"
+              ? "too many pairing attempts; wait five minutes, then ask for a new code in Settings \u2192 Sync on the other device"
               : result.reason === "expired"
-                ? "that pairing code has expired; ask for a new one"
-                : "that pairing code is not valid",
+                ? "that pairing code has expired; make a new one in Settings \u2192 Sync \u2192 Pair another browser on the other device and enter it within five minutes"
+                : "that pairing code is not valid; check the typing, or make a new code in Settings \u2192 Sync on the other device (a new code replaces the old one)",
         });
         return;
       }

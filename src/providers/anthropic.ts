@@ -20,7 +20,7 @@ import { ProviderError } from "./adapter.js";
 import type { AdapterConfig, ChatAdapter, ChatOptions, ChatResponse, Usage } from "./adapter.js";
 import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
 import { parseImageUrl } from "./image-part.js";
-import { providerFailure } from "./retry.js";
+import { isAbortError, providerFailure, providerUnreachable } from "./retry.js";
 import { effortParams } from "./effort.js";
 
 /** Header value the Messages API requires. */
@@ -326,8 +326,9 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
           body: JSON.stringify(body),
         });
       } catch (err: unknown) {
+        if (isAbortError(err)) throw err;
         const reason = err instanceof Error ? err.message : "request failed";
-        throw new ProviderError("anthropic", redact(`request failed: ${reason}`, cfg.apiKey), null);
+        throw providerUnreachable("anthropic", redact(reason, cfg.apiKey));
       }
 
       if (!res.ok) {

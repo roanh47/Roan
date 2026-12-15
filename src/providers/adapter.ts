@@ -103,6 +103,8 @@ export interface ProviderErrorOptions {
    * topped up, so the retry policy must not spend attempts on it.
    */
   readonly quotaExhausted?: boolean;
+  /** No answer at all (network): retryable, unlike a refused request. */
+  readonly unreachable?: boolean;
 }
 
 export class ProviderError extends Error {
@@ -110,6 +112,7 @@ export class ProviderError extends Error {
   readonly status: number | null;
   readonly retryAfterMs: number | null;
   readonly quotaExhausted: boolean;
+  readonly unreachable: boolean;
 
   constructor(
     provider: string,
@@ -126,5 +129,6 @@ export class ProviderError extends Error {
         ? Math.max(0, options.retryAfterMs)
         : null;
     this.quotaExhausted = options.quotaExhausted === true;
+    this.unreachable = options.unreachable === true;
   }
 }

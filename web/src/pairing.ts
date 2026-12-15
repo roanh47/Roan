@@ -38,20 +38,36 @@ export function stripPairingCode(): void {
  * with the control token; rejects with the daemon's reason in words
  * the owner can act on.
  */
+/** How long a pairing redemption may hang before it is named a timeout. */
+export const PAIRING_TIMEOUT_MS = 10_000;
+
 export async function redeemPairingCode(
   code: string,
   fetchImpl: typeof fetch = fetch,
   origin: string = window.location.origin,
+  timeoutMs: number = PAIRING_TIMEOUT_MS,
 ): Promise<string> {
   let response: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     response = await fetchImpl(`${origin}/pair`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code }),
+      signal: controller.signal,
     });
-  } catch {
-    throw new Error("could not reach the daemon to pair; check the address and try again");
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(
+        "pairing timed out; the other device did not answer. Keep it awake, check both devices are on the same Wi-Fi or Tailscale (school networks often block this), then make a fresh code and try again",
+      );
+    }
+    throw new Error(
+      "could not reach the daemon to pair; check the address, keep the other device awake, and try again",
+    );
+  } finally {
+    clearTimeout(timer);
   }
   const body = (await response.json().catch(() => null)) as {
     ok?: boolean;
@@ -62,4 +78,19 @@ export async function redeemPairingCode(
     return body.controlToken;
   }
   throw new Error(body?.error ?? "that pairing code is not valid");
+}
+
+/** The recovery beside a pairing failure, in the words of the failure. */
+export function pairingRecoveryHint(error: string): string {
+  const text = error.toLowerCase();
+  if (text.includes("expired")) {
+    return "Codes live five minutes and work once. Make a new one in Settings → Sync → Pair another browser on the other device, then enter it straight away.";
+  }
+  if (text.includes("too many")) {
+    return "Pairing is paused after repeated failures. Wait five minutes, then make a fresh code on the other device.";
+  }
+  if (text.includes("timed out") || text.includes("could not reach")) {
+    return "Both devices must be awake and able to reach each other — same Wi-Fi, or Tailscale. School networks often block device-to-device traffic; no server is needed on a network that allows it.";
+  }
+  return "Check the code's typing, or make a new code in Settings → Sync on the other device — a new code replaces the old one, so only the newest works.";
 }

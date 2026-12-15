@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { RoanPaths } from "./paths.js";
-import { loadSettings, type ThemeSetting } from "./settings.js";
+import { loadSettings, modelConfigured, type ThemeSetting } from "./settings.js";
 import { saveSettings } from "./settings-write.js";
 
 let home = "";
@@ -222,5 +222,33 @@ describe("voice and tool rate limit settings", () => {
     const settings = await loadSettings(paths);
     assert.equal(settings.voice.readAloud, true);
     assert.deepEqual(settings.toolRateLimit, { limit: 300, windowSeconds: 60, burst: 60 });
+  });
+});
+
+describe("first-run setup state", () => {
+  it("the untouched default is not a chosen model; a picked one is", async () => {
+    const fresh = await loadSettings(pathsAt("setup-fresh"));
+    assert.equal(modelConfigured(fresh), false);
+    assert.equal(fresh.setupGuideDismissed, false);
+    // A local server the owner really picked has a real model name.
+    assert.equal(modelConfigured({ ...fresh, model: "qwen3-8b" }), true);
+    assert.equal(
+      modelConfigured({ provider: "openai", model: "gpt-x", apiKey: "k", baseUrl: "https://api.example/v1" }),
+      true,
+    );
+    assert.equal(modelConfigured({ ...fresh, model: "  " }), false);
+    assert.equal(modelConfigured({ ...fresh, model: "qwen3-8b", baseUrl: "" }), false);
+  });
+
+  it("the guide dismissal round-trips and only a literal true dismisses", async () => {
+    const paths = pathsAt("setup-dismissed");
+    await saveSettings(paths, { setupGuideDismissed: true });
+    assert.equal((await loadSettings(paths)).setupGuideDismissed, true);
+    const after = await saveSettings(paths, { model: "another-model" });
+    assert.equal(after.setupGuideDismissed, true);
+    const stringly = pathsAt("setup-stringly");
+    writeFileSync(stringly.configFile, JSON.stringify({ setupGuideDismissed: "true" }));
+    assert.equal((await loadSettings(stringly)).setupGuideDismissed, false);
+    await assert.rejects(saveSettings(paths, { setupGuideDismissed: "yes" }), /must be a boolean/);
   });
 });

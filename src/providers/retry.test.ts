@@ -15,6 +15,7 @@ import {
   isQuotaExhausted,
   parseRetryAfter,
   providerFailure,
+  providerUnreachable,
   withRetry,
 } from "./retry.js";
 
@@ -209,5 +210,39 @@ describe("the agent loop honours Retry-After", () => {
     } finally {
       await stub.close();
     }
+  });
+});
+
+describe("first-run error guidance", () => {
+  it("a refused key and a missing model name the recovery screen", () => {
+    const badKey = providerFailure("openai-compat", 401, "invalid api key", new Headers());
+    assert.match(badKey.message, /refused the key/);
+    assert.match(badKey.message, /Settings/);
+    assert.match(badKey.message, /Models & keys/);
+    const missing = providerFailure("google", 404, "model not found", new Headers());
+    assert.match(missing.message, /did not find that model/);
+    assert.match(missing.message, /Models & keys/);
+    // Quota wording still wins over the generic 403 key hint.
+    const quota = providerFailure("anthropic", 403, "credit balance is too low", new Headers());
+    assert.match(quota.message, /quota\/limit reached/);
+  });
+
+  it("an unreachable provider says how to recover and stays retryable", async () => {
+    const error = providerUnreachable("lmstudio", "fetch failed");
+    assert.match(error.message, /could not reach/);
+    assert.match(error.message, /must be running on this device/);
+    assert.equal(error.unreachable, true);
+    let attempts = 0;
+    await assert.rejects(
+      withRetry(
+        async () => {
+          attempts += 1;
+          throw error;
+        },
+        { maxAttempts: 3, sleep: async () => undefined, random: () => 0 },
+      ),
+      /could not reach/,
+    );
+    assert.equal(attempts, 3);
   });
 });

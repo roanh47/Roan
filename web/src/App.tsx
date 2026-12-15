@@ -21,10 +21,12 @@ import { Rail } from "./components/Rail.js";
 import { Conversation } from "./components/Conversation.js";
 import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
+import { SetupGuide } from "./components/SetupGuide.js";
+import { setupGuideVisible, type SetupFacts } from "./onboarding.js";
 import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
-import { pairingCodeFromLocation, redeemPairingCode, stripPairingCode } from "./pairing.js";
+import { pairingCodeFromLocation, pairingRecoveryHint, redeemPairingCode, stripPairingCode } from "./pairing.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 import { pendingApprovalsBySession, planModeFor, sentPrompts, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
@@ -150,6 +152,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   // control credential, then reconnects with it. The code leaves the
   // address first, so a refresh never replays a spent code.
   const [paired, setPaired] = useState(false);
+  // A pairing failure stays until dismissed: it is the one notice a
+  // first-run user must be able to re-read while fixing the other device.
+  const [pairError, setPairError] = useState<string | null>(null);
+  const failPairing = (error: unknown): void => {
+    const message = error instanceof Error ? error.message : "pairing failed";
+    setPairError(`Pairing failed: ${message} ${pairingRecoveryHint(message)}`);
+  };
   useEffect(() => {
     const code = pairingCodeFromLocation(window.location.search);
     if (code === null) return;
@@ -159,11 +168,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         rememberControlToken(token);
         client.setControlToken(token);
         setPaired(true);
+        setPairError(null);
         setNotice("Paired with this device.");
       })
-      .catch((error: unknown) =>
-        setNotice(error instanceof Error ? error.message : "pairing failed"),
-      );
+      .catch(failPairing);
   }, [client]);
 
   async function pairWithCode(code: string): Promise<void> {
@@ -172,9 +180,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       rememberControlToken(token);
       client.setControlToken(token);
       setPaired(true);
+      setPairError(null);
       setNotice("Paired with this device.");
     } catch (error: unknown) {
-      setNotice(error instanceof Error ? error.message : "pairing failed");
+      failPairing(error);
     }
   }
 
@@ -573,6 +582,18 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
 
+  // First-run setup, derived from synced state: the guide is a view of
+  // what is already true (model chosen, second device present, first
+  // answer landed), so it agrees on every device without a wizard.
+  const setupFacts: SetupFacts = {
+    modelConfigured: snapshot.modelConfigured,
+    setupGuideDismissed: snapshot.setupGuideDismissed,
+    nodeCount: snapshot.nodes.length,
+    peerCount: snapshot.peers.length,
+    firstTurnDone: snapshot.events.some((event) => event.type === "assistant"),
+    syncing: snapshot.sync !== undefined && !snapshot.sync.upToDate,
+  };
+
   // One quiet update check when the app starts and the daemon answers:
   // an available update earns a banner and a Settings badge, anything
   // else (current, unreachable, still onboarding) stays silent. The
@@ -595,7 +616,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return (
       <OnboardingScreen
         snapshot={snapshot}
-        notice={notice}
+        notice={pairError ?? notice}
         joinCode={joinCode}
         onJoinCodeChange={setJoinCode}
         onCreate={createChain}
@@ -673,8 +694,30 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} keybindings={snapshot.keybindings} />
 
       <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
+        {view === "chat" && setupGuideVisible(setupFacts) ? (
+          <SetupGuide
+            facts={setupFacts}
+            onSetupModel={() => openSettings("providers")}
+            onInviteDevice={() => openSettings("devices")}
+            onDismiss={() => {
+              void client
+                .request<{ ok?: boolean; error?: string }>("setup_guide", { dismissed: true })
+                .then((answer) => {
+                  if (answer.ok !== true) setNotice(answer.error ?? "could not dismiss the setup guide");
+                })
+                .catch(() => setNotice("could not dismiss the setup guide"));
+            }}
+          />
+        ) : null}
         {view === "chat" ? (
           <Conversation
+            emptyHint={
+              snapshot.modelConfigured === false
+                ? "No model is chosen yet, so Roan has nothing to answer with. Pick one in Settings \u2192 Models & keys and paste its key \u2014 it syncs to every device you add, no server or account needed."
+                : snapshot.sync !== undefined && !snapshot.sync.upToDate
+                  ? "Catching up with the chain this device joined \u2014 the history appears here as it arrives."
+                  : null
+            }
             events={visible}
             pending={snapshot.pending}
             node={snapshot.node}
@@ -757,7 +800,14 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       />
 
       <footer className={view === "chat" ? "dock" : "dock dock--hidden"}>
-        {notice !== null ? (
+        {pairError !== null ? (
+          <div className="appnotice appnotice--error" role="alert">
+            <span>{pairError}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setPairError(null)}>
+              ×
+            </button>
+          </div>
+        ) : notice !== null ? (
           <div className="appnotice" role="status">
             <span>{notice}</span>
             <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>

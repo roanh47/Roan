@@ -8,6 +8,7 @@ import { advertiseHosts, resolvePeerBind, type PeerBind } from "./advertise.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import type { DaemonState } from "./control-protocol.js";
 import { encodeJoinCode } from "./control-protocol.js";
+import { modelConfigured } from "./settings.js";
 import type { Identity } from "./identity.js";
 import { peerLinks, peers as peerList } from "./peers.js";
 import { testReport } from "./sync-test.js";
@@ -119,6 +120,8 @@ export function createDaemonState(ctx: DaemonContext): {
     return {
       model: ctx.settings.model,
       provider: ctx.settings.provider,
+      modelConfigured: modelConfigured(ctx.settings),
+      setupGuideDismissed: ctx.settings.setupGuideDismissed,
       theme: ctx.settings.theme,
       fontSize: ctx.settings.fontSize,
       accent: ctx.settings.accent,

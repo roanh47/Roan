@@ -80,6 +80,10 @@ export interface DaemonState {
   };
   readonly model?: string;
   readonly provider?: string;
+  /** A provider/model was chosen (not the untouched first-run default). */
+  readonly modelConfigured?: boolean;
+  /** The synced first-run setup guide dismissal. */
+  readonly setupGuideDismissed?: boolean;
   /** How the app should look: dark, light or system. */
   readonly theme?: "dark" | "light" | "system";
   readonly fontSize?: "small" | "normal" | "large" | "xlarge";
