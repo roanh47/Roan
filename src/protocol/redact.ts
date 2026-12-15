@@ -56,7 +56,19 @@ const SECRET_TOKENS: readonly RegExp[] = [
 ];
 
 /** Query parameters whose value never belongs in a log line. */
-const SENSITIVE_PARAM = /(key|token|secret|password|sig)/i;
+const SENSITIVE_PARAM = /(key|token|secret|password|sig|control|pair)/i;
+
+/**
+ * A sensitive `name=value` pair inside free text — a URL pasted into a
+ * log line or an error (`?control=…`, `?pair=…`, `?token=…`) is how
+ * this project's own credentials would leak, so plain `redact` scrubs
+ * them too, not only `redactUrl`.
+ */
+const SENSITIVE_ASSIGNMENT =
+  /\b(control|pair|token|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|sig)=[^\s&#"']+/gi;
+
+/** JWTs: three base64url segments, the first naming the algorithm. */
+const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 
 let cachedHome: string | undefined;
 
@@ -105,6 +117,11 @@ export function redact(text: string, options: RedactOptions = {}): string {
   for (const pattern of SECRET_TOKENS) {
     out = out.replace(pattern, REDACTED);
   }
+  out = out.replace(JWT, REDACTED);
+  out = out.replace(
+    SENSITIVE_ASSIGNMENT,
+    (_match, name: string) => `${name}=${REDACTED}`,
+  );
 
   for (const pattern of options.extraPatterns ?? []) {
     out = out.replace(toGlobal(pattern), REDACTED);

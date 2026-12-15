@@ -77,7 +77,11 @@ Rules of this list:
   Relay sender/result binding to `event.node`, comprehensive
   private-host SSRF spelling for `web_fetch` (`src/protocol/hosts.ts`),
   plugin id=folder + realpath entry confinement, webhook prompt
-  fence hardening.
+  fence hardening. Log-sink and diagnostics scrubbing via shared
+  `redact` (control/pair/token pairs, JWTs), OpenAI-compat provider
+  error scrub. Residual risks and undecided owner calls recorded in
+  `docs/security.md` section 12. Gate: typecheck, build, 1,483 unit,
+  137 affected source/walking tests, ownership check.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

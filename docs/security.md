@@ -126,9 +126,10 @@ this device, and `/log` serves the daemon's recent stderr from memory.
 **Error messages.** `src/providers/anthropic.ts` and `src/providers/google.ts`
 each keep a one-line `redact`/`scrub` that replaces the configured API key
 literally (`text.split(apiKey).join("[redacted]")`) before an error leaves the
-module. `src/providers/openai-compat.ts` has no equivalent. Any error that
+module; since the round 5 re-audit the OpenAI-compatible adapter does
+the same (literal key plus the shared `redact` shapes). Any error that
 survives that becomes an `error` event via `turn-runner.ts` and is appended to the
-chain, so the provider that does not scrub is the one whose error text can carry
+chain, so an unscrubbed error text is the one that can carry
 key-adjacent material.
 
 **Commits.** `.gitignore` covers `node_modules/`, `dist/`, `*.log` and `.env`.
@@ -405,7 +406,7 @@ control characters.
 | redaction in front of chain appends | `src/protocol/redact.ts` (`redactDeep`) | audit lines and the GitHub connector only |
 | tree-wide secrets scan | `src/tools/secrets-scan.ts` (`scanForSecrets`) | its own test (the content scan is live) |
 | elevation | — | no tool ships; section 10 lists owner options |
-| inbound webhook trigger | `src/webhooks/dispatch.ts` (`handleIncoming`) | no HTTP route calls it |
+| inbound webhook trigger | `src/daemon/webhook-inbound.ts` | `POST /webhook`, HMAC + replay guard, off until a secret is set |
 | rotated file logger | — | deleted round 3; `/log` serves stderr from memory |
 
 **Keys in the chain are the design, not a leak** (section 1): the env carries the
@@ -558,3 +559,57 @@ What the loader does enforce today, without new dependencies:
   its load error, so the consent surface is visible in the app.
 
 That is audit and consent, honestly labelled — not a sandbox.
+
+## 12. Residual risks after the round 5 re-audit
+
+Found, understood, and deliberately not decided here — each needs the
+owner's call or a bigger change than a hardening pass:
+
+- **Chain membership is full trust.** Any peer holding the chain token
+  can append events every device folds: env snapshots (config, hooks,
+  policy), delegations, grants. Sender binding stops attribution
+  spoofing, not a malicious or compromised member. There is no
+  per-device key, revocation, or event signing; removing a node is a
+  tombstone, not a credential rotation — the chain token itself never
+  rotates. Rotating it (and what happens to offline devices) is an
+  owner decision.
+- **Delegations do not expire.** A `run_on_node` request addressed to
+  an offline machine runs when it returns, however old, by design
+  (the request survives disconnect). A freshness cap would change
+  that promise; not taken here. Executor policy still turns `ask`
+  into `allow` for relayed calls — the default-ask posture for
+  relayed work is an owner decision, unchanged.
+- **Plugins run in-process** (section 11) and **elevation does not
+  exist** (section 10). Both unchanged.
+- **Keys travel and rest in plaintext** by design (section 1): env
+  files at `0600`, chain history and exports carry them. A chain
+  copy is as sensitive as the keys. No at-rest encryption.
+- **Event payloads are not redacted before append.** Tool output and
+  error text enter the chain verbatim; the log sink and diagnostics
+  scrub known credential shapes, but `redactDeep` in front of
+  `append` remains unwired because it would also rewrite legitimate
+  file contents the owner asked to read.
+- **DNS rebinding against outbound fetches.** `web_fetch` and the
+  webhook sender judge hostnames by spelling; a public name that
+  resolves to a private address is not re-checked after resolution.
+  Pinning resolved addresses needs a custom agent — not taken here.
+- **The control token in a URL** (`?control=…`, the manual tailnet
+  path) can land in browser history; pairing codes are the preferred
+  path. Any `*.ts.net` origin may attempt pairing redemption or open
+  the socket *with* the token — tailnet membership is treated as
+  semi-trusted, and a hostile tailnet page can burn a pairing code
+  with failed guesses (rate-limited, single-use, five minutes).
+- **Signed webhooks are trusted senders.** The prompt frames the
+  payload as data, but the turn still acts on it with tools under
+  the normal approval rules; whoever holds the inbound secret can
+  start turns. Replay after the freshness window dedupes on the
+  chain event id; the in-memory replay guard evicts oldest-first
+  under flood, with the chain dedupe as the backstop.
+- **MCP server URLs are synced config.** A token is bound to a
+  connection id, not to the URL it was issued for; a chain member
+  who edits the URL to another https host would receive the token
+  on the next connect. Plaintext-http and redirect leaks are closed;
+  origin binding is not.
+- **Same-user processes** can read `secrets/` and the loopback page;
+  the control credential defends against other users, sandboxed
+  apps, websites and tailnet peers, not a compromised owner account.

@@ -19,6 +19,7 @@ import {
 } from "./adapter.js";
 import { effortParams } from "./effort.js";
 import { providerFailure } from "./retry.js";
+import { redact } from "../protocol/redact.js";
 
 /** `id` of this adapter; names the wire protocol, not the vendor. */
 const ADAPTER_ID = "openai-compat";
@@ -213,12 +214,15 @@ export function createOpenAiCompatAdapter(cfg: AdapterConfig): ChatAdapter {
 
       if (!res.ok || !res.body) {
         const text = await res.text().catch(() => "");
-        throw providerFailure(
-          ADAPTER_ID,
-          res.status,
-          text.slice(0, BODY_PREVIEW) || res.statusText,
-          res.headers,
+        // The provider's words can echo the key back; scrub the literal
+        // key and the known credential shapes before this becomes an
+        // error event in the chain (anthropic/google already did).
+        const detail = text.slice(0, BODY_PREVIEW) || res.statusText;
+        const scrubbed = redact(
+          cfg.apiKey ? detail.split(cfg.apiKey).join("[redacted]") : detail,
+          { home: "" },
         );
+        throw providerFailure(ADAPTER_ID, res.status, scrubbed, res.headers);
       }
 
       const state: Stream = { content: "", calls: new Map(), usage: null };
