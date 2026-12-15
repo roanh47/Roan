@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -21,6 +21,11 @@ describe("connection tokens", () => {
       assert.equal(await loadConnectionToken(secrets, "linear"), null);
       await removeConnectionToken(secrets, "github");
       assert.equal(await loadConnectionToken(secrets, "github"), null);
+      // A tombstone, not a deleted file: the removal itself has to sync.
+      const tombstone = JSON.parse(
+        await readFile(path.join(secrets, "mcp", "tokens", "github.json"), "utf8"),
+      ) as Record<string, unknown>;
+      assert.equal(tombstone["token"], null);
       await removeConnectionToken(secrets, "github");
     } finally {
       await rm(secrets, { recursive: true, force: true });

@@ -42,6 +42,7 @@ machine stay apart.
 ├── webhooks.json       outbound webhook config                ── travels
 ├── generate.json       generation providers                   ── travels
 ├── github.json         GitHub connector config                ── travels
+├── web.json            web search/extract providers           ── travels
 ├── secrets/
 │   ├── identity.json   nodeId, chainId, token                 ── stays here
 │   └── control-token   this device's control credential       ── stays here

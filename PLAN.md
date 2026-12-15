@@ -161,7 +161,13 @@ right on every node. There is a split there you shouldn't ignore.
 
 **Everything the owner sets travels in the chain — including the model key.**
 Skills, MCP definitions, tool settings, config, provider keys and sign-ins are
-the env: they travel as ordinary events, just like conversations. They are the
+the env: they travel as ordinary events, just like conversations. That
+includes the built-in GitHub tools token (`github.json`), MCP sign-ins
+(`mcp/tokens/`), the outbound webhook (`webhooks.json`), generation
+providers (`generate.json`) and web providers (`web.json`) — all set on
+Settings screens, never by hand-editing JSON, and legacy per-device
+connector tokens under `secrets/connectors/` are migrated into the env at
+boot (parked aside on join, so a joiner never pushes its own sign-ins up). They are the
 same everywhere, versioned, and reversible, without a second sync mechanism.
 That reverses the original split in this plan ("a key doesn't belong in the
 chain"): a device that cannot call the model cannot run a turn, and a node

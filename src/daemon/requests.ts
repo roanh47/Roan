@@ -23,6 +23,9 @@ import { formatSummary, summarize } from "../chain/summary.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
+import { handleConnectorFrame } from "./connector-frames.js";
+import { parkLegacyConnectors } from "./legacy-connectors.js";
+import { parkEnv } from "../env/park.js";
 import { dirname, join, resolve } from "node:path";
 import { readSessions } from "../chain/sessions.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
@@ -251,6 +254,17 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         };
       }
     } else {
+      // Rule 10: before the chain's env replaces this device's, park the
+      // local env and any legacy connector tokens aside. A joiner adopts;
+      // nothing local is merged or pushed up, now or at a later boot.
+      const parked = await parkEnv({
+        home: paths.home,
+        reason: "joining a chain: local env parked before adopting",
+        logger: { info: log, warn: log },
+      });
+      if (parked !== null) log(`join: local env parked at ${parked.path}`);
+      const parkedLegacy = await parkLegacyConnectors(paths.home);
+      if (parkedLegacy !== null) log(`join: legacy connector tokens parked at ${parkedLegacy}`);
       joined = joinIdentity(parsed.chain, parsed.token);
       await saveIdentity(paths, joined);
     }
@@ -350,6 +364,25 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     reply: (value: unknown) => void,
   ): Promise<void> => {
     try {
+      // Connector config screens (GitHub tools token, webhook, generation):
+      // secrets in, status out, published to the chain at once.
+      const connectorReply = await handleConnectorFrame(kind, data, {
+        home: paths.home,
+        publish: async () => {
+          if (ctx.session === null) return;
+          const current = ctx.session;
+          await publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          });
+        },
+      });
+      if (connectorReply !== null) {
+        reply(connectorReply);
+        return;
+      }
       if (kind === "update_check" || kind === "update_download") {
         // Every platform asks its own release, and the answer is whatever the
         // release really says: no update, an update, or why it could not tell.

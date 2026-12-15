@@ -146,7 +146,7 @@ export function createWebhookTool(loadSettings: () => Promise<WebhookSettings | 
   return {
     name: "send_webhook",
     description:
-      "Send one signed JSON event to the owner's configured webhook (from webhooks.json). " +
+      "Send one signed JSON event to the owner's configured webhook (Settings, under Integrations). " +
       "Reports the HTTP status; a network failure is an error, not a silent success.",
     parameters: {
       type: "object",
@@ -160,10 +160,10 @@ export function createWebhookTool(loadSettings: () => Promise<WebhookSettings | 
       const event = required(args, "event");
       const settings = await loadSettings();
       if (settings === null || typeof settings.url !== "string" || settings.url.trim() === "") {
-        throw new Error("no webhook configured: add { \"outbound\": { \"url\", \"secret\" } } to webhooks.json");
+        throw new Error("no webhook configured: add one in Settings, under Integrations");
       }
       if (typeof settings.secret !== "string" || settings.secret === "") {
-        throw new Error("webhook secret is missing in webhooks.json");
+        throw new Error("the webhook secret is missing: set one in Settings, under Integrations");
       }
       const delivery = await sendWebhook(
         settings.url.trim(),
@@ -237,7 +237,7 @@ export function createGithubTools(loadSettings: () => Promise<GithubSettings | n
   const token = async (): Promise<string> => {
     const settings = await loadSettings();
     if (settings === null || typeof settings.token !== "string" || settings.token.trim() === "") {
-      throw new Error("no GitHub token: add { \"token\": \"...\" } to github.json");
+      throw new Error("no GitHub token: add one in Settings, under Connections (GitHub tools)");
     }
     return settings.token.trim();
   };

@@ -57,8 +57,8 @@ that do not share state — that this design deliberately avoids having.
   there are no separate agents to address.
 - **Read-only integrations.** `src/connectors/github.ts` reads issues and files
   through the REST API, live as the `github_issues`/`github_file` tools. It is
-  a tool, not a peer. (Its token still sits under `secrets/connectors/`, which
-  is a known rule-9 exception to fix, not the design.)
+  a tool, not a peer. Its token is synced config (`github.json`, set on the
+  Connections screen under "GitHub tools (built-in)"), like every sign-in.
 
 The difference matters: a webhook is a *trigger into* an existing chain with a
 shared secret; A2A is a *peer protocol* with identity, capability discovery and a

@@ -13,6 +13,7 @@ import { readNodes } from "../chain/nodes.js";
 import { runTurn } from "./turn-runner.js";
 import { createChartTool, createGenerationTool, createGithubTools, createResearchTool, createWebhookTool } from "./integration-tools.js";
 import { loadGenerateConfig } from "../generate/config.js";
+import { loadGithubToken, loadWebhookSettings } from "./connector-config.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { adoptEnvEvent } from "./env-sync.js";
@@ -41,7 +42,6 @@ import { chat } from "../provider.js";
 import { type Policy } from "../tools/policy.js";
 import { setFullDiskAccess } from "../tools.js";
 import { randomUUID as uuid } from "node:crypto";
-import { readFile as readFileAsync } from "node:fs/promises";
 import { runHooks, type HookConfig } from "../hooks/run.js";
 import { hooksStatus, loadTrustedHooks } from "../hooks/trust.js";
 import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
@@ -483,29 +483,13 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
             : sendDeviceRequest(node, command, ctx.session.identity.chainId),
         wait: waitDeviceResult,
       }),
+      // The GitHub tools token and the outbound webhook are synced config
+      // the owner sets on a screen (Settings); read at call time.
       ...createGithubTools(async () => {
-        try {
-          const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "github.json"), "utf8"));
-          const value = (raw as { token?: unknown } | null)?.token;
-          return { ...(typeof value === "string" ? { token: value } : {}) };
-        } catch {
-          return null;
-        }
+        const token = await loadGithubToken(paths.home);
+        return token === null ? null : { token };
       }),
-      createWebhookTool(async () => {
-        try {
-          const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "webhooks.json"), "utf8"));
-          const outbound = (raw as { outbound?: unknown } | null)?.outbound;
-          if (typeof outbound !== "object" || outbound === null) return null;
-          const record = outbound as { url?: unknown; secret?: unknown };
-          return {
-            ...(typeof record.url === "string" ? { url: record.url } : {}),
-            ...(typeof record.secret === "string" ? { secret: record.secret } : {}),
-          };
-        } catch {
-          return null;
-        }
-      }),
+      createWebhookTool(() => loadWebhookSettings(paths.home)),
       // Recall: the agent looks up what was said and learned before, itself.
       createMemorySearchTool((query, limit) => {
         if (ctx.session === null) return [];

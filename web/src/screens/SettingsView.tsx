@@ -7,6 +7,8 @@ import { CheckpointsPanel } from "../panels/CheckpointsPanel.js";
 import { CommandsPanel } from "../panels/CommandsPanel.js";
 import { ComputerUsePanel } from "../panels/ComputerUsePanel.js";
 import { ConnectionsPanel } from "../panels/ConnectionsPanel.js";
+import { GeneratePanel } from "../panels/GeneratePanel.js";
+import { WebhookPanel } from "../panels/WebhookPanel.js";
 import { GitPage } from "./GitPage.js";
 import { HooksPanel } from "../panels/HooksPanel.js";
 import { PluginsPanel } from "../panels/PluginsPanel.js";
@@ -105,6 +107,11 @@ export function SettingsView({
         <VoicePanel client={client} onSaved={onVoiceSaved} />
       ) : page === "connections" ? (
         <ConnectionsPanel client={client} />
+      ) : page === "integrations" ? (
+        <>
+          <WebhookPanel client={client} />
+          <GeneratePanel client={client} />
+        </>
       ) : page === "computer" ? (
         <ComputerUsePanel
           client={client}

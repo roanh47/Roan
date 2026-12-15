@@ -21,7 +21,7 @@ elevation (deleted round 3, section 10 options).
 The env is the part of `~/.Roan` that goes into the chain: the root files
 (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `MEMORY.md`, `config.json`,
 `cron.json`, `hooks.json`, `providers.json`, `policy.json`, `webhooks.json`,
-`generate.json`, `github.json`) plus everything under `memory/`, `skills/`, `mcp/` and
+`generate.json`, `github.json`, `web.json`) plus everything under `memory/`, `skills/`, `mcp/` and
 `imported/`. That list is
 `ENV_ROOT_FILES`/`ENV_ROOT_DIRS` in `src/env/types.ts`, and it is exhaustive: the
 comment there says `secrets/`, `workspace/` and `synced-workspace/` are never
@@ -29,6 +29,24 @@ read, written or moved by anything in `src/env/`, and `collectEnvEntries` in
 `src/env/pack.ts` walks only those two lists. The daemon publishes this snapshot
 every ten seconds when it changed (`publishEnv` in `src/daemon/env-sync.ts`,
 started by `main.ts`), so the env really does travel now.
+
+Token-bearing env files (`config.json`, `providers.json`, `github.json`,
+`webhooks.json`, `generate.json`, `mcp/tokens/**`) are written owner-only
+(`0600`, chmod after write) when a snapshot is applied, and a loose one is
+tightened even by a no-op apply. An older snapshot that does not mention a
+token file — or mentions it without the secret — never deletes the local
+secret; removal is an explicit `null` tombstone written by the remove
+screens, so deleting a token file by hand is best-effort only and a peer
+that still holds it will republish it (`src/env/preserve-secrets.ts`).
+
+Legacy connector tokens under `secrets/connectors/` (older versions) are
+migrated into the synced env at boot on a device that already belongs to a
+chain — `github` into `github.json`, the rest into `mcp/tokens/` when that
+connection exists — publishing before the legacy file is deleted. A
+conflicting or malformed file is reported by name and left in place.
+Joining a chain parks them aside instead (rule 10), so a joiner never
+pushes its old sign-ins into the chain it adopts
+(`src/daemon/legacy-connectors.ts`).
 
 `secrets/` is where the per-machine material lives. `src/daemon/paths.ts` puts
 `identity.json` at `~/.Roan/secrets/identity.json`, and `saveIdentity` in

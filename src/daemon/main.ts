@@ -34,6 +34,8 @@ import { setAgentHome, setFullDiskAccess } from "../tools.js";
 import { MiniRegistry } from "./mini-registry.js";
 import { placesPrompt } from "../context/places.js";
 import { loadConnectionSignIn, loadConnectionToken, saveConnectionSignIn } from "./connection-tokens.js";
+import { hasLegacyConnectors, migrateLegacyConnectors } from "./legacy-connectors.js";
+import { mcpServersFromEvents } from "../chain/gates.js";
 import { refreshToken } from "../mcp/oauth.js";
 import { settingsGrantStore } from "../computer/synced-grants.js";
 import { createLinuxDriver } from "../computer/driver-linux.js";
@@ -84,14 +86,14 @@ async function main(): Promise<void> {
   const migration = await migrateLegacyHome(paths);
   // The chain database moves into `state/` once, before anything opens it:
   // `workspace/` becomes the agent's desk instead of a bookkeeping floor.
-  // The web section (<home>/web.json) is per machine and read at call time:
+  // The web section (<home>/web.json) is synced config, read at call time:
   // the tools never cache it, so a provider change applies on the next call.
   setWebConfigSource(() => loadWebConfig(paths.home));
   // Bundled plugins now, home plugins (<home>/plugins/<id>/plugin.json) after.
   // A broken plugin is reported and skipped; boot never depends on one.
   await loadPlugins(paths.home);
-  // Image/video/music providers are plugins too; the tool reads the config of
-  // this machine at call time, so a change applies without a restart.
+  // Image/video/music providers are plugins too; the tool reads the synced
+  // config at call time, so a change applies without a restart.
   loadBundledGenerationPlugins(generationRegistry);
   setGenerateConfigSource(() => loadGenerateConfig(paths.home, ctx.settings.apiKey));
   const stateSplit = await migrateStateSplit(paths);
@@ -369,11 +371,38 @@ async function main(): Promise<void> {
   // Both loops start here, after their definitions, for a chain that already exists.
   if (ctx.session !== null) {
     await env.startEnvLoop();
+    // Legacy connector tokens out of secrets/ into the synced env (rule 9).
+    // Only at boot on a device that already belongs to the chain, and after
+    // the env loop's first adopt, so a migrated token never overwrites a
+    // newer chain copy; joining parks them aside instead (rule 10).
+    const current = ctx.session;
+    await migrateLegacyConnectors({
+      home: paths.home,
+      connectionIds: new Set(
+        mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)).map(
+          (server) => server.id,
+        ),
+      ),
+      publish: async () => {
+        await publishEnv({
+          store: current.store,
+          chain: current.identity.chainId,
+          node: current.identity.nodeId,
+          home: paths.home,
+        });
+      },
+      log,
+    }).catch((error: unknown) => log("legacy connectors: " + String(error)));
     await workspace.startWorkspaceLoop();
     // The first cron tick runs after the turn helpers above are wired.
     setTimeout(() => {
       void cron.startCron().catch((error: unknown) => log("cron: " + String(error)));
     }, 3_000);
+  } else if (await hasLegacyConnectors(paths.home)) {
+    // No chain yet: migrating now would push local sign-ins into whichever
+    // chain is joined next. Joining parks them; creating seeds them at the
+    // next boot's migration.
+    log("legacy connectors: tokens in secrets/connectors/ left alone until this device has a chain");
   }
   // One-time pairing codes for a second browser: minted through an
   // authenticated frame, redeemed once at POST /pair.
