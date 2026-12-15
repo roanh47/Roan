@@ -251,16 +251,49 @@ test("connect() reports an unreachable control port as connect_failed", async ()
 });
 
 test("close() rejects a request that is still waiting", async () => {
-  await withFakeDaemon({}, async ({ url }) => {
+  await withFakeDaemon({}, async ({ url, frames }) => {
     const client = connect(url, { timeoutMs: 5_000 });
     const pending = client.request("goal", { text: "ship it" });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Wait until the frame is on the wire, not for a guessed delay: under
+    // load 50ms is not always enough for the handshake, and closing during
+    // it is the next test, not this one.
+    await waitForFrames(frames, 1);
     client.close();
     await assert.rejects(pending, (error: unknown) => {
       assert.ok(error instanceof ControlClientError);
       assert.equal(error.code, "closed");
       return true;
     });
+  });
+});
+
+test("close() during the handshake rejects as closed, not connect_failed", async () => {
+  // A socket that never opens; closing it reports an error first, the way a
+  // real WebSocket does when closed while CONNECTING. The caller's close is
+  // the reason the request failed, whatever the socket says afterwards.
+  const client = connect("ws://127.0.0.1:1/", {
+    timeoutMs: 5_000,
+    socket: () => {
+      const fake = {
+        readyState: 0,
+        send: (): void => undefined,
+        close: (): void => {
+          queueMicrotask(() => fake.onerror?.(new Error("closed while connecting")));
+        },
+        onopen: null,
+        onclose: null,
+        onerror: null,
+        onmessage: null,
+      };
+      return fake;
+    },
+  });
+  const pending = client.request("goal", { text: "ship it" });
+  client.close();
+  await assert.rejects(pending, (error: unknown) => {
+    assert.ok(error instanceof ControlClientError);
+    assert.equal(error.code, "closed");
+    return true;
   });
 });
 

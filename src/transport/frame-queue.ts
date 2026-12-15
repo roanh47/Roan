@@ -75,12 +75,16 @@ export class BoundedFrameQueue<T> implements AsyncIterableIterator<T> {
   fail(error: Error): void {
     if (this.finished) return;
     this.finished = true;
+    let rejectedWaiter = false;
     while (true) {
       const waiter = this.waiters.shift();
       if (waiter === undefined) break;
       waiter.reject(error);
+      rejectedWaiter = true;
     }
-    this.pendingError = error;
+    // The error surfaces once: if a waiting reader already took it, later
+    // reads are done — not a second rejection of the same failure.
+    if (!rejectedWaiter) this.pendingError = error;
   }
 
   return(): Promise<IteratorResult<T>> {

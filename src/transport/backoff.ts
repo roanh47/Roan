@@ -20,10 +20,19 @@ export function createBackoff(options: BackoffOptions = {}): Backoff {
   const max = options.maxDelayMs ?? 30_000;
   const factor = options.factor ?? 2;
   const jitter = options.jitter ?? 0.2;
-  if (initial <= 0 || max < initial || factor <= 1) {
+  // NaN slips past every comparison below and Infinity would hand setTimeout
+  // a delay it clamps to 1ms, so finiteness is part of validity.
+  if (
+    !Number.isFinite(initial) ||
+    !Number.isFinite(max) ||
+    !Number.isFinite(factor) ||
+    initial <= 0 ||
+    max < initial ||
+    factor <= 1
+  ) {
     throw new Error("invalid backoff options: need 0 < initial <= max and factor > 1");
   }
-  if (jitter < 0 || jitter > 1) {
+  if (!Number.isFinite(jitter) || jitter < 0 || jitter > 1) {
     throw new Error("invalid backoff options: jitter must be between 0 and 1");
   }
 
