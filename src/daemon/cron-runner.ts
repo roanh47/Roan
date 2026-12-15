@@ -8,6 +8,12 @@ import type { DaemonContext } from "./context.js";
 export interface CronDeps {
   startSession: (title?: string) => string | null;
   runMessage: (text: string, wanted?: string) => Promise<void>;
+  /**
+   * The backup scheduler rides this tick instead of owning a timer.
+   * It runs even when no cron job exists, and its failure never
+   * blocks a scheduled turn.
+   */
+  backupTick?: () => Promise<unknown>;
 }
 
 /** The thirty-second schedule tick. */
@@ -49,6 +55,7 @@ export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner
 
   const tickCron = async (): Promise<void> => {
     if (ctx.session === null) return;
+    await deps.backupTick?.().catch((error: unknown) => ctx.log("backup: " + String(error)));
     const current = ctx.session;
     const loaded = await loadCron(ctx.paths.home);
     if (loaded.length === 0) return;

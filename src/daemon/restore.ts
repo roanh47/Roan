@@ -1,16 +1,21 @@
 import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileAtomicSync } from "../chain/atomic-file.js";
 import { exportChain, importChain } from "../chain/export.js";
+import { verifyBackup, writeExportManifest } from "./backup-verify.js";
 import { EventStore } from "../chain/store.js";
 import { loadIdentity, newIdentity, saveIdentity, type Identity } from "./identity.js";
 import type { RoanPaths } from "./paths.js";
 
 /**
- * Restoring a chain backup (the JSONL `export` writes) over this device.
+ * Restoring a backup over this device: a bundle folder (chain + config +
+ * manifest), a chain export with its sidecar manifest, or a legacy plain
+ * JSONL export.
  *
  * Data safety first, in this order:
- * 1. The backup is validated whole by importing it into a throwaway store —
- *    a malformed line refuses before anything on disk moves.
+ * 1. The backup is verified whole — checksums and manifest facts when a
+ *    manifest exists, chain structure always — and imported into a
+ *    throwaway store. Any mismatch refuses before anything on disk moves.
  * 2. The current chain is parked aside (rule 10 spirit): a JSONL export of it
  *    under `exports/`, and the identity + database files renamed with a
  *    timestamp. Nothing is deleted; a restore is undoable with file moves.
@@ -33,22 +38,12 @@ export interface RestoreResult {
   readonly parkedBackup: string | null;
   readonly parkedIdentity: string | null;
   readonly parkedDatabase: string | null;
-}
-
-/** The chain id a backup names, when every line agrees on one. */
-function backupChainId(path: string): string | null {
-  const text = readFileSync(path, "utf8");
-  let chain: string | null = null;
-  for (const line of text.split("\n")) {
-    if (line.trim().length === 0) continue;
-    const parsed = JSON.parse(line) as { chain?: unknown };
-    if (typeof parsed.chain !== "string" || parsed.chain.length === 0) return null;
-    if (chain === null) chain = parsed.chain;
-    else if (chain !== parsed.chain) {
-      throw new Error("backup holds more than one chain; refusing to guess which to restore");
-    }
-  }
-  return chain;
+  /** The config that was current, parked when the bundle brought its own. */
+  readonly parkedConfig: string | null;
+  readonly configRestored: boolean;
+  /** How the backup proved itself: bundle / export manifest / legacy. */
+  readonly verifiedKind: "bundle" | "export" | "legacy";
+  readonly sessions: number;
 }
 
 function freeName(dir: string, name: string, stamp: string): string {
@@ -67,21 +62,20 @@ export async function restoreChainBackup(
   current: { readonly store: EventStore; readonly identity: Identity } | null,
   now = Date.now(),
 ): Promise<RestoreResult> {
-  if (!existsSync(backupPath)) {
-    throw new Error(`no backup file at ${backupPath}`);
-  }
-  // 1. Validate the whole backup before touching disk.
+  // 1. Verify the whole backup before touching disk: manifest checksums
+  // when present, chain structure always, then a probe import.
+  const verified = verifyBackup(backupPath);
   const probe = EventStore.open(":memory:");
   let counts: { imported: number; skipped: number };
   try {
-    counts = importChain(probe, "restore-probe", backupPath);
+    counts = importChain(probe, "restore-probe", verified.chainPath);
   } finally {
     probe.close();
   }
   if (counts.imported === 0) {
     throw new Error("backup holds no events; refusing to replace the chain with an empty one");
   }
-  const chainId = backupChainId(backupPath) ?? current?.identity.chainId ?? newIdentity().chainId;
+  const chainId = verified.chainId ?? current?.identity.chainId ?? newIdentity().chainId;
 
   const stamp = new Date(now).toISOString().replace(/[:.]/g, "-");
   // 2. Park the current state aside: an export a person can re-import, plus
@@ -90,10 +84,12 @@ export async function restoreChainBackup(
   if (current !== null) {
     parkedBackup = join(paths.home, "exports", `parked-before-restore-${stamp}.jsonl`);
     exportChain(current.store, current.identity.chainId, parkedBackup);
+    writeExportManifest(parkedBackup, current.identity.chainId, now);
   }
   const existingIdentity = await loadIdentity(paths).catch(() => null);
   let parkedIdentity: string | null = null;
   let parkedDatabase: string | null = null;
+  let parkedConfig: string | null = null;
   const parkedFiles: { from: string; to: string }[] = [];
   const park = (live: string, dir: string, name: string): string | null => {
     if (!existsSync(live)) return null;
@@ -110,6 +106,11 @@ export async function restoreChainBackup(
       if (suffix === "") parkedDatabase = parked;
     }
     parkedIdentity = park(paths.identityFile, paths.secrets, "identity.json");
+    // The bundle's config replaces the current one only after the current
+    // one is parked beside it, under the same timestamp.
+    if (verified.configPath !== null) {
+      parkedConfig = park(paths.configFile, paths.home, "config.json");
+    }
   } catch (error) {
     for (const file of parkedFiles.reverse()) {
       if (existsSync(file.to)) renameSync(file.to, file.from);
@@ -133,7 +134,11 @@ export async function restoreChainBackup(
     await saveIdentity(paths, identity);
     const store = EventStore.open(paths.database);
     try {
-      const result = importChain(store, chainId, backupPath);
+      const result = importChain(store, chainId, verified.chainPath);
+      if (verified.configPath !== null) {
+        // Atomic, owner-only: the config carries the model key.
+        writeFileAtomicSync(paths.configFile, readFileSync(verified.configPath));
+      }
       return {
         chainId,
         imported: result.imported,
@@ -141,6 +146,10 @@ export async function restoreChainBackup(
         parkedBackup,
         parkedIdentity,
         parkedDatabase,
+        parkedConfig,
+        configRestored: verified.configPath !== null,
+        verifiedKind: verified.kind,
+        sessions: verified.sessions,
       };
     } finally {
       store.close();
@@ -149,6 +158,7 @@ export async function restoreChainBackup(
     // 4. Roll back: the parked state goes home, the half-restored files go.
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${paths.database}${suffix}`, { force: true });
     rmSync(paths.identityFile, { force: true });
+    if (verified.configPath !== null) rmSync(paths.configFile, { force: true });
     for (const file of parkedFiles.reverse()) {
       if (existsSync(file.to)) renameSync(file.to, file.from);
     }

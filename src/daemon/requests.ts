@@ -59,6 +59,7 @@ import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
 import { exportChain } from "../chain/export.js";
 import { inboundWebhookStatus, removeInboundSecret, setInboundSecret } from "../webhooks/config.js";
 import { restoreChainBackup } from "./restore.js";
+import { verifyBackup, writeExportManifest } from "./backup-verify.js";
 import { importSession, parseSessionImport } from "../chain/import-session.js";
 import { homedir } from "node:os";
 import { isPermissionMode } from "../tools/permission-mode.js";
@@ -96,6 +97,8 @@ import type { ComputerDriver } from "../computer/actions.js";
 import type { GrantStore } from "../computer/grant.js";
 import type { RemoveOutcome } from "./control.js";
 import type { CronRunner } from "./cron-runner.js";
+import type { BackupRunner } from "./backup-runner.js";
+import { parseBackupPatch } from "./backup-settings.js";
 import type { EnvSync } from "./env-sync.js";
 import type { Replication } from "./replication.js";
 import type { Turns } from "./turns.js";
@@ -126,6 +129,7 @@ export interface ControlDeps
   readonly workspace: WorkspaceSync;
   readonly replication: Replication;
   readonly cron: CronRunner;
+  readonly backup: BackupRunner;
   readonly stopDaemon: (reason: string) => Promise<void>;
   readonly memory: MemoryStore;
   readonly skills: SkillLibrary;
@@ -188,6 +192,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     workspace,
     replication,
     cron,
+    backup,
     stopDaemon,
     memory,
     skills,
@@ -1217,6 +1222,11 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         if (what === "chain") {
           const path = join(exports, `chain-${stamp}.jsonl`);
           const result = exportChain(current.store, current.identity.chainId, path);
+          // The sidecar manifest (sha256, count, head, sessions) is written
+          // and the pair verified by reading it back before we call this an
+          // export: a backup nobody checked is a hope, not a backup.
+          const manifestPath = writeExportManifest(path, current.identity.chainId);
+          const verified = verifyBackup(path);
           // The download window, when the owner opened it: a second copy in
           // the Android download map, where a phone can share it.
           const window = join(dirname(paths.home), "downloads");
@@ -1225,11 +1235,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             try {
               shared = join(window, `roan-chain-${stamp}.jsonl`);
               await copyFile(path, shared);
+              await copyFile(manifestPath, `${shared}.manifest.json`);
             } catch {
               shared = null;
             }
           }
-          reply({ ok: true, path, shared, count: result.count });
+          reply({ ok: true, path, shared, count: result.count, manifestPath, verified: true, sessions: verified.sessions, sha256: verified.manifest?.files[0]?.sha256 ?? null });
           return;
         }
         const known = readSessions(allEvents).all.some((entry) => entry.id === what);
@@ -1278,6 +1289,35 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }
         }
         reply({ ok: true, path, html: htmlPath, shared, count: 1 });
+        return;
+      }
+      if (kind === "backup_settings" || kind === "backup_status" || kind === "backup_now") {
+        // The schedule is a synced setting; the bundles are this device's
+        // own copies. Without fields this is a question; with fields the
+        // schedule is saved and published like every setting (rule 9).
+        if (kind === "backup_now") {
+          try {
+            const info = backup.backupNow();
+            reply({ ok: true, ...info, status: backup.status() });
+          } catch (error) {
+            reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (kind === "backup_settings" && (data["enabled"] !== undefined || data["schedule"] !== undefined || data["keep"] !== undefined)) {
+          try {
+            const patch = parseBackupPatch({
+              ...(data["enabled"] !== undefined ? { enabled: data["enabled"] } : {}),
+              ...(data["schedule"] !== undefined ? { schedule: data["schedule"] } : {}),
+              ...(data["keep"] !== undefined ? { keep: data["keep"] } : {}),
+            });
+            await saveShared({ backup: patch });
+          } catch (error) {
+            reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+        }
+        reply({ ok: true, ...backup.status() });
         return;
       }
       if (kind === "restore_backup") {
@@ -1757,16 +1797,28 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         if (ctx.session !== null) {
           const current = ctx.session;
           const report = verifyStore(current.store, current.identity.chainId);
+          const sqliteProblems = current.store.integrity();
           chainCheck = {
-            ok: report.ok,
+            ok: report.ok && sqliteProblems.length === 0,
             count: report.count,
             head: report.head,
-            problems: report.problems.map((problem) => `${problem.code} at seq ${String(problem.seq)}`),
+            problems: [
+              ...report.problems.map((problem) => `${problem.code} at seq ${String(problem.seq)}`),
+              ...sqliteProblems.map((problem) => `sqlite: ${problem}`),
+            ],
           };
           summaryLines = formatSummary(
             summarize(current.store.read(current.identity.chainId, 1, 100_000)),
           );
         }
+        const backupStatus = backup.status();
+        const backupLines = [
+          `backup: ${backupStatus.enabled ? `scheduled (${backupStatus.schedule}, keep ${String(backupStatus.keep)})` : "scheduled backups off"}` +
+            `, ${String(backupStatus.count)} bundle(s) on this device` +
+            (backupStatus.latest === null
+              ? ", none yet"
+              : `, latest ${backupStatus.latest.createdAt} (${String(backupStatus.latest.count)} events)`),
+        ];
         const checkLines =
           chainCheck === null
             ? ["chainCheck: no chain on this device yet"]
@@ -1780,7 +1832,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           health,
           diagnostics,
           chainCheck,
-          text: [formatDiagnostics(diagnostics), ...checkLines].join("\n"),
+          backup: backupStatus,
+          text: [formatDiagnostics(diagnostics), ...checkLines, ...backupLines].join("\n"),
         });
         return;
       }

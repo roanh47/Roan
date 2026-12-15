@@ -30,6 +30,7 @@ import {
 } from "./model-prefs.js";
 import { isPermissionMode, type PermissionMode } from "../tools/permission-mode.js";
 import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
+import { parseBackupPatch, type BackupSettings } from "./backup-settings.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -62,6 +63,7 @@ const SETTINGS_KEYS = [
   "permissionMode",
   "keybindings",
   "setupGuideDismissed",
+  "backup",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -107,6 +109,8 @@ export interface SettingsPatch {
   /** The whole override map; the caller merges one action at a time. */
   keybindings?: KeybindingOverrides;
   setupGuideDismissed?: boolean;
+  /** Partial backup schedule; merged over the current one. */
+  backup?: Partial<BackupSettings>;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -215,6 +219,10 @@ function parsePatch(input: unknown): SettingsPatch {
       patch.keybindings = parseKeybindings(value);
       continue;
     }
+    if (key === "backup") {
+      patch.backup = parseBackupPatch(value);
+      continue;
+    }
     if (key === "permissionMode") {
       if (!isPermissionMode(value)) throw new Error("permissionMode must be ask, accept-edits or open");
       patch.permissionMode = value;
@@ -294,10 +302,11 @@ async function writeAtomically(file: string, contents: string): Promise<void> {
 export async function saveSettings(paths: RoanPaths, input: unknown): Promise<Settings> {
   const patch = parsePatch(input);
   const current = await loadSettings(paths);
-  const { access: accessPatch, ...flat } = patch;
+  const { access: accessPatch, backup: backupPatch, ...flat } = patch;
   const next: Settings = {
     ...current,
     ...flat,
+    backup: { ...current.backup, ...backupPatch },
     // A patch may carry only one access flag; merge instead of replacing the
     // whole object so a later capability does not reset an earlier one.
     access: { fullDisk: accessPatch?.fullDisk ?? current.access.fullDisk },

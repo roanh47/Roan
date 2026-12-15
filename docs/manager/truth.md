@@ -59,6 +59,12 @@ Rules of this list:
   non-retryable wrap). Gate: typecheck, build, 1,476 unit, 170 source,
   331 web, web build, ownership check (681 files). Not pushed. Real
   first run on a phone/laptop and a real school network unverified.
+- Round 5 batch C on `r5-c` (2026-12-15, data safety): gate typecheck,
+  build, 1,492 unit, 171 source, 6 integration (1 skipped: conflict
+  semantics, owner decision), 320 web, web build, ownership check
+  (690 files). One integration run flaked on daemon-start timeout under
+  load and passed on rerun; a fresh-home daemon smoke printed its
+  waiting line. Not pushed.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
@@ -882,3 +888,54 @@ Every new setting is synced (rule 9); no new dependency.
 - Installable CLI bin: pack → install → `roan --help` verified; the
   unhandled `restore` verb fixed. Flagged: AGENTS.md 'one interface'
   vs ledger S10 — CLI stays secondary, owner to confirm shipping.
+### Round 5 batch C on `r5-c` (2026-12-15, data safety, not yet merged)
+
+- Verified backup bundles: `backups/backup-<stamp>/` with `chain.jsonl` +
+  `config.json` + `manifest.json` (chain id, count, head, sessions, SHA-256
+  + bytes per file), built in a temp folder, verified by reading back
+  before and after the rename into place, owner-only 0700/0600 (the bundle
+  carries the config key). Chain export writes a sidecar manifest and
+  verifies the pair on export; restore accepts a bundle, a manifested
+  export, or a legacy plain JSONL (structural verify always, checksum when
+  a manifest exists), refuses any mismatch before anything moves, parks
+  the current config when the bundle brings one, and restores it
+  atomically. Chain exports are atomic writes. Proof:
+  `src/daemon/backup-bundle.test.ts` (create/verify, tampered chain/config/
+  manifest refused, sidecar + legacy, prune, bundle restore of
+  chain/sessions/config, tampered restore moves nothing),
+  `src/daemon/restore.test.ts`. Restore on Windows with the db open remains
+  unverified, as before.
+- Scheduled backups: synced `backup` setting (default on, `daily 03:30`,
+  keep 7; repeating cron rhythms only, one-shot refused, only a literal
+  `false` disables) in `src/daemon/backup-settings.ts`, scheduler riding
+  the cron runner's 30s tick (`backupTick` in `src/daemon/cron-runner.ts`,
+  `src/daemon/backup-runner.ts`; no chain claim — every device backs up
+  its own copy, newest bundle is the last-run record, catch-up is one
+  bundle, retention prunes only readable bundles). Frames
+  `backup_settings`/`backup_status`/`backup_now`; Backups card on
+  Settings → Sync with schedule presets, keep count, latest bundle and
+  the treat-as-secret warning; settings search deep items. Proof:
+  `src/daemon/backup-runner.test.ts` (parse/patch/due/round-trip, tick
+  first/wait/due/manual/prune/off), `web/src/panels/BackupCard.test.tsx`.
+  Cross-device arrival of the schedule is the ordinary env sync,
+  unverified on two devices here; a very large chain's first-tick bundle
+  cost is unmeasured.
+- Corrupted-store recovery: boot sweeps partial-write temp files into
+  `state/quarantine/<stamp>/`, opens `chain.db` with SQLite
+  `integrity_check` (`EventStore.integrity`) + `verifyStore`, and recovers
+  a missing/zero-byte/truncated/corrupt/empty-under-identity database
+  from the newest verified bundle or manifested export for the same
+  chain; with no verified backup it refuses to start (never silent
+  empty) naming the quarantine and the peer-resync/bundle ways back.
+  Corrupt `config.json` is quarantined and restored from the chain env
+  snapshot, then the bundle; `loadSettings` throws on corrupt config
+  instead of returning defaults. `cron.json` saves atomically. Doctor
+  reports backup state + SQLite problems. Proof:
+  `src/daemon/recovery.test.ts` (healthy, garbage/truncated/missing/
+  zero-byte db, manifested-export source, refuse-without-backup twice,
+  config from chain/bundle/refuse, loadSettings, partial sweep),
+  `tests/walking-backup.test.ts` (drill: schedule frame → backup_now →
+  move on → tampered bundle refused → restore → chain/sessions/config
+  verified on disk; export sidecar). Unverified: recovery when the db
+  file is locked open by another process on Windows, and a real
+  peer-resync rejoin after quarantine (guidance only, existing join).

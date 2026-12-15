@@ -9,7 +9,7 @@ interface RestoreAnswer {
 }
 
 /**
- * Restore a chain backup (the JSONL the export button writes), or import one
+ * Restore a backup bundle folder, a chain export, or import one
  * exported conversation. Restore replaces this device's chain, so it has a
  * confirm step that says exactly what happens: the current chain is parked
  * aside first (nothing deleted), then Roan restarts into the restored chain.
@@ -71,13 +71,14 @@ export function RestoreCard({ client }: { client: ChainClient }): ReactElement {
         <h2 className="panel__title">Restore &amp; import</h2>
       </header>
       <p className="panel__sub">
-        Restore replaces this device&apos;s chain with a chain backup file (the JSONL from
-        &quot;Export the whole chain&quot;). The current chain is parked aside first — exported
+        Restore replaces this device&apos;s chain with a backup bundle folder from the Backups
+        card above, or a chain export file. The backup is verified against its manifest checksum
+        first, and a changed or truncated one is refused. The current chain is parked aside first — exported
         and archived under a timestamp, never deleted — and Roan restarts into the restored
         chain. Other devices keep the chain they have; a restored chain is its own.
       </p>
       <label className="panel__label" htmlFor="restore-path">
-        Chain backup file on this device
+        Backup bundle folder or chain file on this device
       </label>
       <input
         id="restore-path"
@@ -87,7 +88,7 @@ export function RestoreCard({ client }: { client: ChainClient }): ReactElement {
           setPath(event.target.value);
           setConfirming(false);
         }}
-        placeholder="~/…/exports/chain-….jsonl"
+        placeholder="~/…/backups/backup-… or ~/…/exports/chain-….jsonl"
       />
       {confirming ? (
         <div className="panel__leave">

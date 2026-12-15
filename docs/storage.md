@@ -116,13 +116,54 @@ own database. That is how two devices are simulated without a second device.
 
 ## Backup and restore
 
-Settings → Sync exports the whole chain as JSONL, and the Restore card there
-(or `roan restore <backup.jsonl>`) brings one back. Restore validates the
-whole backup first, parks the current chain aside — a JSONL export under
-`exports/parked-before-restore-<stamp>.jsonl` plus the identity and database
-renamed with a timestamp, nothing deleted — then imports into a fresh empty
-chain (the empty-chain guard is what makes that safe) and restarts the
-daemon. The restored chain keeps the backup's chain id; this device keeps
-its node id, and the peer token only when the backup is the same chain.
-Other devices are untouched. One exported conversation (markdown or JSONL)
-imports separately, as a new chat in the current chain.
+A backup bundle is one folder under `backups/` (`backup-<stamp>/`) holding
+`chain.jsonl`, `config.json` and `manifest.json` — the manifest records the
+chain id, event count, head, session count and a SHA-256 plus byte count per
+file. A bundle is built in a temp folder, verified whole by reading it back
+(checksums, manifest facts, chain structure), and only then renamed into
+place. Bundles are owner-only (0700/0600): the chain carries the env and the
+config carries the model key (rule 7), so a bundle is a secret. Backups are
+local to this device; every device keeps its own copy.
+
+Backups are scheduled by default (`backup` in the synced config: on,
+`daily 03:30`, keep the newest 7). The schedule is a synced setting set on
+the Backups card in Settings → Sync — change it on the phone and every
+device follows — while each device writes its own bundles on the cron
+runner's tick, catching up with one bundle after time off and pruning to
+the keep count. A device with no bundle yet backs up on its first tick.
+One-shot schedules are refused; the rhythm must repeat.
+
+Settings → Sync exports the whole chain as JSONL with a sidecar manifest
+(`chain-<stamp>.jsonl.manifest.json`, same checks) verified on export, and
+the Restore card there (or `roan restore <path>`) brings a bundle folder, a
+manifested export, or a legacy plain JSONL export back. Restore verifies the
+backup whole first — any checksum, count or structure mismatch refuses
+before anything moves — parks the current chain aside (a manifested JSONL
+export under `exports/parked-before-restore-<stamp>.jsonl` plus the
+identity, database and, when the bundle brings a config, the current config
+renamed with a timestamp, nothing deleted), then imports into a fresh empty
+chain (the empty-chain guard is what makes that safe), writes the bundle's
+config atomically, and restarts the daemon. The restored chain keeps the
+backup's chain id; this device keeps its node id, and the peer token only
+when the backup is the same chain. Other devices are untouched. One exported
+conversation (markdown or JSONL) imports separately, as a new chat in the
+current chain. Chain exports are written atomically, so a crash never leaves
+a half export that looks whole.
+
+## Corruption recovery
+
+At boot, before anything trusts the disk, the daemon sweeps partial writes
+(temp files an atomic write left behind are quarantined under
+`state/quarantine/<stamp>/`, never deleted), opens `state/chain.db` with
+SQLite's integrity check plus chain verification, and makes `config.json`
+readable whole. A missing, zero-byte, truncated or corrupt chain database
+under an existing identity is quarantined and recovered from the newest
+verified backup bundle — or a manifested export — for the same chain. With
+no verified backup the daemon refuses to start rather than come up on an
+empty chain: the error names the quarantine and the ways back (copy a
+verified bundle into `backups/` and restart, or park the identity and
+rejoin from a peer invite so the chain resyncs). A corrupt config is
+quarantined and restored from the chain's synced env snapshot first, then
+the newest bundle; `loadSettings` itself refuses a corrupt config instead
+of silently returning defaults. The doctor report names the backup state
+and any SQLite integrity problems.

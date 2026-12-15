@@ -32,6 +32,7 @@ import { auditFilePath, createPersistedAuditLog } from "../src/daemon/audit-stor
 import { DEFAULT_VOICE_SETTINGS } from "../src/daemon/voice-settings.js";
 import { DEFAULT_TOOL_RATE_LIMIT } from "../src/safety/rate-limit.js";
 import { saveSettings } from "../src/daemon/settings-write.js";
+import { createBackupRunner } from "../src/daemon/backup-runner.js";
 import type { Event } from "../src/protocol/types.js";
 import { createStubProvider, type ScriptedResponse, type StubProvider } from "../src/testing/stub-provider.js";
 import { allTools } from "../src/tools.js";
@@ -126,6 +127,7 @@ export async function startWalkingDaemon(
       permissionMode: "open",
     keybindings: {},
       setupGuideDismissed: false,
+    backup: { enabled: true, schedule: "daily 03:30", keep: 7 },
     },
     session: {
       identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },
@@ -207,6 +209,7 @@ export async function startWalkingDaemon(
     } as never,
     replication: { startReplication: async () => undefined } as never,
     cron: { startCron: async () => undefined } as never,
+    backup: createBackupRunner(ctx),
     stopDaemon: async () => undefined,
     memory,
     skills,

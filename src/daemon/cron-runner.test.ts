@@ -34,6 +34,7 @@ function contextFor(paths: RoanPaths, store: EventStore, nodeId: string): Daemon
     permissionMode: "open",
     keybindings: {},
     setupGuideDismissed: false,
+    backup: { enabled: true, schedule: "daily 03:30", keep: 7 },
     notificationPrefs: { turnDone: true, jobDone: true, question: true, approval: true, quietStart: "", quietEnd: "" },
     favoriteModels: [],
     recentModels: [],
@@ -107,6 +108,7 @@ test("two runners on one chain fire a due job once between them", async () => {
         permissionMode: "open",
     keybindings: {},
     setupGuideDismissed: false,
+    backup: { enabled: true, schedule: "daily 03:30", keep: 7 },
         notificationPrefs: {
           turnDone: true,
           jobDone: true,

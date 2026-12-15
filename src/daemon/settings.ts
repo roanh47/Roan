@@ -11,6 +11,11 @@ import {
 import { parsePermissionMode, type PermissionMode } from "../tools/permission-mode.js";
 import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
 import {
+  DEFAULT_BACKUP_SETTINGS,
+  parseBackupSettings,
+  type BackupSettings,
+} from "./backup-settings.js";
+import {
   DEFAULT_NOTIFICATION_PREFS,
   parseNotificationPrefs,
   type NotificationPrefs,
@@ -27,7 +32,7 @@ import {
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode, KeybindingOverrides };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode, KeybindingOverrides, BackupSettings };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -165,6 +170,11 @@ export interface Settings {
    * (rule 9): dismissing it on the laptop dismisses it on the phone.
    */
   readonly setupGuideDismissed: boolean;
+  /**
+   * Scheduled chain+config backups: the schedule is synced like every
+   * setting, the bundles are each device's own copy. On by default.
+   */
+  readonly backup: BackupSettings;
 }
 
 /**
@@ -208,6 +218,7 @@ const DEFAULTS: Settings = {
   permissionMode: "open",
   keybindings: {},
   setupGuideDismissed: false,
+  backup: DEFAULT_BACKUP_SETTINGS,
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -233,11 +244,28 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
   let raw: string;
   try {
     raw = await readFile(paths.configFile, "utf8");
-  } catch {
-    return DEFAULTS;
+  } catch (error) {
+    // No config yet is a fresh device. An unreadable one is not: falling
+    // back to defaults would silently lose the model, the key and every
+    // switch, so it is an error that names the file.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return DEFAULTS;
+    throw new Error(`could not read config ${paths.configFile}: ${error instanceof Error ? error.message : String(error)}`);
   }
+  let parsedRaw: unknown;
   try {
-    const parsed = JSON.parse(raw) as Partial<Record<keyof Settings, unknown>>;
+    parsedRaw = JSON.parse(raw) as unknown;
+  } catch {
+    throw new Error(
+      `config ${paths.configFile} is not valid JSON (truncated or hand-edited into nonsense). ` +
+        "It is not replaced with defaults: restart Roan to quarantine it and recover the config " +
+        "from the chain or the newest backup bundle, or fix the file by hand.",
+    );
+  }
+  if (typeof parsedRaw !== "object" || parsedRaw === null || Array.isArray(parsedRaw)) {
+    throw new Error(`config ${paths.configFile} is not a JSON object; refusing to fall back to defaults`);
+  }
+  {
+    const parsed = parsedRaw as Partial<Record<keyof Settings, unknown>>;
     const pick = (key: "baseUrl" | "model" | "apiKey" | "provider"): string => {
       const value = parsed[key];
       if (typeof value === "string") return value;
@@ -273,8 +301,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       permissionMode: parsePermissionMode(parsed["permissionMode"]),
       keybindings: parseKeybindings(parsed["keybindings"]),
       setupGuideDismissed: parsed["setupGuideDismissed"] === true,
+      backup: parseBackupSettings(parsed["backup"]),
     };
-  } catch {
-    return DEFAULTS;
   }
 }

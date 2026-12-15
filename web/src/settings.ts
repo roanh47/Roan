@@ -64,7 +64,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["jobs", "Background jobs", "commands left running on this device", "job process running command kill"],
   ["computer", "Computer use", "let Roan use this device's mouse and keyboard", "mouse keyboard screen control grant permission desktop"],
   ["checkpoints", "Checkpoints", "named points to rewind to", "checkpoint rewind restore undo branch"],
-  ["devices", "Sync", "the chain, the nodes, the invite", "device node invite join chain pairing pair browser tailnet access autostart start at login web access"],
+  ["devices", "Sync", "the chain, the nodes, the invite", "device node invite join chain pairing pair browser tailnet access autostart start at login web access backup restore"],
   ["usage", "Usage", "tokens per day, across all devices", "tokens cost usage spend per day"],
   ["logs", "Logs", "what Roan on this device wrote", "log daemon output error debug"],
   ["audit", "Audit", "tool decisions on this device: allowed, asked, refused", "audit decisions allowed refused history"],
@@ -107,6 +107,8 @@ export const SETTINGS_DEEP_ITEMS: readonly SettingsDeepItem[] = [
   { page: "voice", label: "Dictation", hint: "in Voice", keywords: "stt dictate microphone speech to text" },
   { page: "schedules", label: "Goals", hint: "in Schedules", keywords: "goal goals objective" },
   { page: "checkpoints", label: "Rewind", hint: "in Checkpoints", keywords: "rewind restore checkpoint undo" },
+  { page: "devices", label: "Backups", hint: "in Sync", keywords: "backup schedule restore bundle checksum manifest data safety" },
+  { page: "devices", label: "Restore a backup", hint: "in Sync", keywords: "restore backup import chain bundle recover" },
 ];
 
 export interface SettingsSearch {

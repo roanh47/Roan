@@ -1,13 +1,15 @@
-import { EventStore } from "../chain/store.js";
 import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
 import { createDaemonState, dialHosts } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
 import { createControlHandlers } from "./requests.js";
 import { createCronRunner } from "./cron-runner.js";
+import { createBackupRunner } from "./backup-runner.js";
 import { createReplication } from "./replication.js";
 import { createTurns } from "./turns.js";
 import { createWorkspaceSync } from "./workspace-sync.js";
 import { loadIdentity } from "./identity.js";
+import { openStoreWithRecovery, sweepPartialWrites } from "./recovery.js";
+import { recoverConfig } from "./recovery-config.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths } from "./paths.js";
 import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
 import { loadSettings } from "./settings.js";
@@ -130,6 +132,13 @@ async function main(): Promise<void> {
     log: (line) => log(line),
   });
   setBrowserEndpointResolver(() => browserLauncher.ensure());
+  // Data safety before anything trusts the disk: sweep partial writes,
+  // open the chain with corruption recovery (quarantine + verified
+  // backup, never silent empty), and make the config readable whole.
+  sweepPartialWrites(paths, log);
+  const identity = await loadIdentity(paths);
+  const recoveredStore = openStoreWithRecovery(paths, identity, log).store;
+  recoverConfig(paths, recoveredStore, identity, log);
   // One explicit context for the process. The mutable state that more than one
   // daemon module reads lives here — settings can be reloaded from the chain,
   // a session appears on create or join, the control server starts later — and
@@ -282,8 +291,7 @@ async function main(): Promise<void> {
   // The login entry on this machine follows the synced switch, whatever
   // device last changed it. Fire and forget: it must not delay the port.
   void applyAutostartSetting(ctx.settings, log);
-  const identity = await loadIdentity(paths);
-  if (identity) ctx.session = { identity, store: EventStore.open(paths.database) };
+  if (identity) ctx.session = { identity, store: recoveredStore };
   // The state builder and the invite read the context, not a copy: both load
   // late so a create or join mid-run is visible to the next caller.
   const { state, joinCode, presenceNow } = createDaemonState(ctx);
@@ -393,7 +401,12 @@ async function main(): Promise<void> {
     compactPreview,
     compactApply,
   } = turns;
-  const cron = createCronRunner(ctx, { startSession, runMessage });
+  const backup = createBackupRunner(ctx);
+  const cron = createCronRunner(ctx, {
+    startSession,
+    runMessage,
+    backupTick: () => backup.tickBackup(),
+  });
 
   // Both loops start here, after their definitions, for a chain that already exists.
   if (ctx.session !== null) {
@@ -463,6 +476,7 @@ async function main(): Promise<void> {
     workspace,
     replication,
     cron,
+    backup,
     stopDaemon,
     memory,
     skills,
