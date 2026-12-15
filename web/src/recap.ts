@@ -70,8 +70,10 @@ export function sessionRecap(
       turnSession = owner;
       if (owner !== session) continue;
       userMessages++;
-      firstAt ??= event.ts;
-      lastAt = event.ts;
+      if (Number.isFinite(event.ts) && event.ts >= 0) {
+        firstAt ??= event.ts;
+        lastAt = event.ts;
+      }
       const typed = typeof data?.["typed"] === "string" ? data["typed"] : null;
       const text = typed ?? (typeof data?.["text"] === "string" ? data["text"] : "");
       const topic = clip(text, TOPIC_CHARS);
@@ -84,21 +86,24 @@ export function sessionRecap(
       const owner = typeof data?.["session"] === "string" ? data["session"] : turnSession;
       if (owner !== session) continue;
       assistantMessages++;
-      firstAt ??= event.ts;
-      lastAt = event.ts;
+      if (Number.isFinite(event.ts) && event.ts >= 0) {
+        firstAt ??= event.ts;
+        lastAt = event.ts;
+      }
       const text = typeof data?.["text"] === "string" ? data["text"] : "";
       if (text.trim().length > 0) lastAnswer = clip(text, ANSWER_CHARS);
       continue;
     }
     if (event.type === "compaction") {
       if (data?.["session"] === session && typeof data["summary"] === "string") {
-        summary = data["summary"];
+        summary = clip(data["summary"], 4_000);
       }
       continue;
     }
     if (turnSession !== session) continue;
     if (event.type === "tool_call" && typeof data?.["name"] === "string") {
-      toolCounts.set(data["name"], (toolCounts.get(data["name"]) ?? 0) + 1);
+      const name = data["name"].slice(0, 200);
+      toolCounts.set(name, (toolCounts.get(name) ?? 0) + 1);
     } else if (event.type === "error") {
       failures++;
     } else if (event.type === "tool_result" && data?.["ok"] === false) {

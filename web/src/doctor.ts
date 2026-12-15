@@ -45,24 +45,41 @@ export interface DoctorCheck {
   detail: string;
 }
 
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value.slice(0, 2_000) : undefined;
+}
+
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 function shortId(id: string): string {
   return id.length <= 12 ? id : `${id.slice(0, 8)}…`;
 }
 
 /** The checks, in the order a worried owner reads them. */
 export function doctorChecks(reply: DoctorReply): DoctorCheck[] {
-  if (reply.ok !== true) {
+  const root = record(reply);
+  if (root["ok"] !== true) {
     return [
       {
         label: "Daemon",
         status: "fail",
-        detail: reply.error ?? "the daemon did not answer the doctor request",
+        detail: text(root["error"]) ?? "the daemon did not answer the doctor request",
       },
     ];
   }
-  const health = reply.health ?? {};
-  const diagnostics = reply.diagnostics ?? {};
-  const version = health.version ?? diagnostics.appVersion;
+  const health = record(root["health"]);
+  const diagnostics = record(root["diagnostics"]);
+  const version = text(health["version"]) ?? text(diagnostics["appVersion"]);
+  const platform = text(diagnostics["platform"]);
+  const arch = text(diagnostics["arch"]);
   const checks: DoctorCheck[] = [
     {
       label: "Daemon",
@@ -71,14 +88,14 @@ export function doctorChecks(reply: DoctorReply): DoctorCheck[] {
         version === undefined
           ? "answering"
           : `answering, version ${version}${
-              diagnostics.platform === undefined
-                ? ""
-                : ` on ${diagnostics.platform}${diagnostics.arch === undefined ? "" : ` (${diagnostics.arch})`}`
+              platform === undefined ? "" : ` on ${platform}${arch === undefined ? "" : ` (${arch})`}`
             }`,
     },
   ];
 
-  if (health.chain === null || health.chain === undefined || health.chain.length === 0) {
+  const chain = text(health["chain"]);
+  const head = count(health["head"]);
+  if (chain === undefined) {
     checks.push({
       label: "Chain",
       status: "warn",
@@ -88,34 +105,44 @@ export function doctorChecks(reply: DoctorReply): DoctorCheck[] {
     checks.push({
       label: "Chain",
       status: "pass",
-      detail: `${shortId(health.chain)}${health.head === undefined ? "" : `, head ${String(health.head)}`}`,
+      detail: `${shortId(chain)}${head === undefined ? "" : `, head ${String(head)}`}`,
     });
   }
 
-  if (reply.chainCheck === null || reply.chainCheck === undefined) {
+  const chainCheck =
+    typeof root["chainCheck"] === "object" && root["chainCheck"] !== null
+      ? record(root["chainCheck"])
+      : null;
+  if (chainCheck === null) {
     checks.push({
       label: "Chain integrity",
       status: "warn",
       detail: "not checked — no chain on this device",
     });
-  } else if (reply.chainCheck.ok) {
+  } else if (chainCheck["ok"] === true) {
     checks.push({
       label: "Chain integrity",
       status: "pass",
-      detail: `${String(reply.chainCheck.count)} events, no gaps or duplicates`,
+      detail: `${String(count(chainCheck["count"]) ?? 0)} events, no gaps or duplicates`,
     });
   } else {
     checks.push({
       label: "Chain integrity",
       status: "fail",
-      detail:
-        reply.chainCheck.problems.length > 0
-          ? reply.chainCheck.problems.join("; ")
-          : "problems found, none named",
+      detail: (() => {
+        const problems = Array.isArray(chainCheck["problems"])
+          ? chainCheck["problems"].filter(
+              (problem): problem is string => typeof problem === "string",
+            )
+          : [];
+        return problems.length > 0
+          ? problems.slice(0, 20).join("; ").slice(0, 2_000)
+          : "problems found, none named";
+      })(),
     });
   }
 
-  const peers = health.peers ?? diagnostics.peers;
+  const peers = count(health["peers"]) ?? count(diagnostics["peers"]);
   if (peers === undefined) {
     checks.push({ label: "Other devices", status: "info", detail: "not reported" });
   } else if (peers > 0) {
@@ -132,11 +159,13 @@ export function doctorChecks(reply: DoctorReply): DoctorCheck[] {
     });
   }
 
-  if (diagnostics.providerId !== undefined && diagnostics.model !== undefined) {
+  const providerId = text(diagnostics["providerId"]);
+  const model = text(diagnostics["model"]);
+  if (providerId !== undefined && model !== undefined) {
     checks.push({
       label: "Model",
       status: "pass",
-      detail: `${diagnostics.model} via ${diagnostics.providerId}`,
+      detail: `${model} via ${providerId}`,
     });
   } else {
     checks.push({
@@ -146,15 +175,17 @@ export function doctorChecks(reply: DoctorReply): DoctorCheck[] {
     });
   }
 
-  if (health.dataPath !== undefined) {
-    checks.push({ label: "Data folder", status: "info", detail: health.dataPath });
+  const dataPath = text(health["dataPath"]);
+  if (dataPath !== undefined) {
+    checks.push({ label: "Data folder", status: "info", detail: dataPath });
   }
   return checks;
 }
 
 /** What "Copy diagnostics" copies: the daemon's own text, verbatim. */
 export function doctorDiagnosticsText(reply: DoctorReply): string {
-  if (typeof reply.text === "string" && reply.text.length > 0) return reply.text;
+  const raw = record(reply)["text"];
+  if (typeof raw === "string" && raw.length > 0) return raw.slice(0, 100_000);
   return doctorChecks(reply)
     .map((check) => `${check.status.toUpperCase()} ${check.label}: ${check.detail}`)
     .join("\n");

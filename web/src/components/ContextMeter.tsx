@@ -29,6 +29,7 @@ export interface CompactPreviewData {
 
 /** 1234567 → "1.2M", 12345 → "12k", 950 → "950". */
 export function shortTokens(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0";
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 10_000) return `${String(Math.round(value / 1000))}k`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
@@ -37,8 +38,10 @@ export function shortTokens(value: number): string {
 
 export function meterLabel(meter: MeterReading): string {
   const used = `${meter.estimated ? "~" : ""}${shortTokens(meter.usedTokens)}`;
-  if (meter.windowTokens === null || meter.percent === null) return `${used} tokens`;
-  return `${used} / ${shortTokens(meter.windowTokens)} · ${String(meter.percent)}%`;
+  if (meter.windowTokens === null || meter.percent === null || !Number.isFinite(meter.percent)) {
+    return `${used} tokens`;
+  }
+  return `${used} / ${shortTokens(meter.windowTokens)} · ${String(Math.max(0, Math.round(meter.percent)))}%`;
 }
 
 export function ContextMeter({
@@ -53,7 +56,10 @@ export function ContextMeter({
   onRecap?: () => void;
 }): ReactElement | null {
   if (meter === null) return null;
-  const percent = meter.percent ?? 0;
+  const percent =
+    meter.percent !== null && Number.isFinite(meter.percent)
+      ? Math.min(100, Math.max(0, meter.percent))
+      : 0;
   const tone = percent >= 90 ? "var(--danger, #c0392b)" : percent >= 70 ? "var(--warn, #b7791f)" : "var(--accent)";
   return (
     <div
@@ -65,7 +71,7 @@ export function ContextMeter({
         aria-label="Context used"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.min(100, percent)}
+        aria-valuenow={Math.round(percent)}
         style={{
           flex: "1 1 auto",
           height: 6,
@@ -76,7 +82,7 @@ export function ContextMeter({
       >
         <div
           style={{
-            width: `${String(Math.min(100, percent))}%`,
+            width: `${String(percent)}%`,
             height: "100%",
             background: tone,
           }}

@@ -168,7 +168,7 @@ export function OnboardingScreen({
           </p>
         ) : null}
 
-        <p className="onboarding__hint">
+        <p className="onboarding__hint" role="status">
           {daemonReady
             ? "The daemon is running on this device."
             : "Waiting for the daemon on this device to answer — the buttons wake up when it does. If it never does, the log below says why."}

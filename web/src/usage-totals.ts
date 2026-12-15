@@ -46,6 +46,10 @@ function dayOf(ts: number): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+function capped(value: number): number {
+  return Number.isFinite(value) ? Math.min(value, Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER;
+}
+
 function add(
   total: Totals,
   usage: { input: number; output: number; cacheCreation?: number; cacheRead?: number },
@@ -53,11 +57,11 @@ function add(
 ): Totals {
   return {
     turns: total.turns + 1,
-    input: total.input + usage.input,
-    output: total.output + usage.output,
-    cacheCreation: total.cacheCreation + (usage.cacheCreation ?? 0),
-    cacheRead: total.cacheRead + (usage.cacheRead ?? 0),
-    costUsd: Math.round((total.costUsd + costUsd) * 1e6) / 1e6,
+    input: capped(total.input + usage.input),
+    output: capped(total.output + usage.output),
+    cacheCreation: capped(total.cacheCreation + (usage.cacheCreation ?? 0)),
+    cacheRead: capped(total.cacheRead + (usage.cacheRead ?? 0)),
+    costUsd: capped(Math.round((total.costUsd + costUsd) * 1e6) / 1e6),
   };
 }
 
@@ -77,6 +81,7 @@ export function summariseUsage(events: readonly UsageEventLike[], now: number = 
 
   for (const event of events) {
     if (event.type !== "turn_end") continue;
+    if (!Number.isFinite(event.ts) || event.ts < 0) continue;
     const usage = normalizeUsage(
       typeof event.data === "object" && event.data !== null ? (event.data as Record<string, unknown>)["usage"] : null,
     );
@@ -118,6 +123,7 @@ export function usageForSession(events: readonly UsageEventLike[], session: stri
 
 /** 1234567 → "1.2M", 12345 → "12k", 950 → "950". */
 export function compactNumber(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0";
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 10_000) return `${String(Math.round(value / 1000))}k`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;

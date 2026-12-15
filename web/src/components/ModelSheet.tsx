@@ -303,6 +303,7 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
               onKeyDown={onSearchKey}
               role="combobox"
               aria-expanded="true"
+              aria-autocomplete="list"
               aria-controls="sheet-model-list"
               aria-activedescendant={
                 flat[highlight] === undefined ? undefined : `sheet-model-${String(highlight)}`
@@ -311,7 +312,7 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
               autoComplete="off"
             />
             {error !== null ? <p className="sheet__note sheet__note--bad" role="alert">{error}</p> : null}
-            {models === null ? <p className="sheet__note">Loading models…</p> : null}
+            {models === null ? <p className="sheet__note" role="status">Loading models…</p> : null}
             {models !== null && models.length === 0 && error === null ? (
               <p className="sheet__note">This provider lists no models.</p>
             ) : null}
@@ -320,7 +321,7 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
                 No models match “{query.trim()}”.
               </p>
             ) : null}
-            <div id="sheet-model-list">
+            <div id="sheet-model-list" role="listbox" aria-label="Models">
               {sections.map((section) => (
                 <div key={section.title ?? "all"}>
                   {section.title !== null ? (
@@ -335,6 +336,9 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
                         <li key={entry.id} className="sheet__item">
                           <button
                             type="button"
+                            role="option"
+                            aria-selected={index === highlight}
+                            tabIndex={-1}
                             id={`sheet-model-${String(index)}`}
                             className={[
                               "sheet__row",
@@ -347,7 +351,10 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
                             onMouseEnter={() => setHighlight(index)}
                             onClick={() => pick(entry)}
                           >
-                            <span className="sheet__model">{entry.name}</span>
+                            <span className="sheet__model">
+                              {entry.name}
+                              {entry.id === model ? <span className="sr-only"> (current model)</span> : null}
+                            </span>
                             <span className="sheet__id">{entry.id}</span>
                           </button>
                           <button

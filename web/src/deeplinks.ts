@@ -51,11 +51,31 @@ export function linkFromRaw(raw: string, now = Date.now()): AppLink {
 }
 
 /** The first supported link in the address, or null when there is none. */
+/**
+ * A daemon-supplied address that is safe to open or link: http(s) only.
+ * A `javascript:` (or `data:`) sign-in/auth URL from a malformed reply
+ * must never reach `window.open` or an `href`.
+ */
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > 8_192) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 export function linkFromLocation(search: string, hash: string, now = Date.now()): AppLink | null {
   const candidates: string[] = [];
   const trimmedHash = hash.trim();
   if (trimmedHash.startsWith("#roan://")) {
-    candidates.push(decodeURIComponent(trimmedHash.slice(1)));
+    try {
+      candidates.push(decodeURIComponent(trimmedHash.slice(1)));
+    } catch {
+      // Malformed percent-encoding is not a link; it must not crash load.
+      return { kind: "invalid", reason: "that link is not readable" };
+    }
   }
   const params = new URLSearchParams(search);
   for (const key of ["link", "deeplink"]) {

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
 
 export type PermissionMode = "ask" | "accept-edits" | "open";
@@ -41,6 +41,7 @@ export function PermissionModeCard({
 }): ReactElement {
   const [mode, setMode] = useState<PermissionMode>(current);
   const [note, setNote] = useState<string | null>(null);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => setMode(current), [current]);
 
   async function pick(next: PermissionMode): Promise<void> {
@@ -67,13 +68,40 @@ export function PermissionModeCard({
         How much Roan may do before asking. The choice syncs to every device. A dangerous shell
         command asks in every mode, and a tool you marked ask-first keeps asking.
       </p>
-      <div role="radiogroup" aria-label="Permission mode">
-        {MODES.map((entry) => (
+      <div
+        role="radiogroup"
+        aria-label="Permission mode"
+        onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+          const delta =
+            event.key === "ArrowDown" || event.key === "ArrowRight"
+              ? 1
+              : event.key === "ArrowUp" || event.key === "ArrowLeft"
+                ? -1
+                : 0;
+          if (delta === 0 && event.key !== "Home" && event.key !== "End") return;
+          event.preventDefault();
+          const at = MODES.findIndex((entry) => entry.mode === mode);
+          const next =
+            event.key === "Home"
+              ? 0
+              : event.key === "End"
+                ? MODES.length - 1
+                : (at + delta + MODES.length) % MODES.length;
+          const entry = MODES[next];
+          if (entry !== undefined) void pick(entry.mode);
+          buttons.current[next]?.focus();
+        }}
+      >
+        {MODES.map((entry, index) => (
           <button
             key={entry.mode}
+            ref={(node) => {
+              buttons.current[index] = node;
+            }}
             type="button"
             role="radio"
             aria-checked={mode === entry.mode}
+            tabIndex={mode === entry.mode ? 0 : -1}
             className={mode === entry.mode ? "settings__row settings__row--active" : "settings__row"}
             onClick={() => void pick(entry.mode)}
           >

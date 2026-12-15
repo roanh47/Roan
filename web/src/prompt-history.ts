@@ -37,20 +37,24 @@ export function historyStep(
   direction: -1 | 1,
 ): HistoryStep | null {
   if (history.length === 0) return null;
+  const at =
+    nav.index !== null && Number.isInteger(nav.index) && nav.index >= 0 && nav.index < history.length
+      ? nav.index
+      : null;
   if (direction === -1) {
-    const index = nav.index === null ? history.length - 1 : Math.max(0, nav.index - 1);
+    const index = at === null ? history.length - 1 : Math.max(0, at - 1);
     const value = history[index];
     if (value === undefined) return null;
     return {
-      nav: { index, saved: nav.index === null ? current : nav.saved },
+      nav: { index, saved: at === null ? current : nav.saved },
       value,
     };
   }
-  if (nav.index === null) return null;
-  if (nav.index >= history.length - 1) {
+  if (at === null) return null;
+  if (at >= history.length - 1) {
     return { nav: HISTORY_IDLE, value: nav.saved };
   }
-  const index = nav.index + 1;
+  const index = at + 1;
   const value = history[index];
   if (value === undefined) return null;
   return { nav: { index, saved: nav.saved }, value };

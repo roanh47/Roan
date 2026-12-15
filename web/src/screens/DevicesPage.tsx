@@ -104,7 +104,10 @@ export function DevicesPage({
               ) : (
                 <>
                   <span className={live ? "sync__dot sync__dot--live" : "sync__dot"} aria-hidden="true" />
-                  <span className="sync__name">{entry.name}</span>
+                  <span className="sync__name">
+                    {entry.name}
+                    <span className="sr-only"> ({live ? "live" : "not live"})</span>
+                  </span>
                   {here ? <span className="sync__here">this device</span> : null}
                   <span className="sync__addr">{entry.host.length > 0 ? `${entry.host}:${String(entry.port)}` : "address unknown"}</span>
                   <span className="sync__addr">
@@ -319,6 +322,7 @@ export function DevicesPage({
                 <button
                   type="button"
                   className="rail__edit"
+                  aria-label={`Revoke invite ${invite.id}`}
                   onClick={() => void ask("invite_revoke", { id: invite.id })}
                 >
                   Revoke

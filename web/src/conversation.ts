@@ -55,22 +55,36 @@ export function sessionTree(sessions: readonly SessionSummary[]): SessionTreeRow
   for (const session of sessions) {
     const parent = session.branchOf?.session;
     if (parent !== undefined && parent !== session.id && byId.has(parent)) {
-      children.set(parent, [...(children.get(parent) ?? []), session]);
+      const siblings = children.get(parent);
+      if (siblings === undefined) children.set(parent, [session]);
+      else siblings.push(session);
     } else {
       roots.push(session);
     }
   }
   const rows: SessionTreeRow[] = [];
   const seen = new Set<string>();
-  const walk = (session: SessionSummary, depth: number): void => {
-    if (seen.has(session.id)) return;
-    seen.add(session.id);
-    rows.push({ session, depth });
-    for (const child of children.get(session.id) ?? []) walk(child, depth + 1);
+  // Iterative, not recursive: a malformed (or merely very deep) branch
+  // chain must not overflow the stack, and the indent stops growing
+  // where it stops meaning anything on a narrow drawer.
+  const MAX_DEPTH = 20;
+  const walk = (start: SessionSummary): void => {
+    const stack: { session: SessionSummary; depth: number }[] = [{ session: start, depth: 0 }];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined || seen.has(current.session.id)) continue;
+      seen.add(current.session.id);
+      rows.push({ session: current.session, depth: Math.min(current.depth, MAX_DEPTH) });
+      const kids = children.get(current.session.id) ?? [];
+      for (let i = kids.length - 1; i >= 0; i--) {
+        const child = kids[i];
+        if (child !== undefined) stack.push({ session: child, depth: current.depth + 1 });
+      }
+    }
   };
-  for (const root of roots) walk(root, 0);
+  for (const root of roots) walk(root);
   // Anything a cycle kept from the roots still belongs in the drawer.
-  for (const session of sessions) walk(session, 0);
+  for (const session of sessions) walk(session);
   return rows;
 }
 

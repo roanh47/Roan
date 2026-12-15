@@ -6,7 +6,13 @@
  * tested screen state and the component stays a view.
  */
 
-import type { TailnetStatus } from "../../src/daemon/tailnet-types.js";
+import type {
+  TailnetPeer,
+  TailnetSelf,
+  TailnetState,
+  TailnetStatus,
+} from "../../src/daemon/tailnet-types.js";
+import { safeHttpUrl } from "./deeplinks.js";
 
 export type { TailnetStatus };
 
@@ -221,4 +227,114 @@ function peerStep(report: TailnetStatus): ChecklistStep {
 /** The checklist, in the order a first setup walks it. */
 export function tailnetChecklist(report: TailnetStatus): readonly ChecklistStep[] {
   return [installedStep(report), signedInStep(report), peerStep(report)];
+}
+
+const TAILNET_STATES: readonly TailnetState[] = [
+  "connected", "connected-no-peers", "needs-login", "needs-machine-auth",
+  "stopped", "starting", "not-installed", "daemon-unreachable",
+  "permission-denied", "malformed", "timeout", "interface-only", "unknown",
+];
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function textOrNull(value: unknown, max = 500): string | null {
+  return typeof value === "string" && value.length > 0 ? value.slice(0, max) : null;
+}
+
+function boolOrNull(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function parseSelf(value: unknown): TailnetSelf | null {
+  const entry = record(value);
+  if (entry === null) return null;
+  return {
+    name: textOrNull(entry["name"], 200),
+    dnsName: textOrNull(entry["dnsName"], 255),
+    ips: Array.isArray(entry["ips"])
+      ? entry["ips"].filter((ip): ip is string => typeof ip === "string").slice(0, 32)
+      : [],
+    ipv4: textOrNull(entry["ipv4"], 64),
+  };
+}
+
+function parsePeer(value: unknown): TailnetPeer | null {
+  const entry = record(value);
+  if (entry === null) return null;
+  const self = parseSelf(entry);
+  return {
+    name: self?.name ?? null,
+    dnsName: self?.dnsName ?? null,
+    os: textOrNull(entry["os"], 100),
+    ips: self?.ips ?? [],
+    ipv4: self?.ipv4 ?? null,
+    online: entry["online"] === true,
+    active: entry["active"] === true,
+    relay: textOrNull(entry["relay"], 100),
+    direct: entry["direct"] === true,
+    lastSeen: textOrNull(entry["lastSeen"], 100),
+  };
+}
+
+/**
+ * The daemon's tailnet reply, validated before it renders (round 9
+ * fuzz/chaos): the card used to trust the cast, so a malformed reply
+ * (peers not a list, magicDns null, a `javascript:` auth URL) crashed
+ * the screen or armed a dangerous link. Null means "not a report".
+ */
+export function parseTailnetStatus(value: unknown): TailnetStatus | null {
+  const entry = record(value);
+  if (entry === null) return null;
+  const state = TAILNET_STATES.includes(entry["state"] as TailnetState)
+    ? (entry["state"] as TailnetState)
+    : "unknown";
+  const magicDns = record(entry["magicDns"]);
+  const peers: TailnetPeer[] = [];
+  if (Array.isArray(entry["peers"])) {
+    for (const raw of entry["peers"].slice(0, 1_000)) {
+      const peer = parsePeer(raw);
+      if (peer !== null) peers.push(peer);
+    }
+  }
+  const reachable = entry["roanPeersReachable"];
+  return {
+    state,
+    platform: textOrNull(entry["platform"], 100) ?? "unknown",
+    checkedAt: textOrNull(entry["checkedAt"], 100) ?? "",
+    installed: boolOrNull(entry["installed"]),
+    loggedIn: boolOrNull(entry["loggedIn"]),
+    running: entry["running"] === true,
+    self: parseSelf(entry["self"]),
+    tailnetName: textOrNull(entry["tailnetName"], 255),
+    magicDns: {
+      enabled: boolOrNull(magicDns?.["enabled"]),
+      suffix: textOrNull(magicDns?.["suffix"], 255),
+    },
+    peers,
+    peersKnown: entry["peersKnown"] === true,
+    peersOnline: count(entry["peersOnline"]),
+    peersTotal: count(entry["peersTotal"]),
+    interfaceIpv4: textOrNull(entry["interfaceIpv4"], 64),
+    // Only an http(s) sign-in page may become a link.
+    authUrl: safeHttpUrl(entry["authUrl"]),
+    health: Array.isArray(entry["health"])
+      ? entry["health"]
+          .filter((line): line is string => typeof line === "string")
+          .slice(0, 20)
+          .map((line) => line.slice(0, 500))
+      : [],
+    detail: textOrNull(entry["detail"], 2_000) ?? "",
+    roanPeersReachable:
+      typeof reachable === "number" && Number.isInteger(reachable) && reachable >= 0
+        ? reachable
+        : null,
+  };
 }

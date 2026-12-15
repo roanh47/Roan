@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
 import { GithubTokenCard } from "./GithubTokenCard.js";
+import { safeHttpUrl } from "../deeplinks.js";
 
 /**
  * Connections: the outside services Roan can use.
@@ -126,14 +127,17 @@ export function ConnectionsPanel({ client }: { client: ChainClient }): ReactElem
   function signInWithBrowser(connection: Connection): void {
     setBusy(true);
     void client
-      .request<{ ok?: boolean; url?: string; error?: string }>("connection_sign_in", { id: connection.id })
+      .request<{ ok?: boolean; url?: unknown; error?: string }>("connection_sign_in", { id: connection.id })
       .then((answer) => {
-        if (answer.ok !== true || answer.url === undefined) {
-          setStatus(answer.error ?? "could not start the sign-in");
+        const url = answer.ok === true ? safeHttpUrl(answer.url) : null;
+        if (url === null) {
+          setStatus(
+            typeof answer.error === "string" ? answer.error : "could not start the sign-in",
+          );
           return;
         }
-        setBrowserSignIn({ label: connection.label, url: answer.url });
-        window.open(answer.url, "_blank", "noopener");
+        setBrowserSignIn({ label: connection.label, url });
+        window.open(url, "_blank", "noopener");
         // The browser finishes on its own; look again a few times.
         for (const wait of [5000, 12_000, 25_000, 45_000, 90_000]) setTimeout(() => void refresh(), wait);
       })

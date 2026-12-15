@@ -86,7 +86,7 @@ export default function QueueBar({ queued, onRemove }: QueueBarProps): ReactElem
 
   return (
     <section className="queuebar" aria-label={`Queued messages (${String(queued.length)})`} style={WRAP}>
-      <span className="queuebar__head" style={HEAD}>
+      <span className="queuebar__head" style={HEAD} role="status">
         <span>Queued</span>
         <span aria-hidden="true">·</span>
         <span>
