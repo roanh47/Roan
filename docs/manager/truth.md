@@ -192,7 +192,7 @@ Rules of this list:
 | T39 | `mcp.json` auto-discovery | written but never parsed `src/daemon/main.ts:2185` | delete the dead path or parse it |
 | T40 | Roan as MCP server | none | later |
 | T46 | video/music generation | `src/generate/types.ts:12`; only image registered | decide |
-| T49 | inbound webhook triggers | outbound tool only | later |
+| T49 | inbound webhook triggers | built round 4: `POST /webhook` on the control listener (`src/daemon/webhook-inbound.ts`), HMAC verify + replay guard, secret in synced `webhooks.json`, off until set in Settings → Inbound webhooks, accepted event is a `webhook` chain event then a turn; walking test `tests/walking-webhooks.test.ts` | reaching the device from a real sender (tunnel/wider bind) unverified |
 | T53 | git branch/PR/review/worktree | deliberately read-only `src/tools/git.ts:1` | out of scope this pass |
 | T64 | hooks trust gate | `hooks.json` synced and runs unapproved `src/env/types.ts:28`; `src/daemon/main.ts:886` | require per-device approval |
 | T65 | plugins page | none | build screen |

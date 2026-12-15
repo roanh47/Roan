@@ -68,7 +68,9 @@ export type EventType =
   /** The outcome of one device request: { node, command, accepted, ... }. */
   | "device_result"
   /** A sync self-test: { id, at, by }. Answers come from peer hello heads, not acks. */
-  | "probe";
+  | "probe"
+  /** A signed inbound webhook: { source, event, receivedAt, session, payload }. */
+  | "webhook";
 
 /**
  * One entry in the append-only chain.

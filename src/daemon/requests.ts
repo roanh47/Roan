@@ -46,6 +46,7 @@ import { VERSION } from "../version.js";
 import { setFullDiskAccess } from "../tools.js";
 import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
 import { exportChain } from "../chain/export.js";
+import { inboundWebhookStatus, removeInboundSecret, setInboundSecret } from "../webhooks/config.js";
 import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
 import { hashContent, scanWorkspace } from "../workspace/scan.js";
 import { randomUUID as uuid } from "node:crypto";
@@ -704,6 +705,27 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
       }
       if (kind === "plugins_list") {
         reply({ plugins: pluginReports() });
+        return;
+      }
+      if (kind === "webhook_status" || kind === "webhook_secret_set" || kind === "webhook_secret_remove") {
+        // The inbound secret lives in synced webhooks.json (rule 9); the reply
+        // is a boolean status, never the secret itself.
+        if (kind === "webhook_secret_set") {
+          const secret = typeof data["secret"] === "string" ? data["secret"] : "";
+          await setInboundSecret(paths.home, secret);
+        } else if (kind === "webhook_secret_remove") {
+          await removeInboundSecret(paths.home);
+        }
+        if (kind !== "webhook_status" && ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, ...(await inboundWebhookStatus(paths.home)) });
         return;
       }
       if (kind === "hooks_status") {

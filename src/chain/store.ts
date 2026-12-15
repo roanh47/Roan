@@ -54,7 +54,8 @@ export type EventType =
   | "reasoning"
   | "device_grant"
   | "device_result"
-  | "probe";
+  | "probe"
+  | "webhook";
 
 export interface Event {
   v: 1;
@@ -125,6 +126,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "device_grant",
   "device_result",
   "probe",
+  "webhook",
 ]);
 
 const DEFAULT_LIMIT = 1000;

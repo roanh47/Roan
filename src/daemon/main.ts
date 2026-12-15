@@ -49,6 +49,7 @@ import { applyAutostartSetting } from "./login-item.js";
 import { loadOrCreateControlToken } from "./control-credential.js";
 import { DaemonLock } from "./singleton.js";
 import { ControlPairing } from "./control-pairing.js";
+import { createInboundWebhook } from "./webhook-inbound.js";
 import { BrowserLauncher } from "../browser/launcher.js";
 import { setBrowserEndpointResolver } from "../browser/provider.js";
 
@@ -447,6 +448,7 @@ async function main(): Promise<void> {
     // Where the browser comes back to after the owner signed in to a
     // connection. Answered here, then finished in the background.
     onPage: handlers.onPage,
+    onWebhook: createInboundWebhook(ctx, { startSession, runMessage }),
     store: () => ctx.session?.store ?? null,
     state,
     onMessage: runMessage,

@@ -28,6 +28,7 @@ import { UsagePanel } from "../panels/UsagePanel.js";
 import { WebAccessCard } from "../panels/WebAccessCard.js";
 import { PlatformCard } from "../panels/PlatformCard.js";
 import { PairingCard } from "../panels/PairingCard.js";
+import { WebhookCard } from "../panels/WebhookCard.js";
 import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
@@ -159,6 +160,8 @@ export function SettingsView({
           <PlatformCard client={client} />
           <WebAccessCard client={client} />
         </>
+      ) : page === "webhooks" ? (
+        <WebhookCard client={client} />
       ) : page === "storage" ? (
         <StorageWindowPage client={client} />
       ) : (

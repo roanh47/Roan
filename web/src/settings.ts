@@ -27,6 +27,7 @@ export type SettingsPage =
   | "plugins"
   | "devices"
   | "storage"
+  | "webhooks"
   | "about";
 
 export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
@@ -56,5 +57,6 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["audit", "Audit", "tool decisions on this device: allowed, asked, refused"],
   ["voice", "Voice", "read answers aloud, dictate messages, speech servers"],
   ["storage", "Storage window", "Android's files, next to the home"],
+  ["webhooks", "Inbound webhooks", "signed events that start a turn"],
   ["about", "About", "chain, node and version"],
 ];
