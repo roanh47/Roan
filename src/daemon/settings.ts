@@ -153,6 +153,26 @@ export interface Settings {
    * setting; a dangerous shell line asks in all three.
    */
   readonly permissionMode: PermissionMode;
+  /**
+   * The first-run setup guide was dismissed. Synced like every setting
+   * (rule 9): dismissing it on the laptop dismisses it on the phone.
+   */
+  readonly setupGuideDismissed: boolean;
+}
+
+/**
+ * Whether a model was actually chosen, as opposed to the untouched
+ * first-run default (LM Studio on loopback, the placeholder model, no
+ * key). The setup guide keys off this: a classmate who never picked a
+ * provider must not be dropped into an empty chat whose first message
+ * fails against a local server that is not running. A local server the
+ * owner really picked has a real model name, so it counts.
+ */
+export function modelConfigured(settings: Pick<Settings, "provider" | "model" | "apiKey" | "baseUrl">): boolean {
+  if (settings.model.trim().length === 0 || settings.baseUrl.trim().length === 0) return false;
+  const untouchedDefault =
+    settings.provider === "lmstudio" && settings.model === "local-model" && settings.apiKey.length === 0;
+  return !untouchedDefault;
 }
 
 const DEFAULTS: Settings = {
@@ -179,6 +199,7 @@ const DEFAULTS: Settings = {
   voice: DEFAULT_VOICE_SETTINGS,
   toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
   permissionMode: "open",
+  setupGuideDismissed: false,
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -242,6 +263,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       voice: parseVoiceSettings(parsed["voice"]),
       toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
       permissionMode: parsePermissionMode(parsed["permissionMode"]),
+      setupGuideDismissed: parsed["setupGuideDismissed"] === true,
     };
   } catch {
     return DEFAULTS;

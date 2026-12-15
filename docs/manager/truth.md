@@ -141,7 +141,7 @@ Rules of this list:
 | S18 | share-sheet intake | UNPROVEN | `MainActivity.kt`; `src/daemon/main.ts` take_shared | no emulator/device proof |
 | S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts` (URL + raw OS path); routing `web/src/useDeepLink.ts` | no device proof that a clicked link lands in the app |
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts:44`; `advertise.test.ts` covers 100.64.0.x only | 100.65–100.127 untested; phone proof needed |
-| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
+| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence; round 5 batch B adds synced `setupGuideDismissed`, `modelConfigured` in state, `setup_guide` frame, and provider error recovery wording (bad key / missing model / unreachable, unreachable stays retryable) with unit tests in `src/daemon/settings.test.ts` + `src/providers/retry.test.ts` | setup-guide UI + walking proof in the same batch; real-device first run still open |
 | S34 | accessibility | UNPROVEN | aria/role usage; reduced-motion | no a11y test/device pass |
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |

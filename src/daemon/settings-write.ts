@@ -59,6 +59,7 @@ const SETTINGS_KEYS = [
   "voice",
   "toolRateLimit",
   "permissionMode",
+  "setupGuideDismissed",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -101,6 +102,7 @@ export interface SettingsPatch {
   /** The whole rate-limit object. */
   toolRateLimit?: ToolRateLimitSettings;
   permissionMode?: PermissionMode;
+  setupGuideDismissed?: boolean;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -175,7 +177,7 @@ function parsePatch(input: unknown): SettingsPatch {
       patch.accent = value;
       continue;
     }
-    if (key === "notifications" || key === "autostart") {
+    if (key === "notifications" || key === "autostart" || key === "setupGuideDismissed") {
       if (typeof value !== "boolean") throw new Error(`setting ${key} must be a boolean`);
       patch[key] = value;
       continue;

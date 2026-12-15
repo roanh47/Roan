@@ -178,7 +178,7 @@ afterwards, so a `state` frame may arrive without anyone asking.
 ### 4.5 One-shot requests
 
 Everything else is a request/reply kind handled by `onRequest` in
-`requests.ts` (86 kinds):
+`requests.ts` (87 kinds):
 
 ```
 → { t: "<kind>", req: "<correlation id>", …request data }
@@ -304,7 +304,7 @@ convention as above and are read from `requests.ts` where a client needs them.
 | Git | `git_status` (files plus staged/unstaged diff, `diffError` when the diff fails), `git_commit` |
 | Platform | `platform_settings` (notifications, autostart, notificationPrefs: per-kind switches + quietStart/quietEnd), `appearance_set` (theme, fontSize, accent; `theme_set` is the older name), `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
 | Updates/doctor | `update_check`, `update_download`, `doctor`, `health`, `net_probe`, `sync_test` |
-| Misc | `plugins_list`, `todo_set` |
+| Misc | `plugins_list`, `todo_set`, `setup_guide` (first-run checklist dismissal, synced; `state` also carries `modelConfigured` and `setupGuideDismissed`) |
 
 ## 6. What the code does not do
 

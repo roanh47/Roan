@@ -21,7 +21,7 @@ import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
 import { effortParams } from "./effort.js";
 import { parseImageUrl } from "./image-part.js";
 import { findModel } from "./lookup.js";
-import { providerFailure } from "./retry.js";
+import { isAbortError, providerFailure, providerUnreachable } from "./retry.js";
 
 /* ------------------------------------------------------------------ */
 /* Wire shapes: only the fields this adapter reads or writes.          */
@@ -392,7 +392,9 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
       }
 
       const url = `${root}/models/${model}:streamGenerateContent?alt=sse`;
-      const res = await fetch(url, {
+      let res: Response;
+      try {
+        res = await fetch(url, {
         method: "POST",
         signal: opts.signal,
         headers: {
@@ -400,8 +402,13 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
           accept: "text/event-stream",
           ...(cfg.apiKey !== "" ? { "x-goog-api-key": cfg.apiKey } : {}),
         },
-        body: JSON.stringify(body),
-      });
+          body: JSON.stringify(body),
+        });
+      } catch (err: unknown) {
+        if (isAbortError(err)) throw err;
+        const reason = err instanceof Error ? err.message : "request failed";
+        throw providerUnreachable("google", scrub(reason, cfg.apiKey));
+      }
 
       if (!res.ok) {
         const raw = await res.text().catch(() => "");
