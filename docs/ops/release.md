@@ -23,8 +23,12 @@ says so — all eleven of them, lockfiles and `Cargo.lock` included.
 `npm run check:release` lists and compares every copy (CI and the publish
 job both run it), and `node scripts/changelog.mjs --from <last-tag> --out
 CHANGELOG.md` regenerates the changelog for the range. Bump them all in
-the same commit. v0.1.9 is published with all seven installers; it predates
-the `latest.json` updater feed the workflow now publishes alongside them.
+the same commit. v0.1.9 is published with its four historical installers
+(msi, dmg, AppImage, apk); it predates the `latest.json` updater feed and
+the current six-artifact set (MSI, DMG, deb, rpm, pacman/AUR, APK), whose
+CI run is not proven yet. AppImage is removed: old AppImage installs must
+manually download and install a deb/rpm/pacman package, with no in-app
+update from AppImage.
 
 ## Four runners, four builds
 
@@ -36,13 +40,25 @@ is bundled: `web/dist/index.html` must exist and `build.devUrl` must be unset.
 | --- | --- | --- | --- |
 | `windows` | `windows-latest` | `tauri build --config src-tauri/tauri.desktop.conf.json --bundles msi` | `Roan-<version>-x64.msi` |
 | `macos` | `macos-latest` | `tauri build --config … --target aarch64-apple-darwin --bundles dmg` | `Roan-<version>-arm64.dmg` |
-| `linux` | `ubuntu-22.04` | `tauri build --config … --bundles appimage` | `Roan-<version>-x86_64.AppImage` |
+| `linux` | `ubuntu-22.04` | `tauri build --config … --bundles deb,rpm,pacman` (Tauri CLI 2.13+) | `Roan-<version>-x86_64.deb`, `Roan-<version>-x86_64.rpm`, `Roan-<version>-x86_64-pacman.tar.gz` |
 | `android` | `ubuntu-22.04` | `scripts/android-daemon.sh arm64-v8a`, then `tauri android build --apk --ci`, re-signed with the release key | `Roan-<version>.apk` |
 
 Each desktop job first builds the daemon as one executable
 (`scripts/build-sidecar.mjs`) so the shell has its sidecar; the Android job
-bundles the daemon for libnode. `release-dry.yml` runs the same four builds
-without publishing.
+bundles the daemon for libnode. `release-dry.yml` runs the same four jobs
+without publishing and without any signing secret: desktop bundles are built
+with updater artifacts disabled (`createUpdaterArtifacts: false`) and the APK
+is the Gradle debug-signed build, so a dry run produces installable test
+artifacts on a repo with no secrets configured. Dry-run artifacts are test
+builds only — the debug APK will not install over a release-signed Roan, and
+unsigned desktop bundles carry no updater signature. A real release
+(`release.yml`, tag push) is the opposite: every build job first checks its
+signing secrets and fails loudly when they are absent. The secrets a real
+release needs, by name: `TAURI_SIGNING_PRIVATE_KEY`,
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+Choosing/generating those keys is the owner's decision; no private key is
+ever committed.
 
 Per platform:
 
@@ -52,110 +68,53 @@ Per platform:
   download for Intel Macs nobody targets. Ad-hoc signed, unnotarised, so
   Gatekeeper needs right-click → Open on first launch. Never launched on a
   real Mac.
-- **Linux** — AppImage only, `chmod +x` applied in CI. Installs to the
-  application menu only if the user writes a `.desktop` entry.
+- **Linux** — packages only: deb, rpm and the Arch pacman/AUR tarball.
+  The package manager owns the install under `/usr`, including the
+  launcher entry; there is no portable single-file build.
 - **Android** — release APK (arm64 daemon runtime), re-signed in CI with the
   permanent key and verified against `signing/android-cert-sha256.txt`;
   installable with "install unknown apps" enabled.
 
-Each job copies its installer into `out/` under the name above — desktop
-jobs also copy the signed updater artifact (`.msi.sig`, `.AppImage.sig`,
-macOS `.app.tar.gz` plus its `.sig`) when the bundler emitted one, warning
+Each job copies its installer(s) into `out/` under the names above — desktop
+jobs also copy the signed updater artifacts (the MSI's and the Linux
+deb/rpm packages' `.sig` files, macOS `.app.tar.gz` plus its `.sig`; the
+pacman tarball has no updater entry) when the bundler emitted them, warning
 instead of failing when it did not — deletes
 `src-tauri/target/*/release/bundle` so no second file can escape, and
 uploads those exact paths as one artifact (7-day retention,
 `if-no-files-found: error`).
 
-## The AppImage, built and run on this machine
+## Linux packages and the updater signing key
 
-Not a plan: the following was executed on 2026-11-26 on Debian 13 (trixie),
-kernel 6.12.85, Rust 1.98.1, Node 22.22.2, against `tauri.conf.json` version
-`0.0.23`.
+The Linux job builds the three packages in one bundler run:
 
 ```sh
-npm --prefix web run build                      # web/dist
-npm run build                                   # daemon TS -> dist/
-node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
-npx tauri build --config src-tauri/tauri.desktop.conf.json --bundles appimage
+npx tauri build --config src-tauri/tauri.desktop.conf.json --bundles deb,rpm,pacman
 ```
 
-System dependencies: none had to be installed. `libwebkit2gtk-4.1-dev`,
-`librsvg2-dev`, `patchelf`, `libgtk-3-dev` and `libfuse2` (the AppImage type-2
-runtime needs the FUSE 2 library) were already present.
+`bundle.createUpdaterArtifacts` is `true` and `plugins.updater.pubkey` is
+set, so the bundler also signs the deb/rpm updater artifacts for the Tauri
+updater after writing them. Without the private key the packages can be
+produced and the signing step then fails, so a green local build needs a
+key: CI passes `TAURI_SIGNING_PRIVATE_KEY` /
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` from repository secrets — provided
+those secrets are actually set — and a local build can point the same
+variables at a throwaway key generated **outside the repo**
+(`npx tauri signer generate`). A dev key does not match the committed
+`pubkey`, so its `.sig` files are useless for real updates; a release must
+be signed with the key whose public half is in `tauri.conf.json`.
 
-Result on a warm `src-tauri/target`:
+`latest.json` carries the Linux deb/rpm entries only
+(`linux-x86_64-deb`, `linux-x86_64-rpm`); the bare `linux-x86_64` entry is
+removed and the pacman tarball has no feed entry (Arch updates by
+downloading the new tarball). Old AppImage installs therefore cannot
+update in-app: they must manually download and install the deb, rpm, or
+pacman/AUR package for their distro.
 
-```
-Finished 1 bundle at:
-    src-tauri/target/release/bundle/appimage/Roan_0.0.23_amd64.AppImage (141.79 MiB)
-real    1m31.234s
-```
-
-148,679,160 bytes, sha256
-`16f3eabf3dab9cf9edc439299094708baa75c445a421b37aca7c640abd25f4b1`, plus the
-`Roan_0.0.23_amd64.AppImage.sig` the updater plugin needs.
-
-### Why the first build exited 1 with a valid AppImage next to it
-
-`bundle.createUpdaterArtifacts` is `true` and `plugins.updater.pubkey` is set,
-so the bundler signs the AppImage for the updater after writing it. Without a
-private key the file is produced and the command then fails:
-
-```
-A public key has been found, but no private key. Make sure to set
-`TAURI_SIGNING_PRIVATE_KEY` environment variable.
-       Error [tauri_cli_node] ... (exit 1)
-```
-
-CI passes `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
-from repository secrets, so the step has a key there — provided those secrets
-are actually set. To reproduce a green local build, generate a throwaway key
-**outside the repo** and point the build at it:
-
-```sh
-npx tauri signer generate -w ~/.config/roan/updater-dev.key -p 'some-password' --ci
-TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.config/roan/updater-dev.key)" \
-TAURI_SIGNING_PRIVATE_KEY_PASSWORD='some-password' \
-  npx tauri build --config src-tauri/tauri.desktop.conf.json --bundles appimage
-```
-
-That exited 0 and printed a warning worth understanding: a dev key does not
-match the committed `pubkey`, so the resulting `.sig` is useless for real
-updates. A release must be signed with the key whose public half is in
-`tauri.conf.json`.
-
-### It launches
-
-`scripts/appimage-smoke.sh` starts the AppImage on a headless Xvfb display,
-waits for the window and the sidecar, prints what it saw, and exits 0 only if
-both exist. Real output:
-
-```
-appimage:   .../bundle/appimage/Roan_0.0.23_amd64.AppImage
-app pid:    4191374 (alive: yes)
-waited:     31s
-window:          0x200003 "Roan": ("roan" "Roan")  1180x780+50+10  +50+10
-daemon:     .../.mount_Roan_0Madggk/usr/bin/roan-daemon  (pid 4192359)
---- process tree ---
-4191374 4191373 Sl         00:31 roan
-4192354 4191374 SLl        00:00 ././/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 15
-4192358 4191374 SLl        00:00 ././/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 18
-4192359 4191374 Sl         00:00 .../usr/bin/roan-daemon
-RESULT: launched (window + daemon observed)
-```
-
-The webview painted the real first screen, not a blank page: `Start on this
-device`, `Create a new chain`, and the footer line `The daemon is running on
-this device.` — which is the UI talking to the sidecar the shell started.
-
-One caveat about this host, not about the artifact: `/dev/dri/renderD128`
-belongs to group `render` and the build user is only in `video`, so WebKitGTK
-stalls in EGL init for about half a minute before falling back. The smoke
-script therefore exports `LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe`,
-`WEBKIT_DISABLE_DMABUF_RENDERER=1`, `WEBKIT_DISABLE_COMPOSITING_MODE=1`,
-`GTK_USE_PORTAL=0` and `NO_AT_BRIDGE=1`. On a machine with a usable GPU and a
-desktop session none of that is needed; without it the window simply never
-maps, which looks like a hang.
+Not proven yet: no CI run has built the deb/rpm/pacman set, and none of
+the three packages has been installed and launched on a real distro. That
+proof — install each package on its distro family, launch it, and run an
+in-app deb/rpm update — is still open (`docs/manager/truth.md`).
 
 ## Android keystore and secrets
 
@@ -265,14 +224,14 @@ on `ubuntu-latest`:
 1. **Release readiness** — `node scripts/check-release.mjs`: all version
    copies agree, Tauri config and workflow/script references are sound.
 2. **Tag matches the config version** — fails otherwise (see above).
-3. **Downloads all four artifacts** with `merge-multiple: true` into `release/`.
-4. **Keeps the seven installers plus the signed updater artifacts.**
+3. **Downloads all four job artifacts** with `merge-multiple: true` into `release/`.
+4. **Keeps the six installers plus the signed updater artifacts.**
    Anything else is deleted as a stray; any missing installer fails the
    job, and `scripts/make-latest-json.mjs` then builds `latest.json`
    from the `.sig` files, failing the publish when nothing was signed:
 
    ```sh
-   expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}.apk"
+   expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk"
    ```
 
 5. **Deletes any existing release for the tag** (`gh release delete --yes || true`),
@@ -280,23 +239,25 @@ on `ubuntu-latest`:
 6. **Creates the release** with `softprops/action-gh-release@v2`: name
    `Roan v<version>`, `draft: false`, `prerelease: false`,
    `fail_on_unmatched_files: true`, files `release/*` (the pruned
-   directory: seven installers, `latest.json`, signed updater artifacts).
+   directory: six installers, `latest.json`, signed updater artifacts).
 
 The release body warns that desktop builds are unsigned and that the APK is
 signed with Roan's own key and installs with "install unknown apps" enabled.
 After publishing, `scripts/check-artifacts.sh v<version>` asserts the
 release carries exactly that set (updater artifacts allowed, strays not);
-against v0.1.9 it reports the then-absent `latest.json`, correctly.
+against v0.1.9 it reports the then-absent `latest.json` and the changed
+artifact set, correctly — v0.1.9 is the historical four-asset release.
 
 ## Honest state
 
-Proven: the workflow publishes — v0.1.9 is out with the MSI, DMG, AppImage
-and APK, the APK cert-checked against the pinned key. The Linux AppImage
-builds from this tree (the 0.0.23 run above: 148,679,160 bytes) and, started
-headlessly, maps its window and runs its sidecar.
+Proven: the workflow publishes — v0.1.9 is out with its four historical
+assets (MSI, DMG, AppImage, APK), the APK cert-checked against the pinned
+key.
 
-Not proven: the MSI and DMG have never been launched on real Windows/macOS,
-the APK has no real-phone proof, desktop code signing and notarisation do
+Not proven: the current six-artifact set (MSI, DMG, deb, rpm, pacman/AUR,
+APK) has no CI run behind it yet, the Linux packages have never been
+installed on a real distro, the MSI and DMG have never been launched on
+real Windows/macOS, the APK has no real-phone proof, desktop code signing and notarisation do
 not exist, the `latest.json` updater feed the workflow now publishes has
 no live release proving it yet (v0.1.9 predates it; `docs/ops/updates.md`),
 and there are no store listings or winget manifests. See

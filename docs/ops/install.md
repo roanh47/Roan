@@ -1,18 +1,21 @@
 # Installing Roan
 
-A release is four files, one per platform, named `Roan-<version>-<arch>.<ext>`
-(the APK carries no arch). The current published release is **v0.1.9** with
-all seven assets, built by `.github/workflows/release.yml` on a version tag.
+A release is six artifacts, named `Roan-<version>-<arch>.<ext>` (the APK
+carries no arch): MSI for Windows, DMG for macOS, deb/rpm/pacman-AUR for
+Linux, and APK for Android, built by `.github/workflows/release.yml` on a
+version tag. Historical note: the published **v0.1.9** carried four assets
+(msi, dmg, AppImage, apk) and predates this set; AppImage is removed (see
+the migration note below), and CI proof of the six-artifact set is not
+established yet.
 Packaging details are in `docs/ops/packaging.md`; the release flow is in
 `docs/ops/release.md`.
 
-## The four artifacts
+## The six artifacts
 
 | Platform | File | Install |
 | --- | --- | --- |
 | Windows x64 | `Roan-<version>-x64.msi` | Run it; `msiexec` performs the in-place upgrade. |
 | macOS arm64 | `Roan-<version>-arm64.dmg` | Open, drag `Roan.app` into Applications. Apple Silicon only. |
-| Linux x86_64 | `Roan-<version>-x86_64.AppImage` | `chmod +x` the file, then run it. Portable; the bare `linux-x86_64` updater entry. |
 | Debian/Ubuntu x86_64 | `Roan-<version>-x86_64.deb` | `sudo apt install ./<file>`; updater entry `linux-x86_64-deb`. |
 | Fedora/RHEL x86_64 | `Roan-<version>-x86_64.rpm` | `sudo dnf install ./<file>`; updater entry `linux-x86_64-rpm`. |
 | Arch x86_64 | `Roan-<version>-x86_64-pacman.tar.gz` | PKGBUILD/.SRCINFO AUR source; extract + `makepkg -si` builds the native `.pkg.tar.zst`. No updater entry — the Tauri updater cannot install this format. |
@@ -25,9 +28,9 @@ in-process on libnode under a foreground service. No separate Node install is
 needed. First launch offers **create a chain** or **join one** with a code
 from a device that already has it.
 
-Real Windows/macOS launches and a real phone are still unverified — the
-artifacts are built and published, the device proof is open
-(`docs/manager/truth.md`).
+Real Windows/macOS launches, a real phone, and a real-distro install of
+the Linux packages are still unverified, and CI proof of the
+six-artifact set is not established yet (`docs/manager/truth.md`).
 
 ## Signing, honestly
 
@@ -36,10 +39,12 @@ artifacts are built and published, the device proof is open
 - **macOS** — ad-hoc signed, no Developer ID and no notarisation ticket.
   Gatekeeper refuses the first launch; right-click `Roan.app` → Open → Open,
   or allow it under System Settings → Privacy & Security.
-- **Linux** — the AppImage has no embedded GPG signature. The in-app
-  updater verifies the minisign signature in the published `latest.json`
-  feed; a manual download's integrity check is the SHA-256 GitHub
-  publishes per asset.
+- **Linux** — the deb/rpm/pacman packages have no distro/GPG signature.
+  The in-app updater verifies the minisign signature in the published
+  `latest.json` feed (Linux entries: `linux-x86_64-deb` and
+  `linux-x86_64-rpm` only; the bare `linux-x86_64` entry is removed); a
+  manual download's integrity check is the SHA-256 GitHub publishes per
+  asset.
 - **Android** — signed with Roan's own permanent release key, checked in CI
   against `signing/android-cert-sha256.txt` before publishing, so updates
   install in place. It is not a Play Store build; Play Protect may flag it as
@@ -49,21 +54,17 @@ No key, certificate or notary credential belongs in this repository, and none
 is in it. An unsigned desktop build warning is expected; that is not a bug
 report.
 
-## Linux launcher entry
+## Linux packages, and migrating from AppImage
 
-An AppImage adds nothing to the application menu, and no helper writes
-an entry for you. By hand, as `~/.local/share/applications/roan.desktop`
-with the absolute path to wherever the AppImage sits:
+Linux installs are packages only: deb (Debian/Ubuntu), rpm (Fedora/RHEL),
+or the Arch pacman/AUR tarball. The package manager owns the install under
+`/usr`, including the launcher entry; there is no portable single-file
+build and no hand-written `.desktop` entry to maintain.
 
-```ini
-[Desktop Entry]
-Type=Application
-Name=Roan
-Exec=/home/<user>/Roan-<version>-x86_64.AppImage
-Icon=roan
-Categories=Development;
-Terminal=false
-```
+Old AppImage installs cannot update in-app: the bare `linux-x86_64`
+updater entry is gone from `latest.json`. Manually download and install
+the deb, rpm, or pacman/AUR package for the distro; `~/.Roan` is separate
+from the app and is untouched by the switch.
 
 ## Where `~/.Roan` lives
 

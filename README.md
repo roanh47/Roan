@@ -181,7 +181,7 @@ and `.Roan` is its data.
 |---|---|---|
 | Windows | `C:\Program Files\Roan\` | `.msi` installer |
 | macOS | `/Applications/Roan.app` | `.dmg`; the app offers to move itself there on first launch |
-| Linux | AppImage: wherever you save the file; deb/rpm/pacman: `/usr` | `.AppImage` portable, `.deb`, `.rpm`, Arch pacman/AUR tarball |
+| Linux | `/usr` (the package manager owns it) | `.deb`, `.rpm`, or Arch pacman/AUR tarball |
 | Android | the app's own private storage | `.apk` |
 
 The app contains the window you see and the daemon that does the work. The app
@@ -294,9 +294,13 @@ runs in a foreground service; on desktop it stops when the window closes.
 | Core loop, streaming, tools | **working** — `src/agent.ts`, `src/tools.ts` |
 | The chain (events, storage, catch-up) | **working** — SQLite in `~/.Roan/state/`, replication over the peer port |
 | Remote tools between nodes | **working** — `run_on_node` as delegated `tool_call`/`tool_result` chain events, re-checked on the executor; six delegable tools |
-| Desktop app (msi/dmg/AppImage/deb/rpm/pacman) | **working** — Tauri shell, daemon as a sidecar; built by CI; real Windows/macOS launches not proven yet |
+| Desktop app (msi/dmg/deb/rpm/pacman) | **working** — Tauri shell, daemon as a sidecar; CI and real-device proof for the current artifact set are not established yet, and real Windows/macOS launches are not proven |
 | Phone app (apk) | **working** — daemon in the apk via `libnode`, foreground service; the start on a real phone is not proven yet |
-| Distribution (binaries, npm) | **partial** — releases carry MSI (Windows, no NSIS exe), dmg, AppImage, deb, rpm, Arch pacman/AUR tarball and apk, plus the signed `latest.json` updater feed; the `roan` CLI bin installs from a checkout or packed tarball (`cli/README.md`), but there is no npm registry package |
+| Distribution (binaries, npm) | **partial** — a release is six artifacts: MSI (Windows only, no NSIS exe), DMG (macOS), deb, rpm and Arch pacman/AUR tarball (Linux), and APK (Android), plus the signed `latest.json` updater feed (Linux entries: deb/rpm only); the `roan` CLI bin installs from a checkout or packed tarball (`cli/README.md`), but there is no npm registry package |
+
+Old AppImage installs cannot update in-app to this format: manually
+download and install the deb, rpm, or pacman/AUR package for your distro
+instead. Your `.Roan` data is separate from the app and stays put.
 
 What each part proves, and what is still open, is in
 [docs/manager/truth.md](docs/manager/truth.md).

@@ -4,8 +4,12 @@ Roan ships as an app, not a page. This page describes what a release contains on
 each desktop platform, what signs it, what a person still has to do by hand, and
 what the helpers in `src/packaging/` actually do — and don't.
 
-Releases are built and published from this tree: v0.1.9 is current, with all
-seven assets, produced by `.github/workflows/release.yml` on a version tag.
+Releases are built and published from this tree by
+`.github/workflows/release.yml` on a version tag: six artifacts — MSI
+(Windows only), DMG (macOS), deb, rpm and pacman/AUR tarball (Linux), APK
+(Android). Historical note: the published v0.1.9 carried four assets
+(msi, dmg, AppImage, apk); AppImage is removed, and CI proof of the
+six-artifact set is not established yet.
 The "Not yet true" section at the end says where the gaps remain (signing,
 store listings, device proof).
 
@@ -37,19 +41,24 @@ A tag of the form `v<version>`, where `<version>` matches `version` in
 `src-tauri/tauri.conf.json` (currently 0.1.9, and every copy agrees —
 `npm run check:release` proves all eleven: both `package.json` files,
 both lockfiles, `Cargo.toml`, `Cargo.lock`, `src/version.ts` and the
-workflow's `APP_VERSION` included). Four installers hang off it — one
-Windows, one macOS, one Linux, one APK — named
-`Roan-<version>-<arch>.<ext>` (APK without arch), plus the Tauri updater
-feed `latest.json` and the signed updater artifacts it points at
-(`.sig` files, the macOS `.app.tar.gz`). The publish job deletes any
-other stray and fails on a missing installer or an unsigned feed. The
-published v0.1.9 predates the feed and carries only the seven installers.
+workflow's `APP_VERSION` included). Six installers hang off it — one
+Windows MSI, one macOS DMG, three Linux packages (deb, rpm, pacman/AUR
+tarball), one Android APK — named `Roan-<version>-<arch>.<ext>` (APK
+without arch), plus the Tauri updater feed `latest.json` and the signed
+updater artifacts it points at (`.sig` files, the macOS `.app.tar.gz`).
+The feed's Linux entries are deb/rpm only (`linux-x86_64-deb`,
+`linux-x86_64-rpm`); the bare `linux-x86_64` entry is removed. The
+publish job deletes any other stray and fails on a missing installer or
+an unsigned feed. The published v0.1.9 predates the feed and carries only
+its four historical installers (msi, dmg, AppImage, apk); old AppImage
+installs must manually download and install a deb/rpm/pacman package —
+there is no in-app update from AppImage.
 
 | Platform | Artifact | Produced by |
 | --- | --- | --- |
 | Windows x64 | one `.msi` installer (WiX) | `tauri build --config src-tauri/tauri.desktop.conf.json --bundles msi` |
 | macOS arm64 | `.dmg` | `--bundles dmg --target aarch64-apple-darwin` |
-| Linux x86_64 | `.AppImage`, `.deb`, `.rpm`, pacman/AUR tarball | `--bundles deb,rpm,pacman,appimage` (Tauri CLI 2.13+) |
+| Linux x86_64 | `.deb`, `.rpm`, pacman/AUR tarball | `--bundles deb,rpm,pacman` (Tauri CLI 2.13+) |
 | Android arm64 | `.apk`, release-signed | `tauri android build --apk --ci`, re-signed and cert-checked |
 
 Each platform builds on its own machine. A Tauri app links against the system
@@ -97,23 +106,27 @@ does not call Apple and holds no credentials.
 
 ## 5. Linux
 
-The artifact is an AppImage, `Roan-<version>-x86_64.AppImage`. It is one
-executable file: the user makes it executable and runs it. It carries no
-installer and no package metadata of its own.
+Linux ships as packages only, three of them: `Roan-<version>-x86_64.deb`
+(Debian/Ubuntu), `Roan-<version>-x86_64.rpm` (Fedora/RHEL) and
+`Roan-<version>-x86_64-pacman.tar.gz` (the Arch AUR package source —
+`PKGBUILD` + `.SRCINFO`; `makepkg -si` builds and installs the native
+`.pkg.tar.zst`). The package manager owns the install under `/usr`,
+including the launcher entry; there is no portable single-file build.
 
-There is no GPG signature. The practical integrity story is the SHA-256
-GitHub publishes per asset, verified by the in-app updater on download; the
-updater artifacts themselves are minisign-signed for the Tauri updater.
+There is no distro/GPG signature. The practical integrity story is the
+SHA-256 GitHub publishes per asset for manual downloads, and the
+minisign-signed updater artifacts for the Tauri updater: deb/rpm installs
+update in-app from `latest.json` (entries `linux-x86_64-deb` /
+`linux-x86_64-rpm` only, asking for the user's password because the
+package manager owns `/usr`), while Arch updates by downloading the new
+pacman tarball. The bare `linux-x86_64` feed entry is removed, so an old
+AppImage install cannot update in-app — it must manually download and
+install the deb, rpm, or pacman/AUR package for its distro.
 
-An AppImage also does not put anything in the application menu. A user who
-wants a launcher entry writes one to `~/.local/share/applications/` by
-hand, with the correct absolute path to wherever they put the file (the
-desktop-entry helper that generated one was deleted as unreachable in
-round 3); a real package format would own this instead.
-
-Manual steps: decide whether to sign, publish the checksum, install the desktop
-entry, and test on a distribution that is not the build machine — different
-WebKitGTK versions are the usual surprise.
+Manual steps: decide whether to sign, publish the checksum, and test each
+package on a distribution that is not the build machine — different
+WebKitGTK versions are the usual surprise. None of the three packages has
+CI or real-distro proof yet.
 
 ## 6. The helpers that exist
 
@@ -138,7 +151,7 @@ Release-time generation lives in `scripts/`, not in the daemon:
 | `make-latest-json.mjs` | builds the updater feed from the bundler's `.sig` files; fails when nothing was signed |
 | `changelog.mjs` (`npm run changelog`) | generates `CHANGELOG.md` from commit subjects in a range, verbatim |
 | `build-sidecar.mjs` | bundles the daemon into the single executable the desktop shell spawns |
-| `check-artifacts.sh` | after a release, asserts the published assets are the seven installers plus `latest.json` (updater artifacts allowed, strays not) |
+| `check-artifacts.sh` | after a release, asserts the published assets are the six installers plus `latest.json` (updater artifacts allowed, strays not) |
 
 Nothing here decides a version. The copies currently agree at 0.1.9 and
 `check:release` (in CI and in the publish job) fails when they drift,
@@ -157,16 +170,22 @@ category matches `bundle.category` (`DeveloperTool`).
 3. Sign, if and only if a certificate is in hand. This is the step that cannot
    be automated away, because the key is not in the repository and never will
    be.
-4. Generate checksums, the winget manifest, and the desktop entry from the
-   finished files.
+4. Generate checksums and the winget manifest from the finished files.
 5. Tag `v<version>`, matching `tauri.conf.json` exactly.
 6. Install the result on a machine that has never run Roan before.
 
 `.github/workflows/release.yml` runs steps 2 to 5 on tag pushes, one job per
-platform, and collects exactly one file from each. It has produced published
-releases (v0.1.9 current, seven assets); artifact names come from the
-workflow's `APP_VERSION`, which must be bumped with the rest. A
-`release-dry.yml` twin builds the same four without publishing.
+platform, and collects the six installers (the Linux job produces the deb,
+rpm and pacman/AUR tarball). It has produced published releases (v0.1.9,
+four historical assets including the since-removed AppImage); whether the
+current six-artifact set builds and publishes in CI is not proven yet.
+Artifact names come from the workflow's `APP_VERSION`, which must be bumped
+with the rest. A `release-dry.yml` twin runs the same four jobs without
+publishing and without signing secrets (unsigned desktop bundles,
+debug-signed test APK); a real release requires the signing secrets
+(`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) and fails without them.
 
 ## 8. Not yet true
 
@@ -183,5 +202,5 @@ workflow's `APP_VERSION`, which must be bumped with the rest. A
   whether the macOS dmg target emits the `.app.tar.gz` updater artifact
   is unknown until a real run.
 - **No device proof for the desktop artifacts.** The MSI and DMG have never
-  been launched on real Windows/macOS; the AppImage has a headless smoke run
-  (`docs/ops/release.md`).
+  been launched on real Windows/macOS, and the Linux deb/rpm/pacman
+  packages have no CI or real-distro install proof yet.

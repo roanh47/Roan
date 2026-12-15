@@ -382,7 +382,9 @@ claim).
   the Tauri updater signature on release artifacts (verified by the
   in-app updater before install), and the Android APK's own release key,
   checked against `signing/android-cert-sha256.txt` before publishing.
-  Linux AppImage has no OS signature; the updater signature covers it.
+  Linux deb/rpm/pacman packages have no distro/OS signature; the updater
+  signature covers the deb/rpm feed entries, and the pacman tarball is a
+  manual download checked against the published SHA-256.
 - Ledger S08 marks this "out of scope this pass"; installers have never
   been launched on real Windows/macOS (ledger S01).
 

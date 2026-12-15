@@ -1,6 +1,6 @@
 # Install Roan
 
-A release is seven files named `Roan-<version>-<arch>.<ext>` (the Android
+A release is six files named `Roan-<version>-<arch>.<ext>` (the Android
 file carries no arch). Download the one for each device from the project's
 releases page. Each file is
 the whole node, not just a window: the app carries everything it needs,
@@ -10,7 +10,6 @@ so there is no separate runtime to install first.
 | --- | --- | --- |
 | Windows x64 | `Roan-<version>-x64.msi` | Run it. |
 | macOS (Apple Silicon) | `Roan-<version>-arm64.dmg` | Open it and launch `Roan.app` — on first launch it offers to move itself into Applications and relaunch from there. No dragging, no `.pkg`. Intel Macs are not covered by this build. |
-| Linux x86_64 (portable) | `Roan-<version>-x86_64.AppImage` | Make it executable (`chmod +x`), then run it. One file; nothing installed system-wide, no menu entry by itself. |
 | Debian/Ubuntu x86_64 | `Roan-<version>-x86_64.deb` | `sudo apt install ./Roan-<version>-x86_64.deb` |
 | Fedora/RHEL x86_64 | `Roan-<version>-x86_64.rpm` | `sudo dnf install ./Roan-<version>-x86_64.rpm` |
 | Arch x86_64 | `Roan-<version>-x86_64-pacman.tar.gz` | The AUR package source (`PKGBUILD` + `.SRCINFO`): extract it and run `makepkg -si`, which builds and installs the native `.pkg.tar.zst`. Once `roan-bin` is on the AUR, your AUR helper does this for you. |
@@ -65,13 +64,20 @@ Two habits worth knowing now:
 
 The app checks for an update once at start-up and shows a banner when one
 exists; you can also check by hand in **Settings → About**. Windows (MSI),
-macOS, AppImage, `.deb` and `.rpm` update in-app from the signed
+macOS, `.deb` and `.rpm` update in-app from the signed
 `latest.json` feed on the GitHub release (deb/rpm ask for your password —
 the package manager owns `/usr`). Arch/AUR and Android cannot be updated
 by that feed: download the new pacman tarball / APK from the same release
 and install it (`makepkg -si`, or open the APK); the app tells you when
-one exists and downloads the right file for your install format. Updating
-replaces the app only — your `.Roan` data, chain, and keys are untouched.
+one exists and downloads the right file for your install format.
+
+**Coming from an old AppImage install?** AppImage is no longer published
+and there is no in-app update from it: manually download and install the
+`.deb`, `.rpm`, or pacman/AUR package for your distro from the release
+page. After that, deb/rpm installs update in-app as above and Arch updates
+by downloading the new pacman tarball.
+
+Updating replaces the app only — your `.Roan` data, chain, and keys are untouched.
 Keep both devices on the same version: an invite code from a different
 version is refused with "this invite code is from another version of
 Roan".

@@ -98,9 +98,8 @@ control socket (the credential from the temp home's
 `secrets/control-token`, as the app presents it) and need no network or
 real key. The proof mints a one-time invite per joiner, as the Sync screen
 does. Release-side scripts (`build-local.sh`, `android-*.sh`,
-`appimage-smoke.sh`, `check-artifacts.sh`) need signing keys, an Android
-SDK, a built AppImage or the network; each answers `--help` or a usage
-line without touching anything.
+`check-artifacts.sh`) need signing keys, an Android SDK or the network;
+each answers `--help` or a usage line without touching anything.
 
 Counts move every round; the current gate numbers live in
 `docs/manager/truth.md` ("Where the line is"). The suites are unit

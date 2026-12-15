@@ -21,7 +21,14 @@ Rules of this list:
 ## Where the line is (verified at writing time)
 
 - `main` = `3790fbe` (merge of PR #27, the reviewed-merge gate); working tree clean.
-- Tag `v0.1.9`; release `v0.1.9` published with four assets (msi, dmg, AppImage, apk).
+- Tag `v0.1.9`; release `v0.1.9` published with four assets (msi, dmg,
+  AppImage, apk) — historical: AppImage is since removed. Current release
+  set is six artifacts (Windows MSI only, macOS DMG, Linux deb + rpm +
+  pacman/AUR tarball, Android APK); `latest.json` Linux entries are
+  deb/rpm only and the bare `linux-x86_64` entry is removed, so old
+  AppImage installs must manually download and install a deb/rpm/pacman
+  package (no in-app update from AppImage). CI proof of the six-artifact
+  set is not established yet.
 - Published APK: `versionCode 1009`, `versionName 0.1.9`, cert SHA-256
   `d3bc87582fc58a713573c81d792b0de37977e4bbc4f7c7b67395e275730447e8`
   (matches `signing/android-cert-sha256.txt`).
@@ -66,13 +73,16 @@ Rules of this list:
   such), Catppuccin-only themes (Latte/Frappé/Macchiato/Mocha × 14
   accents, default Mocha + pink, synced picker with live preview, old
   settings migrate, AA contrast computed per flavour×accent), and
-  seven release artifacts: Windows MSI only (no NSIS exe, asserted in
+  six release artifacts: Windows MSI only (no NSIS exe, asserted in
   workflows + check-release), macOS DMG `.app` with LetsMove-style
   self-install on first launch from DMG/Downloads/translocation
   (Applications symlink positioned off-window; the bundler always adds
-  it), Linux AppImage + deb + rpm + Arch pacman/AUR PKGBUILD tarball
-  (Tauri CLI 2.13), Android APK. `latest.json` carries MSI, macOS
-  `.app.tar.gz`, AppImage, deb and rpm entries; Arch/Android update by
+  it), Linux deb + rpm + Arch pacman/AUR PKGBUILD tarball only
+  (Tauri CLI 2.13; AppImage removed — old AppImage installs must manually
+  download and install a deb/rpm/pacman package, no in-app update from
+  AppImage), Android APK. `latest.json` carries MSI, macOS
+  `.app.tar.gz`, deb and rpm entries (Linux deb/rpm only; bare
+  `linux-x86_64` removed); Arch/Android update by
   downloading the new package, which the in-app check picks by detected
   install format. Gate: typecheck, build, 1,849 unit, 230 source,
   14 integration (1 skipped: conflict semantics), 529 web, web build,
@@ -675,7 +685,7 @@ were not changed.
 | A28 | stop a running turn | PROVEN | `tests/walking-turns.test.ts` (A28 shell and ask_user aborts) | — |
 | A29 | computer-use grants end to end | UNPROVEN | `tests/walking-routes.test.ts` (T34/A29 grant frames, fake driver) | real display/driver |
 | A40 | grant made on A takes effect on B | UNPROVEN | `tests/walking-routes.test.ts` (A40 simulated via synced settings); `src/computer/synced-grants.test.ts` | second physical device |
-| S01 | desktop installers | UNPROVEN | `release.yml` jobs; v0.1.9 assets | never launched on real Windows/macOS |
+| S01 | desktop installers | UNPROVEN | `release.yml` jobs; v0.1.9 historical assets; current set six artifacts (MSI, DMG, deb, rpm, pacman/AUR, APK) | CI run of the six-artifact set unproven; never launched on real Windows/macOS; Linux deb/rpm/pacman never installed on a real distro |
 | S06 | in-app update check/download | UNPROVEN | `web/src/update.test.ts`; `web/src/App.test.tsx` (start-up update check); feed/install built round 3 (S05/S07) | live release feed and native install/relaunch unproven |
 | S13 | Android service owns the daemon | PROVEN | `src-tauri/android/RoanService.kt`, `src-tauri/android/RoanNode.kt`; soak `local/evidence/soak-3-final-0.1.1.log` | emulator only |
 | S14 | turn-done notification | UNPROVEN | daemon `notify` frame `src/daemon/notify.ts` + tests; kinds/quiet hours round 4 (`src/daemon/notification-prefs.ts`); Android log tail `src-tauri/android/RoanService.kt`; desktop shell command `src-tauri/src/platform.rs` | native delivery never seen on a real desktop or phone |
@@ -720,7 +730,7 @@ were not changed.
 | C18 | dictation / capture | wired round 2: composer mic, daemon `stt_transcribe` + device recognition fallback | real microphone/permission prompt unproven |
 | C19 | voice loop | deleted round 3 (`src/voice/loop.ts` gone; dictation + read-aloud are the live pieces) | hands-free loop needs a real device to prove |
 | S04 | desktop autostart/supervisor | login item built round 2 (synced `autostart`, `src/daemon/login-item.ts`); dead `autostart.ts` ensure/stop deleted round 3, shell spawns the sidecar | real login on Windows/macOS/Linux unproven |
-| S05 | updater feed (`latest.json`) | built round 3: release workflow publishes `latest.json` from bundler `.sig` artifacts (`scripts/make-latest-json.mjs`, `tests/latest-json.test.ts`) | unproven until a real release run |
+| S05 | updater feed (`latest.json`) | built round 3: release workflow publishes `latest.json` from bundler `.sig` artifacts (`scripts/make-latest-json.mjs`, `tests/latest-json.test.ts`); Linux entries deb/rpm only (`linux-x86_64-deb`/`-rpm`), bare `linux-x86_64` removed | unproven until a real release run |
 | S42 | diff view | same as T69 | — |
 | S43 | dead panels/components | deleted rounds 2–3: every listed file is gone except `CostBadge.tsx`, which is mounted (M31) | — |
 
@@ -786,7 +796,7 @@ were not changed.
 | A38 | connector tokens in `secrets/` | fixed round 4: built-in GitHub token in synced `github.json` with a Connections card distinct from the GitHub MCP entry, MCP sign-ins in `mcp/tokens/`, webhook/generation config screens (Integrations), boot migration of legacy `secrets/connectors/*.json` (conflict/malformed reported by name and left; publish before delete; join parks them, rule 10), token files 0600 on env apply, older snapshots never delete a local secret (explicit `null` tombstone removals); `src/daemon/connector-config.test.ts`, `legacy-connectors.test.ts`, `src/env/apply-secrets.test.ts`, `tests/walking-github-token.test.ts` | real-device legacy upgrade and screen feel unverified; hand-deleted token files are best-effort removal only (a peer republishes) |
 | S02 | desktop daemon survives window close | `src-tauri/src/lib.rs:61-68` kills it | decide + implement supervisor |
 | S03 | desktop OS notification when a turn finishes | built round 2: daemon `notify` frame (turn/job/approval/question), synced `notifications` setting, web Notification API + Tauri shell-out (`notify-send`/`osascript`/PowerShell toast); tests `src/daemon/notify.test.ts`, `web/src/notifications.test.ts` | native delivery on real Windows/macOS/Linux desktops |
-| S07 | in-app update install/apply | built round 3: Tauri updater install + relaunch on desktop, verified-download fallback | native install/relaunch unproven until a real release |
+| S07 | in-app update install/apply | built round 3: Tauri updater install + relaunch on desktop (Linux: deb/rpm package installs, password asked; Arch by downloaded pacman tarball), verified-download fallback; old AppImage installs have no in-app path and must manually install a deb/rpm/pacman package | native install/relaunch unproven until a real release |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
 | S10 | installable CLI | built round 5: `bin: {roan: build/cli/cli/roan.js}` + `files` + `build:cli`/`prepare` in package.json; verified by packing, installing the tarball to a temp prefix and running `roan --help` (exit 0) / a bogus verb (exit 2). Also fixed: the `restore` verb was parsed and documented but never handled in `cli/roan.ts` (cli typecheck was broken); now wired + tested (`tests/cli.test.ts`, 39 tests) | tension flagged: AGENTS.md rule 8 / 'no second interface' vs this row — CLI kept secondary (scripts/recovery, nothing the app lacks), owner to confirm it may ship |
 | S12 | libnode for x86_64/armv7 | arm64 only: `.github/workflows/release.yml` runs `scripts/android-daemon.sh arm64-v8a`, so other ABIs carry no Node runtime | decide device support |
@@ -1167,6 +1177,9 @@ folds; still not implemented, still the owner's call.
 - Updater feed (S05) + install (S07): the release workflow now
   collects the bundler's `.sig` updater artifacts (Windows msi,
   Linux AppImage, macOS app.tar.gz when emitted) and publishes
+  [superseded since: AppImage removed, Linux feed entries are deb/rpm
+  only with the bare `linux-x86_64` entry gone, and old AppImage installs
+  migrate by manually installing a deb/rpm/pacman package]
   `latest.json` generated by `scripts/make-latest-json.mjs`
   (tested in `tests/latest-json.test.ts`); a platform without a
   signed artifact is omitted with a warning, zero signed artifacts

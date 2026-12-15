@@ -131,8 +131,10 @@ sleeps: a loopback socket on one machine, not a two-machine test.
   no test has seen a live endpoint, and a real provider accepting a
   parameter-less deferred-schema stub spec is unverified.
 - **Packaging and signing.** The release workflow has published v0.1.9 with
-  four assets; notarization, Authenticode and winget submission do not exist,
-  and the Windows/macOS installers have never been launched on real machines.
+  its four historical assets; the current six-artifact set (MSI, DMG, deb,
+  rpm, pacman/AUR, APK) has no CI proof yet, notarization, Authenticode and
+  winget submission do not exist, and the Windows/macOS installers have
+  never been launched on real machines.
 - **Conflict semantics.** The partitioned-append integration test is skipped
   pending the owner's decision (`docs/manager/truth.md` §1.7).
 

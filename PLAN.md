@@ -381,9 +381,12 @@ from the dock or launcher, not a browser window.
 **F4 — phone app with its own loop.** The Android app runs the agent itself. This is
 the phase where your phone becomes a real node instead of a window.
 
-**F5 — distribution.** As shipped: a Tauri release workflow publishing four
-files per version — Windows `.msi`, macOS arm64 `.dmg`, Linux `.AppImage`,
-Android `.apk` (v0.1.9 is the current published release). The bun-compile /
+**F5 — distribution.** A Tauri release workflow publishing six artifacts
+per version — Windows `.msi` only, macOS arm64 `.dmg`, Linux `.deb`, `.rpm`
+and Arch pacman/AUR tarball, Android `.apk`. (Historical note: the published
+v0.1.9 carried four assets, including a Linux AppImage; AppImage is removed,
+and old AppImage installs must manually download and install a deb/rpm/pacman
+package — there is no in-app update from AppImage.) The bun-compile /
 `npm i -g` / Docker proposals in the original plan were not built; there is
 no npm package and no Docker image.
 
@@ -453,10 +456,12 @@ phases exist in some form today, and what remains open is listed in
   accents, default Mocha + pink, synced Appearance picker with live
   preview, old theme/accent settings migrate.
 - Releases: Windows MSI only (no NSIS exe); macOS dmg + `.app.tar.gz`
-  updater artifact; Linux AppImage (portable, kept for the bare updater
-  entry) + deb + rpm + Arch pacman/AUR PKGBUILD tarball (Tauri CLI
-  2.13+); Android APK. `latest.json` carries MSI, macOS, AppImage, deb
-  and rpm entries; Arch and Android update by downloading the new
+  updater artifact; Linux deb + rpm + Arch pacman/AUR PKGBUILD tarball
+  only (Tauri CLI 2.13+); Android APK — six artifacts in all.
+  `latest.json` carries MSI, macOS, deb and rpm entries (Linux: deb/rpm
+  only; the bare `linux-x86_64` entry is removed, so old AppImage installs
+  must manually download and install a deb/rpm/pacman package, with no
+  in-app update from AppImage); Arch and Android update by downloading the new
   package from the GitHub release, which the in-app check does for the
   detected install format.
 - macOS is a DMG `.app` only (no `.pkg`). The Tauri bundler always
