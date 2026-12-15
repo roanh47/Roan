@@ -46,6 +46,7 @@ import { createAuditLog } from "../safety/audit-log.js";
 import { createLimiter } from "../safety/rate-limit.js";
 import { saveSettings } from "./settings-write.js";
 import { jobDoneFrame } from "./notify.js";
+import { applyAutostartSetting } from "./login-item.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -252,6 +253,9 @@ async function main(): Promise<void> {
       }),
   };
 
+  // The login entry on this machine follows the synced switch, whatever
+  // device last changed it. Fire and forget: it must not delay the port.
+  void applyAutostartSetting(ctx.settings, log);
   const identity = await loadIdentity(paths);
   if (identity) ctx.session = { identity, store: EventStore.open(paths.database) };
   // The state builder and the invite read the context, not a copy: both load

@@ -133,7 +133,7 @@ Rules of this list:
 | C17 | TTS | `src/voice/tts.ts`; no live caller (only other `src/voice/` modules import it) | wire a read-aloud button or delete |
 | C18 | dictation / capture | `web/src/components/Composer.tsx:467` (mic disabled); `src/stt/registry.ts` | wire mic→STT (device permission proof) or delete |
 | C19 | voice loop | `src/voice/loop.ts:51`; no caller | out of scope; delete or freeze |
-| S04 | desktop autostart/supervisor | `src/daemon/autostart.ts`; no importer | wire into desktop shell or delete |
+| S04 | desktop autostart/supervisor | login item built round 2: synced `autostart` setting, `src/daemon/login-item.ts` (XDG .desktop / LaunchAgent / Run key), applied at boot, on toggle, and when the setting lands; shell passes `ROAN_APP_EXE`. `autostart.ts` (ensure/stop daemon) still has no importer — the shell spawns the sidecar itself | real login on Windows/macOS/Linux; decide ensureDaemon's fate |
 | S05 | updater feed (`latest.json`) | `src-tauri/tauri.conf.json:50`; release publishes no feed | publish the feed + signature per release, or drop the endpoint |
 | S42 | diff view | same as T69 | — |
 | S43 | dead panels/components | `BackgroundPanel.tsx`, `SettingsPanel.tsx` (panels), `CostBadge.tsx`, `StatusBar.tsx`, `SessionRow.tsx`, `InviteCard.tsx`, `PeerList.tsx`, `MobileSyncCard.tsx`, `ReleaseBadge.tsx`, `UpdateBanner.tsx`, `EmptyState.tsx`, `Onboarding.tsx` | delete or mount |

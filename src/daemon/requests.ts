@@ -8,6 +8,7 @@ import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { isThemeSetting, loadSettings } from "./settings.js";
+import { applyAutostartSetting } from "./login-item.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
@@ -1824,7 +1825,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }
           patch[key] = data[key];
         }
-        if (Object.keys(patch).length > 0) await saveShared(patch);
+        if (Object.keys(patch).length > 0) {
+          await saveShared(patch);
+          // This desktop applies the switch to itself at once; the others
+          // apply it when the setting lands from the chain, and at boot.
+          if (patch.autostart !== undefined) await applyAutostartSetting(ctx.settings, log);
+        }
         reply({
           ok: true,
           notifications: ctx.settings.notifications,

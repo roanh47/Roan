@@ -55,6 +55,7 @@ import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } fr
 import type { Tool } from "../types.js";
 import { loadProviders } from "./providers.js";
 import { approvalFrame, questionFrame, turnDoneFrame, type NotifyFrame } from "./notify.js";
+import { applyAutostartSetting } from "./login-item.js";
 
 /** What turn execution needs from the daemon around it. */
 export interface TurnsDeps {
@@ -869,6 +870,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
               // to hold here from now on, not after a restart.
               ctx.settings = await loadSettings(paths);
               setFullDiskAccess(ctx.settings.access.fullDisk);
+              void applyAutostartSetting(ctx.settings, log);
             });
           }
         },

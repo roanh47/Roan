@@ -28,7 +28,13 @@ fn stop_daemon(app: &tauri::AppHandle) {
 
 #[cfg(desktop)]
 fn spawn_daemon(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let (mut rx, child) = app.shell().sidecar("roan-daemon")?.spawn()?;
+    // The daemon registers the login entry when the owner asks for it; it
+    // targets this app, because opening the app is what starts the daemon.
+    let mut command = app.shell().sidecar("roan-daemon")?;
+    if let Ok(exe) = std::env::current_exe() {
+        command = command.env("ROAN_APP_EXE", exe.to_string_lossy().into_owned());
+    }
+    let (mut rx, child) = command.spawn()?;
     app.manage(DaemonChild(std::sync::Mutex::new(Some(child))));
     // The daemon's own output, forwarded: an installed app has no console, but
     // debug builds and CI both read stderr.
