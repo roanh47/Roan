@@ -41,6 +41,25 @@ function resolveSocketUrl(fallback: string | undefined): string {
 
 export const SOCKET_URL = resolveSocketUrl(host?.socket);
 
+/**
+ * An HTTP route on the same daemon the socket talks to (`/log` beside
+ * `/ws`). Deriving it from the page origin breaks in the native shell,
+ * whose origin is tauri.localhost and serves nothing; the socket address
+ * is the one place that already knows where this device's daemon is.
+ */
+export function daemonHttpUrlFor(socketUrl: string, path: string): string {
+  const url = new URL(socketUrl);
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  url.pathname = path.startsWith("/") ? path : `/${path}`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+export function daemonHttpUrl(path: string): string {
+  return daemonHttpUrlFor(SOCKET_URL, path);
+}
+
 function deviceNode(): string {
   if (host?.node) return host.node;
   try {

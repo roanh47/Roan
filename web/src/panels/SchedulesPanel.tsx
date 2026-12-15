@@ -5,8 +5,32 @@ interface CronJob {
   id: string;
   title: string;
   prompt: string;
-  every: string;
+  /** Current spelling: `every 30m`, `daily 07:30`. */
+  schedule?: string;
+  /** Legacy bare interval (`30m`) from before `schedule` existed. */
+  every?: string;
   enabled?: boolean;
+}
+
+/** The rhythm to show: the daemon's schedule, or the legacy interval. */
+function rhythmOf(job: CronJob): string {
+  return job.schedule ?? job.every ?? "";
+}
+
+/**
+ * What the owner typed, in the daemon's schedule language: a bare interval
+ * (`30m`, `2h`, `1d`) becomes `every 30m` (a day is `every 24h`, the
+ * largest unit the schedule parser speaks), anything else is passed
+ * through for the daemon to judge (`daily 07:30`, `every 2h`).
+ */
+export function scheduleFromInput(input: string): string {
+  const text = input.trim();
+  const bare = /^(\d+)\s*([mhd])$/i.exec(text);
+  if (bare === null) return text;
+  const amount = Number(bare[1]);
+  const unit = (bare[2] ?? "m").toLowerCase();
+  if (unit === "d") return `every ${String(amount * 24)}h`;
+  return `every ${String(amount)}${unit}`;
 }
 
 interface Props {
@@ -21,7 +45,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [every, setEvery] = useState("1h");
+  const [every, setEvery] = useState("every 1h");
   const [status, setStatus] = useState<string | null>(null);
 
   async function refresh(): Promise<void> {
@@ -36,7 +60,13 @@ export function SchedulesPanel({ client }: Props): ReactElement {
 
   async function save(next: CronJob[]): Promise<void> {
     const answer = await client.request<{ ok?: boolean; error?: string }>("cron_save", { jobs: next });
-    setStatus(answer.error ?? "saved");
+    if (answer.ok !== true) {
+      // The daemon refused (an unreadable schedule, say): keep showing the
+      // list it actually holds, not the one it just rejected.
+      setStatus(answer.error ?? "the daemon refused that schedule");
+      return;
+    }
+    setStatus("saved");
     setJobs(next);
   }
 
@@ -49,7 +79,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
       id: `job-${String(Date.now())}`,
       title: title.trim(),
       prompt: prompt.trim(),
-      every: every.trim(),
+      schedule: scheduleFromInput(every),
     };
     await save([...jobs, job]);
     setTitle("");
@@ -72,7 +102,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
             <div>
               <div className="panel__path">{job.title}</div>
               <div className="panel__sub">
-                {job.every} · {job.prompt.slice(0, 70)}
+                {rhythmOf(job)} · {job.prompt.slice(0, 70)}
               </div>
             </div>
             <div className="panel__actions">
@@ -105,7 +135,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
-        <input className="panel__input" placeholder="30m, 2h, 1d" value={every} onChange={(e) => setEvery(e.target.value)} />
+        <input className="panel__input" placeholder="every 30m, every 2h, daily 07:30" value={every} onChange={(e) => setEvery(e.target.value)} />
         <button type="button" className="panel__primary" onClick={() => void add()}>
           Add schedule
         </button>

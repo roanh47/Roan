@@ -420,6 +420,26 @@ until this branch merges and is re-audited.
   `tool_rule` disable/ask switches (A04); a hook timeout killed only the
   shell, so its children held the output pipes and the turn waited for
   them anyway (A18, spawner now kills the process group).
+- Web routes (31 DOM tests): command palette open/filter/run/close and
+  the shell action list (C20), shortcuts overlay (C21), thought block
+  folded in the transcript (C23 UI), model sheet per-conversation vs
+  global pick, search, effort and refused picks (M01/M29), jobs panel
+  list/output/stop (S45), schedules panel (S46), logs panel + the
+  daemon-address derivation (S38), storage window screen (S52), share
+  inbox hook (S18 web half).
+- Web bugs fixed: the logs screen and the onboarding log fetched
+  `/log` from the page origin, which in the native shell is
+  tauri.localhost and serves nothing — the address now derives from the
+  control socket (S38), and an HTTP error is reported instead of shown
+  as log text; the schedules panel read only the legacy `every` field,
+  so daemon jobs with a `schedule` showed no rhythm, new jobs are saved
+  in schedule language, and a refused save no longer redraws the list
+  as if it stuck (S46); a refused model pick closed the sheet as if it
+  worked (M29); the shortcuts overlay omitted the command palette and
+  called Ctrl/Cmd-N a new chain (C21).
+- Gate on this branch: typecheck, build, 1,752 unit, 164 source,
+  6 integration (1 skipped: conflict semantics), 226 web, web build,
+  ownership check.
 - Still unproven after this batch: real browser CDP (T32), real
   display/driver (T34), sandbox confinement on a host where bwrap can
   actually run — here it is installed but fails loudly in the container,

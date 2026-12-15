@@ -172,7 +172,19 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
                           ? client.request("provider_pick", { id: provider, model: entry.id })
                           : client.setSessionModel(session, entry.id);
                       void Promise.resolve(picked)
-                        .then(() => onClose())
+                        .then((answer) => {
+                          const reply = answer as { ok?: boolean; error?: string } | null;
+                          if (reply !== null && (reply.ok === false || reply.error !== undefined)) {
+                            setError(reply.error ?? "could not pick that model");
+                            return;
+                          }
+                          onClose();
+                        })
+                        .catch((failure: unknown) => {
+                          setError(
+                            failure instanceof Error ? failure.message : "could not pick that model",
+                          );
+                        })
                         .finally(() => setBusy(false));
                     }}
                   >

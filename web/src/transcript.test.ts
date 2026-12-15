@@ -173,3 +173,49 @@ describe("turn usage", () => {
     expect(html).toContain("1,234 input tokens");
   });
 });
+
+describe("thought block (C23)", () => {
+  test("a reasoning event becomes a thought row before the answer", () => {
+    const rows = buildRows(
+      [
+        ev("message", { text: "hi" }),
+        ev("reasoning", { text: "first I look, then I answer" }),
+        ev("assistant", { text: "the answer" }),
+      ],
+      "pc",
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "thought", "assistant"]);
+    const thought = rows[1];
+    expect(thought !== undefined && thought.kind === "thought" ? thought.text : null).toBe(
+      "first I look, then I answer",
+    );
+  });
+
+  test("blank reasoning leaves no block", () => {
+    const rows = buildRows(
+      [ev("message", { text: "hi" }), ev("reasoning", { text: "  \n " }), ev("assistant", { text: "a" })],
+      "pc",
+    );
+    expect(rows.some((row) => row.kind === "thought")).toBe(false);
+  });
+
+  test("the thought renders folded shut under its own summary", () => {
+    const html = renderToStaticMarkup(
+      createElement(Transcript, {
+        events: [
+          ev("message", { text: "hi" }),
+          ev("reasoning", { text: "quiet thinking" }),
+          ev("assistant", { text: "the answer" }),
+        ],
+        pending: [],
+        node: "pc",
+      }),
+    );
+    expect(html).toContain('<details class="thought"');
+    expect(html).not.toContain('<details class="thought" open');
+    expect(html).toContain("<summary");
+    expect(html).toContain("Thought</summary>");
+    expect(html).toContain("quiet thinking");
+    expect(html.indexOf("quiet thinking")).toBeLessThan(html.indexOf("the answer"));
+  });
+});
