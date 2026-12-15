@@ -19,6 +19,7 @@ export const BUILTIN_COMMANDS: readonly SlashCommand[] = [
   { name: "settings", description: "Open settings" },
   { name: "btw", description: "Ask a question beside this chat — not part of it" },
   { name: "compact", description: "Summarise the older part of this chat (preview first)" },
+  { name: "recap", description: "What happened in this chat so far" },
 ];
 
 const DESCRIPTION_LIMIT = 80;
