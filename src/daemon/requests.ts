@@ -467,8 +467,10 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ ok: false, error: "no turn is running" });
           return;
         }
+        // Only abort: the turn clears `activeTurn` itself when it has
+        // unwound. Clearing it here would let a second turn start (and
+        // write) while the stopped one is still closing.
         ctx.activeTurn.abort();
-        ctx.activeTurn = null;
         reply({ ok: true });
         return;
       }
@@ -898,9 +900,13 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
       if (kind === "tool_approve") {
         // The answer to an approval_request: allow learns for next time,
         // deny answers this call only.
-        const req = typeof data["req"] === "string" && data["req"].length > 0 ? data["req"] : null;
+        // `approval`, not `req`: `req` on a request frame is the reply
+        // correlation id, so an approval id sent under that name overwrote
+        // it and the answer never reached the screen that asked.
+        const req =
+          typeof data["approval"] === "string" && data["approval"].length > 0 ? data["approval"] : null;
         if (req === null) {
-          reply({ ok: false, error: "a req is required" });
+          reply({ ok: false, error: "an approval id is required" });
           return;
         }
         const allow = data["allow"] !== false;

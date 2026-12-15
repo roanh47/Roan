@@ -390,7 +390,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             }}
             onApprove={(req, allow) => {
               void client
-                .request("tool_approve", { req, allow })
+                .request("tool_approve", { approval: req, allow })
                 .catch(() => {
                   /* the banner keeps its buttons; the next refresh tells the truth */
                 });

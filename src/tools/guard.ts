@@ -24,6 +24,7 @@ export interface GuardOptions {
     tool: string,
     args: Record<string, unknown>,
     reason?: string,
+    signal?: AbortSignal,
   ) => Promise<ApprovalAnswer>;
   /** Fired right before the tool runs. A failure is the caller's to report. */
   readonly beforeTool?: (tool: string) => Promise<void>;
@@ -84,7 +85,7 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
       }
       const danger = dangerReason(tool.name, args);
       if (danger !== null || options.ask || policyReason !== null) {
-        const answer = await options.askPermission(tool.name, args, danger ?? policyReason ?? undefined);
+        const answer = await options.askPermission(tool.name, args, danger ?? policyReason ?? undefined, ctx.signal);
         if (answer === "timeout") throw new Error("no approval arrived in time");
         if (answer === "deny") throw new Error("the user refused this tool call");
       }
