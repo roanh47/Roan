@@ -498,6 +498,21 @@ cheap, else option 1. Not implemented; needs the owner's call.
   macOS emits nothing: add the `app` bundle target for the updater
   artifact, or accept download-only updates on macOS.
 
+- Single-instance deep links (S20 remainder), no new crate: the
+  desktop shell takes `state/app.lock` on first start; a second copy
+  forwards its `roan://` link (or a plain relaunch) to the running
+  daemon at `POST /instance/link` (loopback + control credential,
+  link never logged), the daemon broadcasts a `deep_link` frame to
+  connected windows and answers how many heard it, and the second
+  copy exits only when a window did — otherwise it takes the lock
+  over and opens normally, so a crash leftover costs one 3 s retry.
+  The web routes forwarded links through the same router and tries
+  to focus the window. Proof: `src/daemon/instance-link.test.ts`,
+  chain frame web tests. Unverified: the Rust shell gate is
+  uncompiled here (no cargo toolchain) and native delivery/focus on
+  Windows/macOS/Linux needs a real desktop; if focus is refused by
+  the shell capability, the link still routes.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).

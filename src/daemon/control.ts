@@ -129,6 +129,15 @@ export interface ControlServer {
 export type ControlPush =
   | TransportFrame
   | NotifyFrame
+  | {
+      /**
+       * A second copy of the app was started (a deep link click): it
+       * forwarded its link here instead of opening a duplicate window.
+       * `link` is null for a plain relaunch, which only asks for focus.
+       */
+      readonly t: "deep_link";
+      readonly link: string | null;
+    }
   | { readonly t: "stream"; readonly session: string | null; readonly kind: "assistant" | "reasoning"; readonly text: string }
   | { readonly t: "queue"; readonly session: string; readonly items: readonly string[] }
   | {
@@ -210,6 +219,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
       res.end(body);
       return;
     }
+    if (isInstanceLink(req)) {
+      handleInstanceLink(req, res);
+      return;
+    }
     if (options.onPage?.(req, res) === true) return;
     web(req, res);
   });
@@ -221,6 +234,83 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
   });
 
   const log = (message: string): void => options.log?.(message);
+
+  /**
+   * Single-instance forwarding: a second copy of the desktop app
+   * POSTs its deep link here (loopback + control credential, like
+   * every control surface) instead of opening a duplicate window.
+   * The link is broadcast to connected app windows and the answer
+   * says how many windows heard it; zero means the second copy
+   * should open its own window after all. The link itself is never
+   * logged — join links carry a secret.
+   */
+  function isInstanceLink(req: IncomingMessage): boolean {
+    try {
+      return new URL(req.url ?? "/", "http://localhost").pathname === "/instance/link";
+    } catch {
+      return false;
+    }
+  }
+
+  function handleInstanceLink(req: IncomingMessage, res: ServerResponse): void {
+    const answer = (status: number, body: Record<string, unknown>): void => {
+      const text = JSON.stringify(body) + "\n";
+      res.writeHead(status, {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": Buffer.byteLength(text),
+        "cache-control": "no-store",
+      });
+      res.end(text);
+    };
+    if (req.method !== "POST") {
+      answer(405, { ok: false, error: "POST only" });
+      return;
+    }
+    if (!isLoopbackAddress(req.socket.remoteAddress)) {
+      answer(403, { ok: false, error: "instance forwarding is loopback only" });
+      return;
+    }
+    if (!controlTokenMatches(presentedControlToken(req), options.controlToken)) {
+      log("control: refused an unauthenticated instance forward");
+      answer(401, { ok: false, error: "the control credential is required" });
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= 8192) chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (size > 8192) {
+        answer(413, { ok: false, error: "link too large" });
+        return;
+      }
+      let link: string | null = null;
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        if (typeof parsed["link"] === "string" && parsed["link"].startsWith("roan://")) {
+          link = parsed["link"];
+        } else if (parsed["link"] !== undefined && parsed["link"] !== null) {
+          answer(400, { ok: false, error: "link must be a roan:// link or null" });
+          return;
+        }
+      } catch {
+        answer(400, { ok: false, error: "body must be JSON" });
+        return;
+      }
+      const frame = JSON.stringify({ t: "deep_link", link });
+      let delivered = 0;
+      for (const client of clients) {
+        if (client.readyState === client.OPEN) {
+          client.send(frame);
+          delivered += 1;
+        }
+      }
+      log(`control: forwarded a ${link === null ? "relaunch" : "deep link"} to ${String(delivered)} window(s)`);
+      answer(200, { ok: true, clients: delivered });
+    });
+  }
 
   server.on("upgrade", (req, socket, head) => {
     let pathname: string;

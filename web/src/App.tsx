@@ -328,6 +328,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       const answer = await client.request<{ link?: string }>("take_deep_link");
       return typeof answer.link === "string" ? answer.link : "";
     },
+    subscribeForwarded: client.onDeepLink,
   });
 
   useShellTheme(snapshot.theme);

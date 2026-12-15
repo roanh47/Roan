@@ -146,7 +146,18 @@ export interface NotifyFrame {
   session?: string;
 }
 
+/**
+ * A second copy of the app forwarded its deep link (or a plain
+ * relaunch, link null) through the daemon instead of opening a
+ * duplicate window.
+ */
+export interface DeepLinkFrame {
+  t: "deep_link";
+  link: string | null;
+}
+
 export type ServerFrame =
+  | DeepLinkFrame
   | HelloFrame
   | EventsFrame
   | AppendFrame
@@ -480,6 +491,11 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     };
   }
 
+  if (value.t === "deep_link") {
+    if (value.link !== null && typeof value.link !== "string") return null;
+    return { t: "deep_link", link: typeof value.link === "string" ? value.link : null };
+  }
+
   if (value.t === "queue") {
     if (typeof value.session !== "string") return null;
     if (!Array.isArray(value.items) || value.items.some((item) => typeof item !== "string")) return null;
@@ -792,6 +808,7 @@ export class ChainClient {
 
   private pending: readonly PendingMessage[];
   private listeners = new Set<() => void>();
+  private deepLinkListeners = new Set<(link: string | null) => void>();
   private snapshot: ChainSnapshot;
 
   constructor(options: ChainClientOptions) {
@@ -837,6 +854,14 @@ export class ChainClient {
   };
 
   getSnapshot = (): ChainSnapshot => this.snapshot;
+
+  /** Forwarded deep links from a second app copy; null means focus only. */
+  onDeepLink = (listener: (link: string | null) => void): (() => void) => {
+    this.deepLinkListeners.add(listener);
+    return () => {
+      this.deepLinkListeners.delete(listener);
+    };
+  };
 
   connect(): void {
     this.stopped = false;
@@ -1202,6 +1227,11 @@ export class ChainClient {
 
     if (frame.t === "notify") {
       this.update({ notify: { frame, at: Date.now() } });
+      return;
+    }
+
+    if (frame.t === "deep_link") {
+      for (const listener of this.deepLinkListeners) listener(frame.link);
       return;
     }
 

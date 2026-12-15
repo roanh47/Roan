@@ -15,6 +15,12 @@ interface DeepLinkHandlers {
    * desktop, where the shell hands the link over directly.
    */
   pullParkedLink?: () => Promise<string>;
+  /**
+   * Forwarded links from a second copy of the app, through the daemon
+   * (single-instance): subscribe, get an unsubscribe. A null link is a
+   * plain relaunch — focus only.
+   */
+  subscribeForwarded?: (listener: (link: string | null) => void) => () => void;
 }
 
 /**
@@ -56,6 +62,24 @@ export function useDeepLink(handlers: DeepLinkHandlers): void {
       act(linkFromRaw(text));
     };
 
+    // A forwarded link means the owner clicked while this window was
+    // already open: bring it forward, then route the link. Focus is
+    // best-effort — the shell may not grant it, the link still lands.
+    const focusWindow = (): void => {
+      if (!runsInApp()) return;
+      void (async () => {
+        try {
+          const { getCurrentWindow } = await import("@tauri-apps/api/window");
+          const window_ = getCurrentWindow();
+          await window_.unminimize();
+          await window_.show();
+          await window_.setFocus();
+        } catch {
+          /* focus refused; the routed link is the important half */
+        }
+      })();
+    };
+
     const fromUrl = linkFromLocation(window.location.search, window.location.hash);
     if (fromUrl !== null) {
       window.history.replaceState(null, "", window.location.pathname);
@@ -93,10 +117,16 @@ export function useDeepLink(handlers: DeepLinkHandlers): void {
     pull();
     document.addEventListener("visibilitychange", pull);
 
+    const unsubscribeForwarded = current.current.subscribeForwarded?.((link) => {
+      focusWindow();
+      if (link !== null) actRaw(link);
+    });
+
     return () => {
       window.removeEventListener("roan-deep-link", onWindowEvent);
       document.removeEventListener("visibilitychange", pull);
       unlisten?.();
+      unsubscribeForwarded?.();
     };
   }, []);
 }

@@ -144,3 +144,20 @@ describe("jobs_finished frames", () => {
     expect(parseFrame(JSON.stringify({ t: "jobs_finished", jobs: [{ id: "3" }] }))).toBeNull();
   });
 });
+
+describe("deep_link frames", () => {
+  test("a forwarded link parses, and a relaunch is link null", () => {
+    expect(parseFrame(JSON.stringify({ t: "deep_link", link: "roan://session/abc" }))).toEqual({
+      t: "deep_link",
+      link: "roan://session/abc",
+    });
+    expect(parseFrame(JSON.stringify({ t: "deep_link", link: null }))).toEqual({
+      t: "deep_link",
+      link: null,
+    });
+  });
+
+  test("a non-string link is refused", () => {
+    expect(parseFrame(JSON.stringify({ t: "deep_link", link: 42 }))).toBeNull();
+  });
+});
