@@ -20,6 +20,8 @@ import { Rail } from "./components/Rail.js";
 import { Conversation } from "./components/Conversation.js";
 import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
+import { SetupGuide } from "./components/SetupGuide.js";
+import { setupGuideVisible, type SetupFacts } from "./onboarding.js";
 import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
@@ -571,6 +573,18 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
 
+  // First-run setup, derived from synced state: the guide is a view of
+  // what is already true (model chosen, second device present, first
+  // answer landed), so it agrees on every device without a wizard.
+  const setupFacts: SetupFacts = {
+    modelConfigured: snapshot.modelConfigured,
+    setupGuideDismissed: snapshot.setupGuideDismissed,
+    nodeCount: snapshot.nodes.length,
+    peerCount: snapshot.peers.length,
+    firstTurnDone: snapshot.events.some((event) => event.type === "assistant"),
+    syncing: snapshot.sync !== undefined && !snapshot.sync.upToDate,
+  };
+
   // One quiet update check when the app starts and the daemon answers:
   // an available update earns a banner and a Settings badge, anything
   // else (current, unreachable, still onboarding) stays silent. The
@@ -671,6 +685,21 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
+        {view === "chat" && setupGuideVisible(setupFacts) ? (
+          <SetupGuide
+            facts={setupFacts}
+            onSetupModel={() => openSettings("providers")}
+            onInviteDevice={() => openSettings("devices")}
+            onDismiss={() => {
+              void client
+                .request<{ ok?: boolean; error?: string }>("setup_guide", { dismissed: true })
+                .then((answer) => {
+                  if (answer.ok !== true) setNotice(answer.error ?? "could not dismiss the setup guide");
+                })
+                .catch(() => setNotice("could not dismiss the setup guide"));
+            }}
+          />
+        ) : null}
         {view === "chat" ? (
           <Conversation
             events={visible}

@@ -54,9 +54,18 @@ font-size multiplies by) and accent colour (`accent`, applied as
 ## Onboarding
 
 `screens/OnboardingScreen.tsx`, shown when `state.onboarding` is true: create
-a new chain, or join one by pasting an invite code. After create/join the app
-opens straight into the conversation; the invite stays visible in
-Settings → Sync so further devices can join.
+a new chain, or join one by pasting an invite code. Create/join stay disabled
+until the daemon answers, a refused join shows its recovery beside the error,
+and the screen names the laptop-plus-phone path (same Wi-Fi or Tailscale,
+school networks may block device-to-device traffic, no server). After
+create/join the conversation carries the setup guide
+(`components/SetupGuide.tsx`, derivation in `web/src/onboarding.ts`) until the
+first answer lands or it is dismissed: pick a model (the untouched LM Studio
+default does not count, `state.modelConfigured`), optionally add the second
+device, send the first message. The steps tick from synced state and the
+dismissal is the synced `setupGuideDismissed` setting, so the guide agrees on
+every device; the invite stays visible in Settings → Sync so further devices
+can join.
 
 ## Transcript
 

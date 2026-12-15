@@ -2071,6 +2071,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           return;
         }
         await saveShared({ setupGuideDismissed: data["dismissed"] });
+        ctx.control?.sendState();
         reply({ ok: true, dismissed: ctx.settings.setupGuideDismissed });
         return;
       }

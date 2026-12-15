@@ -88,6 +88,8 @@ export interface DaemonStateFrame {
     invite?: string | null;
     model?: string;
     provider?: string;
+    modelConfigured?: boolean;
+    setupGuideDismissed?: boolean;
     theme?: "dark" | "light" | "system";
     fontSize?: FontSizeSetting;
     accent?: AccentSetting;
@@ -286,6 +288,10 @@ export interface ChainSnapshot {
   model?: string;
   /** The provider that model belongs to, as the daemon configured it. */
   provider?: string;
+  /** A model was chosen, not the untouched first-run default. Undefined until state arrives. */
+  modelConfigured?: boolean;
+  /** The synced first-run setup guide dismissal. */
+  setupGuideDismissed: boolean;
   /** Set after this device created a chain: the code for the next one. */
   invite: string | null;
   /** Conversations in this chain, oldest first. */
@@ -602,6 +608,9 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const activeSession = typeof data.activeSession === "string" ? data.activeSession : null;
     const model = typeof data.model === "string" ? data.model : undefined;
     const provider = typeof data.provider === "string" ? data.provider : undefined;
+    const modelConfigured = typeof data.modelConfigured === "boolean" ? data.modelConfigured : undefined;
+    const setupGuideDismissed =
+      typeof data.setupGuideDismissed === "boolean" ? data.setupGuideDismissed : undefined;
     const theme =
       data.theme === "dark" || data.theme === "light" || data.theme === "system" ? data.theme : undefined;
     const fontSize = isFontSizeSetting(data.fontSize) ? data.fontSize : undefined;
@@ -680,6 +689,8 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(sync !== undefined ? { sync } : {}),
         ...(model !== undefined ? { model } : {}),
         ...(provider !== undefined ? { provider } : {}),
+        ...(modelConfigured !== undefined ? { modelConfigured } : {}),
+        ...(setupGuideDismissed !== undefined ? { setupGuideDismissed } : {}),
         ...(theme !== undefined ? { theme } : {}),
         ...(fontSize !== undefined ? { fontSize } : {}),
         ...(accent !== undefined ? { accent } : {}),
@@ -887,6 +898,7 @@ export class ChainClient {
       fontSize: "normal",
       accent: "green",
       permissionMode: "open",
+      setupGuideDismissed: false,
     };
   }
 
@@ -1297,6 +1309,12 @@ export class ChainClient {
         ...(frame.data.sync !== undefined ? { sync: frame.data.sync } : {}),
         ...(frame.data.model !== undefined ? { model: frame.data.model } : {}),
         ...(frame.data.provider !== undefined ? { provider: frame.data.provider } : {}),
+        ...(frame.data.modelConfigured !== undefined
+          ? { modelConfigured: frame.data.modelConfigured }
+          : {}),
+        ...(frame.data.setupGuideDismissed !== undefined
+          ? { setupGuideDismissed: frame.data.setupGuideDismissed }
+          : {}),
         ...(frame.data.theme !== undefined ? { theme: frame.data.theme } : {}),
         ...(frame.data.fontSize !== undefined ? { fontSize: frame.data.fontSize } : {}),
         ...(frame.data.accent !== undefined ? { accent: frame.data.accent } : {}),
