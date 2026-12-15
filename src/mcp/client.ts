@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process";
 import type { McpServerConfig } from "../chain/gates.js";
 import type { Tool } from "../types.js";
+import { mcpSurface, type McpPrompt, type McpResource } from "./resources.js";
 
 /**
  * A minimal, real MCP client. It speaks the wire protocol — JSON-RPC 2.0 over
  * POST for http servers, line-delimited JSON over stdio for local ones — and
  * turns `tools/list` into the same Tool shape the builtin loop already runs.
  *
- * Scope of this wave: initialize, tools/list, tools/call. Prompts and
- * resources are later waves; every server keeps working without them.
+ * Scope: initialize, tools/list, tools/call, plus resources/list|read and
+ * prompts/list|get surfaced as tools (see resources.ts) for servers that
+ * declare those capabilities.
  */
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -125,6 +127,10 @@ async function httpRpc(url: string, body: string, link: HttpLink): Promise<strin
 export interface McpConnection {
   readonly server: McpServerConfig;
   readonly tools: readonly Tool[];
+  /** Resources the server declared at connect time (empty when none). */
+  readonly resources: readonly McpResource[];
+  /** Prompt templates the server declared at connect time. */
+  readonly prompts: readonly McpPrompt[];
 }
 
 export async function connectMcpServer(server: McpServerConfig, token: string | null = null): Promise<McpConnection> {
@@ -137,12 +143,32 @@ export async function connectMcpServer(server: McpServerConfig, token: string | 
         : null;
   if (sender === null) throw new Error(`${server.label}: no valid address or command`);
 
-  const init = parseRpcBody(await sender(rpc(1, "initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "roan", version: "0.0.21" } })));
-  if (!init.ok) throw new Error(`${server.label}: handshake failed — ${init.error ?? "no answer"}`);
-  const list = parseRpcBody(await sender(rpc(2, "tools/list", {})));
-  if (!list.ok) throw new Error(`${server.label}: tools/list failed — ${list.error ?? "no answer"}`);
+  let nextId = 0;
+  const call = async (method: string, params?: unknown): Promise<unknown> => {
+    nextId += 1;
+    const answer = parseRpcBody(await sender(rpc(nextId, method, params)));
+    if (!answer.ok) throw new Error(answer.error ?? `${method} failed`);
+    return answer.result;
+  };
 
-  const definitions = asToolDefs(list.result);
+  let initResult: unknown;
+  try {
+    initResult = await call("initialize", {
+      protocolVersion: PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "roan", version: "0.0.21" },
+    });
+  } catch (error) {
+    throw new Error(`${server.label}: handshake failed — ${error instanceof Error ? error.message : String(error)}`);
+  }
+  let listResult: unknown;
+  try {
+    listResult = await call("tools/list", {});
+  } catch (error) {
+    throw new Error(`${server.label}: tools/list failed — ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const definitions = asToolDefs(listResult);
   const tools: Tool[] = definitions.map((definition) => ({
     name: definition.name,
     description: stringOr(definition.description, `${server.label}: ${definition.name}`),
@@ -151,14 +177,18 @@ export async function connectMcpServer(server: McpServerConfig, token: string | 
         ? (definition.inputSchema as Tool["parameters"])
         : { type: "object", properties: {} },
     async run(args) {
-      const answer = parseRpcBody(await sender(rpc(3, "tools/call", { name: definition.name, arguments: args })));
-      if (!answer.ok) throw new Error(answer.error ?? "tools/call failed");
-      const record = typeof answer.result === "object" && answer.result !== null ? (answer.result as Record<string, unknown>) : {};
+      const result = await call("tools/call", { name: definition.name, arguments: args });
+      const record = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
       if (record["isError"] === true) throw new Error(flattenMcpContent(record["content"]));
       return flattenMcpContent(record["content"]) || "(empty result)";
     },
   }));
-  return { server, tools };
+  const capabilities =
+    typeof initResult === "object" && initResult !== null
+      ? (initResult as Record<string, unknown>)["capabilities"]
+      : undefined;
+  const surface = await mcpSurface(server, capabilities, call);
+  return { server, tools: [...tools, ...surface.tools], resources: surface.resources, prompts: surface.prompts };
 }
 
 /** A tool definition as the server told it: name, description, inputSchema. */

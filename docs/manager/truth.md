@@ -188,7 +188,7 @@ Rules of this list:
 | T25 | relayed call re-checked on the executor | `src/daemon/relay.ts:81` raw | build (pairs with rule 5) |
 | T33 | app launches a browser for CDP | built round 4: `src/browser/launcher.ts` probes loopback 9222, else launches installed Chrome/Chromium/Edge/Brave headless with a workspace profile, reaped on daemon stop; `BROWSER_CDP_URL` overrides; fake spawn/probe tests `src/browser/launcher.test.ts` | real installed browser launch/reap unverified |
 | T35 | GUI control of another node | device allowlist read-only | later |
-| T38 | MCP resources/prompts/Apps | `src/mcp/client.ts:11` tools only | later |
+| T38 | MCP resources/prompts/Apps | resources+prompts built round 4: `resources/list|read`, `prompts/list|get` in `src/mcp/client.ts` + `src/mcp/resources.ts`, surfaced as per-server tools (`mcp_<server>_list_resources` etc.) through the guard/tool-rules/deferred path; stub-server tests in `src/mcp/client.test.ts`. MCP Apps not built | real third-party MCP server unverified |
 | T39 | `mcp.json` auto-discovery | written but never parsed `src/daemon/main.ts:2185` | delete the dead path or parse it |
 | T40 | Roan as MCP server | none | later |
 | T46 | video/music generation | `src/generate/types.ts:12`; only image registered | decide |
