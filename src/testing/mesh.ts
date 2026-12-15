@@ -45,7 +45,7 @@ import { applyWorkspaceEvent } from "../workspace/sync.js";
 
 /** The one chain every simulated mesh shares. */
 export const SIM_CHAIN = "sim-chain";
-/** The shared chain token an invite carries; a fixture, not a secret. */
+/** Legacy shared-token fixture for the peer-server token-rotation test. */
 export const SIM_TOKEN = "sim-token";
 
 const silentLogger: Logger = {
@@ -296,6 +296,8 @@ export class SimNode {
 export class Mesh {
   private readonly nodesByName = new Map<string, SimNode>();
   private readonly links = new Map<string, SimLink>();
+  /** Outstanding simulated invites: id -> secret. Single-use, like the real flow. */
+  private readonly invites = new Map<string, string>();
   private readonly queue: QueuedFrame[] = [];
   private pumping = false;
   private tsCounter = 0;
@@ -397,22 +399,28 @@ export class Mesh {
     this.linkAll();
   }
 
-  /** The invite code `from` would show, carrying the head it promises. */
+  /** The invite code `from` would show: v3, one-time, expiring, head promised. */
   invite(from: string): string {
     const node = this.node(from);
+    const inviteId = `sim-invite-${randomUUID()}`;
+    const inviteSecret = randomUUID();
+    this.invites.set(inviteId, inviteSecret);
     return encodeJoinCode({
-      v: 2,
+      v: 3,
       chain: SIM_CHAIN,
-      token: SIM_TOKEN,
+      inviteId,
+      inviteSecret,
       hosts: [`sim-${from}`],
       port: 7777,
       head: node.head(),
+      expiresAt: Date.now() + 15 * 60_000,
     });
   }
 
   /**
    * Joins `name` to the chain through an invite from `via`: decode the code,
-   * check it names this chain and token, link only to the inviter, catch up
+   * check it names this chain and a live one-time invite, link only to the
+   * inviter, catch up
    * to the promised head, then announce. Joining adopts; nothing local is
    * pushed up (the joiner starts empty, as a fresh device does).
    */
@@ -421,7 +429,11 @@ export class Mesh {
     if (decoded.chain !== SIM_CHAIN) {
       throw new Error(`invite names chain ${decoded.chain}, not ${SIM_CHAIN}`);
     }
-    if (decoded.token !== SIM_TOKEN) throw new Error("invite token does not match this chain");
+    if (Date.now() >= decoded.expiresAt) throw new Error("invite has expired");
+    if (this.invites.get(decoded.inviteId) !== decoded.inviteSecret) {
+      throw new Error("invite is unknown, revoked, or already used");
+    }
+    this.invites.delete(decoded.inviteId);
     if (!decoded.hosts.includes(`sim-${via}`)) {
       throw new Error(`invite does not name ${via} as a host`);
     }

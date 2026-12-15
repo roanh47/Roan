@@ -18,7 +18,7 @@ import { WebSocket } from "ws";
 
 import { foldNodeRoster } from "../../src/chain/nodes.js";
 import { readSessions } from "../../src/chain/sessions.js";
-import { removeNode } from "../../src/daemon/membership.js";
+import { removeNode, revokeNode } from "../../src/daemon/membership.js";
 import type { Event as ProtocolEvent } from "../../src/protocol/types.js";
 import {
   assertExactConvergence,
@@ -183,14 +183,11 @@ it(
   "a device removed while away still syncs on return and rejoins the roster by announcing",
   { timeout: 60_000 },
   async () => {
-    // Current behaviour on this branch, pinned on purpose: `node_remove` is a
-    // roster tombstone, not a revocation. There is no per-device credential
-    // to revoke — every peer presents the same shared chain token — so a
-    // removed device that comes back catches up, tombstone included, and
-    // its next announcement puts it back in the roster ("a live device is
-    // not a ghost", src/daemon/replication.ts). If device revocation lands
-    // (batch A is working in that area), this test must be rewritten to
-    // assert the lockout instead; until then it proves removal mid-sync
+    // `node_remove` is a roster tombstone, not a revocation: a removed
+    // device that comes back catches up, tombstone included, and its next
+    // announcement puts it back in the roster ("a live device is not a
+    // ghost"). Revocation (`node_revoke`, per-device credentials) is the
+    // lockout, covered by the next test. This one proves removal mid-sync
     // neither crashes nor silently drops the returning device's chain.
     await withMesh(["a", "b", "c"], async (mesh) => {
       const [a, b, c] = [mesh.node("a"), mesh.node("b"), mesh.node("c")];
@@ -240,12 +237,58 @@ it(
 );
 
 it(
-  "peer-token rotation: the old token is refused, the new one handshakes (revocation equivalent)",
+  "a device revoked while away cannot write back in, and announcing does not revive it",
   { timeout: 60_000 },
   async () => {
-    // There is no per-device revocation on this branch base, so the closest
-    // enforceable equivalent is rotating the shared chain token: a device
-    // still presenting the old token must get nothing — no hello, no events.
+    // Round 7 integration of batches A+D: revocation is a chain event, so
+    // the mesh (real ChainNodeStore) must refuse the revoked node's
+    // post-revocation events even though the simulated link itself has no
+    // handshake to refuse. The hello refusal is covered by the invite
+    // socket tests; this proves the store-level lockout mid-sync.
+    await withMesh(["a", "b", "c"], async (mesh) => {
+      const [a, b, c] = [mesh.node("a"), mesh.node("b"), mesh.node("c")];
+      mesh.linkAll();
+      for (const node of mesh.nodes) {
+        node.announce();
+        await mesh.settle(`${node.name} announcement to reach everyone`);
+      }
+      assert.deepEqual(rosterNames(a), ["a", "b", "c"]);
+
+      mesh.unlink("c", "a");
+      mesh.unlink("c", "b");
+      const revoked = revokeNode(a.store, SIM_CHAIN, "a", "c");
+      assert.equal(revoked.ok, true);
+      await mesh.settle("revocation to reach b");
+      assert.deepEqual(rosterNames(a), ["a", "b"]);
+      assert.deepEqual(rosterNames(b), ["a", "b"]);
+
+      // C, not having heard, writes while away.
+      c.turn("c writes after revocation", "should not land");
+
+      // C returns: its post-revocation events are refused by both peers.
+      mesh.link("c", "a");
+      mesh.link("c", "b");
+      await mesh.settle("c's refused return to settle");
+      assert.ok(!texts(a).includes("c writes after revocation"), "a refused c's post-revocation turn");
+      assert.ok(!texts(b).includes("c writes after revocation"), "b refused c's post-revocation turn");
+      assert.deepEqual(rosterNames(a), ["a", "b"], "c stays out of a's roster");
+
+      // Announcing does not revive a revoked id (unlike node_remove).
+      c.announce();
+      await mesh.settle("c's announcement attempt to settle");
+      assert.deepEqual(rosterNames(a), ["a", "b"], "announcement does not revive a revoked device");
+      assert.deepEqual(rosterNames(b), ["a", "b"]);
+    });
+  },
+);
+
+it(
+  "peer-token rotation: the old token is refused, the new one handshakes",
+  { timeout: 60_000 },
+  async () => {
+    // Legacy shared-token rotation: a device still presenting the old token
+    // must get nothing — no hello, no events. (Per-device revocation is the
+    // modern path, tested above; this pins the migration-era fallback.)
     const probe = async (port: number, token: string): Promise<{ code: number; messages: string[] }> =>
       new Promise((resolve, reject) => {
         const messages: string[] = [];
