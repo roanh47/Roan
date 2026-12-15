@@ -14,6 +14,7 @@ export type Block =
   | { kind: "quote"; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "table"; rows: string[][] }
+  | { kind: "math"; text: string }
   | { kind: "para"; text: string };
 
 export type InlineToken =
@@ -21,7 +22,8 @@ export type InlineToken =
   | { kind: "code"; text: string }
   | { kind: "bold"; text: string }
   | { kind: "italic"; text: string }
-  | { kind: "link"; text: string; href: string };
+  | { kind: "link"; text: string; href: string }
+  | { kind: "math"; text: string };
 
 /** A fence is three or more backticks; the closer matches the same run. */
 function fenceLength(line: string): number {
@@ -45,7 +47,9 @@ function startsBlock(line: string): boolean {
     /^>\s?/.test(line) ||
     /^\s*[-*]\s+/.test(line) ||
     /^\s*\d+\.\s+/.test(line) ||
-    /^\|.*\|$/.test(line)
+    /^\|.*\|$/.test(line) ||
+    /^\$\$/.test(line) ||
+    /^\\\[/.test(line)
   );
 }
 
@@ -76,6 +80,31 @@ export function parseBlocks(source: string): Block[] {
       }
       if (i < lines.length) i++; // the closing fence
       blocks.push({ kind: "code", lang, text: body.join("\n") });
+      continue;
+    }
+    // Display math: $$...$$ or \[...\], one line or several. An unclosed
+    // opener mid-stream still renders what arrived, like a code fence.
+    if (/^\$\$/.test(line) || /^\\\[/.test(line)) {
+      const closer = line.startsWith("$$") ? "$$" : "\\]";
+      const first = line.slice(2).trim();
+      const body: string[] = [];
+      if (first.endsWith(closer) && first.length > closer.length) {
+        body.push(first.slice(0, -closer.length).trim());
+        i++;
+      } else {
+        if (first.length > 0) body.push(first);
+        i++;
+        while (i < lines.length && !at(i).trim().endsWith(closer)) {
+          body.push(at(i));
+          i++;
+        }
+        if (i < lines.length) {
+          const last = at(i).trim().slice(0, -closer.length).trim();
+          if (last.length > 0) body.push(last);
+          i++;
+        }
+      }
+      blocks.push({ kind: "math", text: body.join("\n").trim() });
       continue;
     }
     const heading = /^(#{1,3})\s+(.*)$/.exec(line);
@@ -139,7 +168,16 @@ export function parseBlocks(source: string): Block[] {
 // italic so **x** is not read as two italics. Links must be http(s): anything
 // else stays plain text, so a model cannot smuggle javascript: URLs.
 const INLINE =
-  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))|(\\\([^)\n]+\\\))|(\$[^$\s][^$\n]*?[^$\s]\$|\$[^$\s]\$)/g;
+
+/**
+ * `$x^2$` is math; `$5 and $10` is money. A dollar span counts as math
+ * only when it carries a letter, a TeX command or an operator — a bare
+ * number between dollars stays the price it is.
+ */
+function isInlineMath(inner: string): boolean {
+  return /[a-zA-Z\\^_{}=<>+*/-]/.test(inner) && !/^\d[\d.,]*$/.test(inner.trim());
+}
 
 export function parseInline(source: string): InlineToken[] {
   const tokens: InlineToken[] = [];
@@ -152,6 +190,10 @@ export function parseInline(source: string): InlineToken[] {
       tokens.push({ kind: "code", text: raw.slice(1, -1) });
     } else if (raw.startsWith("**")) {
       tokens.push({ kind: "bold", text: raw.slice(2, -2) });
+    } else if (raw.startsWith("\\(")) {
+      tokens.push({ kind: "math", text: raw.slice(2, -2).trim() });
+    } else if (raw.startsWith("$") && isInlineMath(raw.slice(1, -1))) {
+      tokens.push({ kind: "math", text: raw.slice(1, -1).trim() });
     } else if (raw.startsWith("[")) {
       const link = /^\[([^\]]+)\]\((.*)\)$/.exec(raw);
       tokens.push(
@@ -159,6 +201,9 @@ export function parseInline(source: string): InlineToken[] {
           ? { kind: "text", text: raw }
           : { kind: "link", text: link[1] ?? raw, href: link[2] ?? "" },
       );
+    } else if (raw.startsWith("$")) {
+      // Two prices in one sentence are not an equation.
+      tokens.push({ kind: "text", text: raw });
     } else {
       tokens.push({ kind: "italic", text: raw.slice(1, -1) });
     }
