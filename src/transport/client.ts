@@ -8,8 +8,8 @@ import { TransportError } from "./errors.js";
 import { nullLogger, type Logger } from "./logger.js";
 
 const DEFAULT_MAX_QUEUE = 512;
-const DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
-const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_BUFFERED_BYTES = 32 * 1024 * 1024;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 const DEFAULT_MAX_EVENTS_PER_FRAME = 1_000;

@@ -169,7 +169,7 @@ test("a rebased branch from one peer is relayed to the other without an echo", (
   store.close();
 });
 
-test("a corrupted peer event fails the session, it does not throw out of the socket handler", () => {
+test("an unknown peer event type is preserved; a corrupted one fails the session", () => {
   const store = EventStore.open(":memory:");
   const node = new ChainNodeStore(store, "node-a", CHAIN);
   const transport = new FakeTransport("inbound:node-b");
@@ -181,11 +181,21 @@ test("a corrupted peer event fails the session, it does not throw out of the soc
     onError: (error) => errors.push(error.code),
   });
   session.start();
-  // "bogus" is a well-formed frame with a type the chain store refuses. The
-  // store throws; replication must turn that into a failed session.
+  // A type token from a newer build is stored verbatim and sync continues:
+  // refusing it wedged every reconnect on the same undeliverable event.
   transport.deliver({ t: "append", event: { ...fromPeer(1, "b-1", "node-b"), type: "bogus" } });
+  assert.equal(session.status, "live");
+  assert.deepEqual(errors, []);
+  assert.equal(node.head(), 1);
+  assert.equal(store.read(CHAIN)[0]?.type as string, "bogus");
+  // A type that is not even a token is corruption: the session fails, and
+  // the refusal never throws out of the socket handler.
+  transport.deliver({
+    t: "append",
+    event: { ...fromPeer(2, "b-2", "node-b"), type: "not a token!" },
+  });
   assert.equal(session.status, "failed");
-  assert.deepEqual(errors, ["invalid-event"]);
-  assert.equal(node.head(), 0);
+  assert.deepEqual(errors, ["bad-frame"]);
+  assert.equal(node.head(), 1);
   store.close();
 });

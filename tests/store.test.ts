@@ -112,7 +112,7 @@ test("unknown chains read empty and head at 0", (t) => {
   assert.deepEqual(store.chains(), []);
 });
 
-test("append rejects a mismatched chain and unknown event types", (t) => {
+test("append rejects a mismatched chain and non-token event types, preserves unknown ones", (t) => {
   const { dir, path } = tempDb();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -134,11 +134,22 @@ test("append rejects a mismatched chain and unknown event types", (t) => {
       id: "y",
       node: "n",
       ts: 1,
-      type: "nonsense" as unknown as "message",
+      type: "not a token!" as unknown as "message",
       data: null,
     }),
   );
   assert.equal(store.head("a"), 0);
+  // A type token from a newer build is preserved verbatim, so an older
+  // device syncs it through instead of wedging on it for ever.
+  const kept = store.append("a", {
+    id: "z",
+    node: "n",
+    ts: 1,
+    type: "future_thing" as unknown as "message",
+    data: { hello: "from the future" },
+  });
+  assert.equal(kept.type as string, "future_thing");
+  assert.equal(store.read("a")[0]?.type as string, "future_thing");
 });
 
 test("a chain past 10_000 events reads whole: the limit is honoured, not capped", () => {
@@ -175,7 +186,7 @@ test("appendBatch writes one transaction: dedupe, notify once per written event"
   assert.throws(() =>
     store.appendBatch("c", [
       { id: "d", node: "n", type: "message", data: null },
-      { id: "e", node: "n", type: "nonsense" as unknown as "message", data: null },
+      { id: "e", node: "n", type: "not a token!" as unknown as "message", data: null },
     ]),
   );
   assert.equal(store.head("c"), 2);

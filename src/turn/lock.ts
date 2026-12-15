@@ -126,7 +126,13 @@ export function deriveTurnState(
   const ttlMs = options.ttlMs;
   if (ttlMs !== undefined) {
     const now = options.now ?? Date.now();
-    if (now - turn.lastActivityAt >= ttlMs) {
+    // Clock skew: a peer whose clock is far ahead stamps activity in our
+    // future, and `now - lastActivityAt` stays negative until our wall
+    // clock catches up — years, for a badly set clock — wedging every
+    // turn as "busy" meanwhile. Activity more than one TTL ahead of us
+    // is a broken clock, not a live turn: it expires like silence does.
+    // Skew inside one TTL still counts as fresh.
+    if (turn.lastActivityAt - now > ttlMs || now - turn.lastActivityAt >= ttlMs) {
       return {
         open: false,
         expired: true,
@@ -296,7 +302,8 @@ export function isTurnExpired(
 ): boolean {
   if (state.expired === true) return true;
   if (!state.open || state.lastActivityAt === undefined) return false;
-  return now - state.lastActivityAt >= ttlMs;
+  // Same clock-skew rule as deriveTurnState: far-future activity expires.
+  return state.lastActivityAt - now > ttlMs || now - state.lastActivityAt >= ttlMs;
 }
 
 function nextSeq(events: readonly Event[]): number {

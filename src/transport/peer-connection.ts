@@ -16,7 +16,11 @@ export interface Peer {
 }
 
 export function closeReason(reason: string): string {
-  return reason.length > 120 ? `${reason.slice(0, 117)}...` : reason;
+  // ws refuses a close reason over 123 *bytes*; slicing by characters let
+  // a long unicode reason throw RangeError out of the close path itself.
+  const bytes = Buffer.from(reason, "utf8");
+  if (bytes.length <= 120) return reason;
+  return `${bytes.subarray(0, 117).toString("utf8").replace(/\uFFFD+$/, "")}...`;
 }
 
 /** Constant-time token comparison. Length mismatch is a mismatch. */
@@ -68,12 +72,24 @@ export class PeerConnection implements Peer {
       );
       return false;
     }
-    this.socket.send(encodeFrame(frame));
+    try {
+      this.socket.send(encodeFrame(frame));
+    } catch (error) {
+      this.logger.log(
+        "warn",
+        `peer ${this.id} (${this.node || "unknown"}) frame not sent: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
     return true;
   }
 
   close(code = 1000, reason = ""): void {
     if (this.socket.readyState === WebSocket.CLOSED) return;
-    this.socket.close(code, closeReason(reason));
+    try {
+      this.socket.close(code, closeReason(reason));
+    } catch {
+      this.socket.terminate();
+    }
   }
 }

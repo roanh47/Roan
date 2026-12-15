@@ -42,8 +42,16 @@ export function writeFileAtomicSync(
   try {
     const handle = openSync(temp, "wx", mode);
     try {
-      if (typeof data === "string") writeSync(handle, data, null, "utf8");
-      else writeSync(handle, data);
+      // writeSync may write fewer bytes than asked (a full disk, a size
+      // limit): loop until every byte is out or the write fails. Ignoring
+      // the count renamed a truncated temp over the intact target.
+      const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+      let written = 0;
+      while (written < bytes.length) {
+        const count = writeSync(handle, bytes, written, bytes.length - written);
+        if (count <= 0) throw new Error(`atomic write to ${file} made no progress`);
+        written += count;
+      }
       fsyncSync(handle);
     } finally {
       closeSync(handle);
@@ -52,7 +60,14 @@ export function writeFileAtomicSync(
     renameSync(temp, file);
     renamed = true;
   } finally {
-    if (!renamed) rmSync(temp, { force: true });
+    if (!renamed) {
+      try {
+        rmSync(temp, { force: true });
+      } catch {
+        // Cleanup must not mask the write failure that got us here; the
+        // recovery sweep quarantines a leftover .tmp.
+      }
+    }
   }
 }
 

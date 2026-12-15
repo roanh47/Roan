@@ -23,11 +23,17 @@ const PHOTO: ChatMessage = {
 
 const realFetch = globalThis.fetch;
 let bodies: Record<string, unknown>[] = [];
-let stream = "";
+let stream =
+      'data: {"type":"message_stop"}\n\n' +
+      'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}\n\n' +
+      "data: [DONE]\n\n";
 
 beforeEach(() => {
   bodies = [];
-  stream = "";
+  stream =
+      'data: {"type":"message_stop"}\n\n' +
+      'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}\n\n' +
+      "data: [DONE]\n\n";
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const raw = typeof init?.body === "string" ? init.body : "";
     bodies.push(JSON.parse(raw) as Record<string, unknown>);
@@ -63,7 +69,7 @@ describe("an attached photo reaches the model request", () => {
 
   it("Anthropic: the photo becomes a base64 image block, not placeholder text", async () => {
     stream =
-      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a cat"}}\n\n';
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a cat"}}\n\ndata: {"type":"message_stop"}\n\n';
     const answer = await createAdapter("anthropic", CFG).send([PHOTO]);
     assert.equal(answer.message.content, "a cat");
     assert.deepEqual(sentBody()["messages"], [
@@ -84,7 +90,7 @@ describe("an attached photo reaches the model request", () => {
 
   it("Google: the photo becomes inlineData, not placeholder text", async () => {
     stream =
-      'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"a cat"}]}}]}\n\n';
+      'data: {"candidates":[{"content":{"role":"model","parts":[{"text":"a cat"}]},"finishReason":"STOP"}]}\n\n';
     const answer = await createAdapter("google", CFG).send([PHOTO]);
     assert.equal(answer.message.content, "a cat");
     assert.deepEqual(sentBody()["contents"], [
@@ -107,7 +113,10 @@ describe("an attached photo reaches the model request", () => {
         { type: "image_url", image_url: { url: "https://example.test/cat.png" } },
       ],
     };
-    stream = "";
+    stream =
+      'data: {"type":"message_stop"}\n\n' +
+      'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}\n\n' +
+      "data: [DONE]\n\n";
     await createAdapter("anthropic", CFG).send([remote]);
     assert.deepEqual(sentBody()["messages"], [
       {
@@ -167,7 +176,10 @@ describe("Google thought parts", () => {
   });
 
   it("listening for reasoning asks Gemini for thought summaries", async () => {
-    stream = "";
+    stream =
+      'data: {"type":"message_stop"}\n\n' +
+      'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}\n\n' +
+      "data: [DONE]\n\n";
     await createAdapter("google", CFG).send([PHOTO], { onReasoning: () => undefined });
     assert.deepEqual(sentBody()["generationConfig"], {
       thinkingConfig: { includeThoughts: true },
@@ -178,7 +190,10 @@ describe("Google thought parts", () => {
   });
 
   it("includeThoughts merges with an effort budget instead of replacing it", async () => {
-    stream = "";
+    stream =
+      'data: {"type":"message_stop"}\n\n' +
+      'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}\n\n' +
+      "data: [DONE]\n\n";
     await createAdapter("google", CFG).send([PHOTO], {
       effort: "low",
       maxTokens: 512,

@@ -22,6 +22,14 @@ import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
 import { parseImageUrl } from "./image-part.js";
 import { isAbortError, providerFailure, providerUnreachable } from "./retry.js";
 import { effortParams } from "./effort.js";
+import {
+  MAX_TOOL_CALLS,
+  asTokenCount,
+  assertStreamText,
+  assertToolArguments,
+  readSseLines,
+  truncatedStream,
+} from "./stream.js";
 
 /** Header value the Messages API requires. */
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -88,15 +96,32 @@ function asNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** Tool-call arguments arrive as a JSON string; tolerate junk without throwing. */
+/**
+ * Tool-call arguments arrive as a JSON string. Empty means no arguments;
+ * non-empty that does not parse as an object is a truncated stream, and
+ * running the tool with invented `{}` arguments is worse than failing.
+ */
 function parseArguments(raw: string): Record<string, unknown> {
   if (raw.trim() === "") return {};
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return asRecord(parsed) ?? {};
+    parsed = JSON.parse(raw);
   } catch {
-    return {};
+    throw new ProviderError(
+      "anthropic",
+      "anthropic tool call arguments were truncated mid-stream; the call was not run",
+      null,
+    );
   }
+  const record = asRecord(parsed);
+  if (record === null) {
+    throw new ProviderError(
+      "anthropic",
+      "anthropic tool call arguments were not a JSON object; the call was not run",
+      null,
+    );
+  }
+  return record;
 }
 
 /** Map OpenAI function-tool definitions onto Anthropic `tools`. */
@@ -348,13 +373,15 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       /** Cache counts ride both message_start and message_delta usage. */
       const readCacheUsage = (usage: Record<string, unknown> | null): void => {
         if (usage === null) return;
-        const creation = asNumber(usage["cache_creation_input_tokens"]);
+        const creation = asTokenCount(usage["cache_creation_input_tokens"]) ?? null;
         if (creation !== null) cacheCreationTokens = creation;
-        const read = asNumber(usage["cache_read_input_tokens"]);
+        const read = asTokenCount(usage["cache_read_input_tokens"]) ?? null;
         if (read !== null) cacheReadTokens = read;
       };
       const toolBlocks = new Map<number, PendingToolBlock>();
       const toolOrder: number[] = [];
+      let sawMessageStop = false;
+      let reasoningChars = 0;
 
       const handleEvent = (payload: string): void => {
         if (payload === "" || payload === "[DONE]") return;
@@ -371,7 +398,7 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
         if (type === "message_start") {
           const message = asRecord(event["message"]);
           const usage = message ? asRecord(message["usage"]) : null;
-          const input = usage ? asNumber(usage["input_tokens"]) : null;
+          const input = usage ? (asTokenCount(usage["input_tokens"]) ?? null) : null;
           if (input !== null) inputTokens = input;
           readCacheUsage(usage);
           return;
@@ -382,21 +409,34 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
           const block = asRecord(event["content_block"]);
           if (index === null || !block) return;
           const blockType = asString(block["type"]);
+          if (!Number.isSafeInteger(index) || index < 0 || index > 1024) return;
           if (blockType === "tool_use") {
-            const id = asString(block["id"]) ?? `call_${index}`;
-            const name = asString(block["name"]) ?? "";
+            // A replayed start for the same block must not run the tool twice.
+            if (toolBlocks.has(index)) return;
+            if (toolBlocks.size >= MAX_TOOL_CALLS) {
+              throw new ProviderError(
+                "anthropic",
+                `anthropic asked for more than ${String(MAX_TOOL_CALLS)} tool calls in one response; none were run`,
+                null,
+              );
+            }
+            const rawId = asString(block["id"]);
+            const id =
+              rawId !== null && rawId.length > 0 && rawId.length <= 512
+                ? rawId
+                : `call_${String(index)}`;
+            const name = (asString(block["name"]) ?? "").slice(0, 512);
             const initial = asRecord(block["input"]);
-            toolBlocks.set(index, {
-              id,
-              name,
-              // Some proxies send non-streamed input on the start event.
-              json: initial && Object.keys(initial).length > 0 ? JSON.stringify(initial) : "",
-            });
+            const json =
+              initial && Object.keys(initial).length > 0 ? JSON.stringify(initial) : "";
+            assertToolArguments("anthropic", json.length);
+            toolBlocks.set(index, { id, name, json });
             toolOrder.push(index);
           } else if (blockType === "text") {
             const text = asString(block["text"]);
             if (text) {
               content += text;
+              assertStreamText("anthropic", content.length);
               opts.onDelta?.(text);
             }
           }
@@ -412,17 +452,25 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
             const text = asString(delta["text"]);
             if (text) {
               content += text;
+              assertStreamText("anthropic", content.length);
               opts.onDelta?.(text);
             }
           } else if (deltaType === "thinking_delta") {
             // Shown to the owner, never kept in the message.
             const thinking = asString(delta["thinking"]);
-            if (thinking) opts.onReasoning?.(thinking);
+            if (thinking) {
+              reasoningChars += thinking.length;
+              assertStreamText("anthropic", reasoningChars);
+              opts.onReasoning?.(thinking);
+            }
           } else if (deltaType === "input_json_delta") {
             const pending = toolBlocks.get(index);
             if (pending) {
               const partial = asString(delta["partial_json"]);
-              if (partial) pending.json += partial;
+              if (partial) {
+                pending.json += partial;
+                assertToolArguments("anthropic", pending.json.length);
+              }
             }
           }
           return;
@@ -430,9 +478,14 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
 
         if (type === "message_delta") {
           const usage = asRecord(event["usage"]);
-          const output = usage ? asNumber(usage["output_tokens"]) : null;
+          const output = usage ? (asTokenCount(usage["output_tokens"]) ?? null) : null;
           if (output !== null) outputTokens = output;
           readCacheUsage(usage);
+          return;
+        }
+
+        if (type === "message_stop") {
+          sawMessageStop = true;
           return;
         }
 
@@ -447,25 +500,12 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
         }
       };
 
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      const drainBuffer = (): void => {
-        let newline: number;
-        while ((newline = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, newline).trimEnd();
-          buffer = buffer.slice(newline + 1);
-          if (line.startsWith("data:")) handleEvent(line.slice(5).trim());
-        }
-      };
-
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        buffer += decoder.decode(chunk, { stream: true });
-        drainBuffer();
+      await readSseLines("anthropic", res.body, (line) => {
+        if (line.startsWith("data:")) handleEvent(line.slice(5).trim());
+      });
+      if (!sawMessageStop) {
+        throw truncatedStream("anthropic", "no message_stop arrived");
       }
-      buffer += decoder.decode();
-      drainBuffer();
-      if (buffer.trim().startsWith("data:")) handleEvent(buffer.trim().slice(5).trim());
 
       const calls: ToolCall[] = [];
       for (const index of toolOrder) {

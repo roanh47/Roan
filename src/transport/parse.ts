@@ -2,6 +2,8 @@ import { PROTOCOL_VERSION, type Event, type Frame, type ParseOptions, type Parse
 import { frameFor, parseRequest } from "../sync/device-control.js";
 
 const MAX_TEXT = 512;
+const MAX_TS = 253_402_300_799_999;
+const EVENT_TYPE_TOKEN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 const DEFAULT_MAX_EVENTS = 1_000;
 const utf8 = new TextDecoder();
 
@@ -33,9 +35,13 @@ export function parseEvent(value: unknown): Event | null {
   const type = readText(value, "type");
   const ts = value["ts"];
   if (chain === null || seq === null || id === null || node === null || type === null) return null;
+  // Unknown type tokens pass: a newer peer's event is preserved by the
+  // store and ignored by folds that do not know it. Anything that is not
+  // even a token is corruption.
+  if (!EVENT_TYPE_TOKEN.test(type)) return null;
   // The chain store only writes a non-negative integer ts; a fractional or
   // negative one is a corrupted event, refused here instead of at the append.
-  if (typeof ts !== "number" || !Number.isSafeInteger(ts) || ts < 0) return null;
+  if (typeof ts !== "number" || !Number.isSafeInteger(ts) || ts < 0 || ts > MAX_TS) return null;
   if (!("data" in value)) return null;
 
   return { v: PROTOCOL_VERSION, chain, seq, id, node, ts, type, data: value["data"] };
@@ -100,6 +106,7 @@ export function parseFrame(raw: string, options: ParseOptions = {}): ParseResult
       if (call === null || node === null || tool === null) {
         return { ok: false, reason: "malformed tool_req" };
       }
+      if (!isRecord(value["args"])) return { ok: false, reason: "malformed tool_req" };
       return { ok: true, frame: { t: "tool_req", call, node, tool, args: value["args"] } };
     }
     case "tool_res": {

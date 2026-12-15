@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { EventStore } from "../chain/store.js";
+import type { Event as ChainEvent, EventStore } from "../chain/store.js";
 import { encodeFrame, PROTOCOL_VERSION, type TransportFrame } from "../protocol/index.js";
 import type { ChainResponse, ControlRequest, DaemonState } from "./control-protocol.js";
 import type { NotifyFrame } from "./notify.js";
@@ -173,8 +173,19 @@ export type ControlPush =
       readonly jobs: readonly { id: number; command: string; status: string }[];
     };
 
-/** Events per backlog frame when a client connects. */
-const GREET_PAGE = 1_000;
+/** Events per backlog read when a client connects. */
+const GREET_PAGE = 200;
+/** A backlog frame stays near this size however large its events are. */
+const GREET_FRAME_BYTES = 1024 * 1024;
+/**
+ * A client that stops draining may not buffer the daemon to death. Past
+ * this the socket is closed, not silently dropped frames: a client that
+ * missed an append would show a history that is not the chain, while a
+ * reconnect re-greets it with the whole backlog.
+ */
+const MAX_BUFFERED_BYTES = 32 * 1024 * 1024;
+/** One owner message, words only; attachments have their own caps. */
+const MAX_MESSAGE_CHARS = 1_000_000;
 
 /** A polite refusal on a socket that was about to become a WebSocket. */
 function refuseUpgrade(socket: Duplex, status: number, reason: string, body: string): void {
@@ -511,7 +522,24 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
   });
 
   const send = (socket: WebSocket, payload: unknown): void => {
-    if (socket.readyState === socket.OPEN) socket.send(typeof payload === "string" ? payload : JSON.stringify(payload));
+    if (socket.readyState !== socket.OPEN) return;
+    if (socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+      log("control: closing an app window that is not draining its socket");
+      clients.delete(socket);
+      try {
+        socket.close(1013, "not draining");
+      } catch {
+        socket.terminate();
+      }
+      return;
+    }
+    try {
+      socket.send(typeof payload === "string" ? payload : JSON.stringify(payload));
+    } catch (error) {
+      // One dead window must not take the broadcast, or the daemon, with it.
+      log(`control: send to an app window failed: ${error instanceof Error ? error.message : String(error)}`);
+      clients.delete(socket);
+    }
   };
 
   const greet = (socket: WebSocket): void => {
@@ -531,7 +559,23 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     for (;;) {
       const page = store.read(chain, cursor, GREET_PAGE);
       if (page.length === 0) break;
-      send(socket, encodeFrame({ t: "events", events: page }));
+      // Split by bytes, not only by count: 200 photo events are one frame
+      // no client should have to swallow whole, and a single event larger
+      // than the budget still travels alone rather than never.
+      let batch: ChainEvent[] = [];
+      let batchBytes = 0;
+      const flush = (): void => {
+        if (batch.length > 0) send(socket, encodeFrame({ t: "events", events: batch }));
+        batch = [];
+        batchBytes = 0;
+      };
+      for (const event of page) {
+        const size = JSON.stringify(event).length;
+        if (batch.length > 0 && batchBytes + size > GREET_FRAME_BYTES) flush();
+        batch.push(event);
+        batchBytes += size;
+      }
+      flush();
       if (page.length < GREET_PAGE) break;
       cursor = (page[page.length - 1]?.seq ?? cursor) + 1;
       if (socket.readyState !== socket.OPEN) break;
@@ -539,8 +583,14 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
   };
 
   const broadcast = (frame: ControlPush): void => {
-    const text = JSON.stringify(frame);
-    for (const client of clients) if (client.readyState === client.OPEN) client.send(text);
+    let text: string;
+    try {
+      text = JSON.stringify(frame);
+    } catch (error) {
+      log(`control: broadcast frame is not serialisable: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    for (const client of [...clients]) send(client, text);
   };
 
   const sendState = (): void => {
@@ -550,15 +600,43 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
 
   wss.on("connection", (socket) => {
     clients.add(socket);
-    greet(socket);
+    try {
+      greet(socket);
+    } catch (error) {
+      // A corrupt row or a failing state read greets one window with an
+      // error; it never takes the daemon down for every other window.
+      log(`control: greeting an app window failed: ${error instanceof Error ? error.message : String(error)}`);
+      send(socket, {
+        t: "control_error",
+        message: "the daemon could not read the chain to greet this window; check the log",
+      });
+    }
 
     socket.on("message", (raw) => {
-      let frame: Record<string, unknown>;
       try {
-        frame = JSON.parse(String(raw)) as Record<string, unknown>;
+        handleMessage(socket, raw);
+      } catch (error) {
+        // Hostile or merely broken input ends here. Nothing a frame can
+        // contain — null, an array, a handler that throws on it — may
+        // escape the socket handler and kill the daemon.
+        log(`control: frame handling failed: ${error instanceof Error ? error.message : String(error)}`);
+        send(socket, {
+          t: "control_error",
+          message: "that frame could not be handled; the daemon is still running",
+        });
+      }
+    });
+  });
+
+  const handleMessage = (socket: WebSocket, raw: unknown): void => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(String(raw));
       } catch {
         return;
       }
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
+      const frame = parsed as Record<string, unknown>;
 
       const type = frame["t"];
       if (type === "hello") {
@@ -610,12 +688,22 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
           | undefined;
         const text = data && typeof data.text === "string" ? data.text : "";
         if (!text.trim()) return;
+        if (text.length > MAX_MESSAGE_CHARS) {
+          send(socket, {
+            t: "control_error",
+            message: `that message is too large (${String(text.length)} characters; the limit is ${String(MAX_MESSAGE_CHARS)}) — attach the long part as a text file instead`,
+          });
+          return;
+        }
         // The daemon writes the message, because only it can decide which
         // session it belongs to and keep that decision in the same order. The
         // client's event id travels along: the app drops its pending bubble
         // when the echo with the same id arrives, so the sent message never
         // shows up twice.
-        const session = data && typeof data.session === "string" ? data.session : undefined;
+        const session =
+          data && typeof data.session === "string" && data.session.length <= 512
+            ? data.session
+            : undefined;
         // Photos: `images` for several, the older single `image` still read.
         // Text files ride inline as `attachments` (name + content), capped
         // in chain/attachments.ts; anything malformed is dropped, never
@@ -623,7 +711,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         const images = normalizeImages(data?.image, data?.images);
         const attachments = normalizeTextAttachments(data?.attachments);
         const echoId =
-          event !== undefined && typeof event.id === "string" && event.id.length > 0
+          event !== undefined &&
+          typeof event.id === "string" &&
+          event.id.length > 0 &&
+          event.id.length <= 512
             ? event.id
             : undefined;
         options.onMessage(
@@ -638,7 +729,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         options.onCheckpoint?.(typeof frame["label"] === "string" ? frame["label"] : undefined);
       }
       if (type === "rewind") {
-        if (typeof frame["seq"] === "number") options.onRewind?.(frame["seq"]);
+        const seq = frame["seq"];
+        if (typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 1) {
+          options.onRewind?.(seq);
+        }
       }
       // Anything the app asks that is not a chain action: files, schedules,
       // models. One request, one reply carrying the same id.
@@ -660,19 +754,26 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         // address.
         const id = typeof frame["req"] === "string" ? frame["req"] : null;
         let answered = false;
+        const reply = (value: unknown): void => {
+          if (answered || id === null) return;
+          answered = true;
+          send(socket, { t: "reply", id, data: value });
+        };
         // Sent straight back to the socket that asked: a reply is not part of
-        // the chain protocol, so it must not go through the peer encoder.
-        void Promise.resolve(
-          options.onRequest(type, frame as Record<string, unknown>, (value) => {
-            if (answered || id === null) return;
-            answered = true;
-            send(socket, { t: "reply", id, data: value });
-          }),
-        );
+        // the chain protocol, so it must not go through the peer encoder. A
+        // handler that throws or rejects answers with an error reply; an
+        // unhandled rejection would kill the daemon over one bad request.
+        void Promise.resolve()
+          .then(() => options.onRequest?.(type, frame as Record<string, unknown>, reply))
+          .catch((error: unknown) => {
+            log(`control: request ${type.slice(0, 64)} failed: ${error instanceof Error ? error.message : String(error)}`);
+            reply({ error: error instanceof Error ? error.message : String(error) });
+          });
         return;
       }
       if (type === "new_session") {
-        const title = typeof frame["title"] === "string" ? frame["title"] : undefined;
+        const title =
+          typeof frame["title"] === "string" ? frame["title"].slice(0, 512) : undefined;
         const ephemeral = frame["ephemeral"] === true;
         // Tell the caller which conversation it just opened: without the id the
         // client keeps showing whatever it guessed was the newest one.
@@ -709,8 +810,9 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         // answer, and the app sees it as the usual append plus state push.
         if (!result.ok) send(socket, { t: "control_error", message: result.message });
       }
-    });
+  };
 
+  wss.on("connection", (socket) => {
     socket.on("close", () => clients.delete(socket));
     socket.on("error", () => clients.delete(socket));
   });

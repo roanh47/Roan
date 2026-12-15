@@ -301,6 +301,30 @@ async function main(): Promise<void> {
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 
+  // Last resort, behind every contained handler above: a stray rejected
+  // promise (one hostile frame reaching a path nobody wrapped) is logged
+  // and the daemon keeps serving — the chain is transactional, so a lost
+  // side effect is recoverable and a dead daemon is not. An uncaught
+  // exception is different: state may be half-mutated, so it is logged
+  // and the process exits for its supervisor to restart clean.
+  process.on("unhandledRejection", (reason: unknown) => {
+    log(
+      "daemon: unhandled rejection contained: " +
+        (reason instanceof Error ? reason.message : String(reason)),
+    );
+  });
+  process.on("uncaughtException", (error: Error) => {
+    log("daemon: uncaught exception, restarting clean: " + error.message);
+    browserLauncher.reap();
+    daemonLock.release();
+    replication.stopDiscovery();
+    void stopPeers()
+      .catch(() => undefined)
+      .finally(() => process.exit(1));
+    // If stopping itself wedges, still leave: the supervisor restarts us.
+    setTimeout(() => process.exit(1), 5_000).unref();
+  });
+
   /**
    * The honest way out. On a supervised shell (systemd, the Android service)
    * exiting is fine; on the Android shell `process.exit` from the node thread

@@ -87,7 +87,7 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
    */
   const startReplication = async (): Promise<void> => {
     if (ctx.session === null || replicating) return;
-    const node = new ChainNodeStore(ctx.session.store, ctx.session.identity.nodeId, ctx.session.identity.chainId);
+    const node = new ChainNodeStore(ctx.session.store, ctx.session.identity.nodeId, ctx.session.identity.chainId, ctx.log);
     // A tool request that another device addressed to us arrives as a replicated
     // event; it is carried out here, on this machine, and answered in the chain.
     node.watchApplied((event) => {

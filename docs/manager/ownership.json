@@ -25,6 +25,8 @@
       "paths": [
         "src/agent.ts",
         "src/agent.test.ts",
+        "src/agent-chaos.test.ts",
+        "src/chaos-fuzz.test.ts",
         "src/tools.ts",
         "src/tools/",
         "src/safety/",

@@ -95,7 +95,8 @@ export class StoreError extends Error {
   }
 }
 
-const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
+/** The types this build knows; the store also preserves unknown tokens. */
+export const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "message",
   "assistant",
   "tool_call",
@@ -134,6 +135,32 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
 const DEFAULT_LIMIT = 1000;
 const MAX_LIMIT = 10_000;
 
+/**
+ * Bounds every writer and every peer is held to. The data cap is sized so
+ * one event always fits one peer frame (16 MiB) with room for its envelope:
+ * an event larger than the frame could never sync, and its presence would
+ * wedge every reconnect on the same undeliverable catch-up. The largest
+ * legitimate payloads — an 8 MiB tool output, an 8 MiB blob chunk as
+ * base64 — stay well under it.
+ */
+export const MAX_EVENT_DATA_CHARS = 15_000_000;
+const MAX_FIELD_CHARS = 512;
+/** 9999-12-31; beyond this a ts is corruption, not clock skew. */
+export const MAX_EVENT_TS = 253_402_300_799_999;
+/**
+ * An event type is a token, not necessarily one this build knows. A newer
+ * device may write a type an older one has never seen; the chain is the
+ * record, so the older device stores and forwards it verbatim and its
+ * folds ignore what they do not recognise. Refusing it instead made one
+ * new event type a poison pill: sync failed, reconnected, was offered the
+ * same event, and failed for ever.
+ */
+const EVENT_TYPE_TOKEN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+export function isEventTypeToken(value: unknown): boolean {
+  return typeof value === "string" && EVENT_TYPE_TOKEN.test(value);
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
   chain TEXT    NOT NULL,
@@ -170,7 +197,11 @@ function asNumber(value: SQLOutputValue | undefined, field: string): number {
     return value;
   }
   // node:sqlite can return bigint for integers when readBigInts is enabled.
-  if (typeof value === "bigint" && value <= BigInt(Number.MAX_SAFE_INTEGER)) {
+  if (
+    typeof value === "bigint" &&
+    value >= BigInt(-Number.MAX_SAFE_INTEGER) &&
+    value <= BigInt(Number.MAX_SAFE_INTEGER)
+  ) {
     return Number(value);
   }
   throw new StoreError(`corrupt row: ${field} is not an integer`);
@@ -178,8 +209,8 @@ function asNumber(value: SQLOutputValue | undefined, field: string): number {
 
 function toEvent(row: Record<string, SQLOutputValue>): Event {
   const type = asString(row["type"], "type");
-  if (!EVENT_TYPES.has(type)) {
-    throw new StoreError(`corrupt row: unknown event type ${type}`);
+  if (!isEventTypeToken(type)) {
+    throw new StoreError(`corrupt row: event type ${JSON.stringify(type.slice(0, 64))} is not a token`);
   }
   const raw = asString(row["data"], "data");
   let data: unknown;
@@ -188,13 +219,19 @@ function toEvent(row: Record<string, SQLOutputValue>): Event {
   } catch {
     throw new StoreError("corrupt row: data is not valid JSON");
   }
+  const seq = asNumber(row["seq"], "seq");
+  const ts = asNumber(row["ts"], "ts");
+  if (seq < 1) throw new StoreError("corrupt row: seq is not positive");
+  if (ts < 0 || ts > MAX_EVENT_TS) throw new StoreError("corrupt row: ts is out of range");
   return {
     v: 1,
     chain: asString(row["chain"], "chain"),
-    seq: asNumber(row["seq"], "seq"),
+    seq,
     id: asString(row["id"], "id"),
     node: asString(row["node"], "node"),
-    ts: asNumber(row["ts"], "ts"),
+    ts,
+    // A type this build does not know is preserved, not refused (see
+    // EVENT_TYPE_TOKEN); folds switch on the types they recognise.
     type: type as EventType,
     data,
   };
@@ -203,6 +240,9 @@ function toEvent(row: Record<string, SQLOutputValue>): Event {
 function requireId(value: string, field: string): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new StoreError(`${field} must be a non-empty string`);
+  }
+  if (value.length > MAX_FIELD_CHARS) {
+    throw new StoreError(`${field} is ${String(value.length)} characters; the limit is ${String(MAX_FIELD_CHARS)}`);
   }
   return value;
 }
@@ -228,16 +268,28 @@ function normalizeNewEvent(chain: string, input: NewEvent): {
   }
   const id = requireId(input.id, "event.id");
   const node = requireId(input.node, "event.node");
-  if (!EVENT_TYPES.has(input.type)) {
-    throw new StoreError(`unknown event type: ${String(input.type)}`);
+  if (!isEventTypeToken(input.type)) {
+    throw new StoreError(`event.type is not a type token: ${JSON.stringify(String(input.type as unknown).slice(0, 64))}`);
   }
   const ts = input.ts ?? Date.now();
-  if (!Number.isSafeInteger(ts) || ts < 0) {
-    throw new StoreError("event.ts must be a non-negative integer");
+  if (!Number.isSafeInteger(ts) || ts < 0 || ts > MAX_EVENT_TS) {
+    throw new StoreError("event.ts must be an integer timestamp in range");
   }
-  const serialized = JSON.stringify(input.data ?? null);
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(input.data ?? null);
+  } catch {
+    // Circular structures and BigInts are a caller bug with a name, not a
+    // raw TypeError escaping past every StoreError handler.
+    throw new StoreError("event.data is not JSON-serializable");
+  }
   if (serialized === undefined) {
     throw new StoreError("event.data is not JSON-serializable");
+  }
+  if (serialized.length > MAX_EVENT_DATA_CHARS) {
+    throw new StoreError(
+      `event.data is ${String(serialized.length)} characters serialised; the limit is ${String(MAX_EVENT_DATA_CHARS)} so one event always fits one peer frame`,
+    );
   }
   return { id, node, ts, type: input.type, data: serialized };
 }
@@ -296,14 +348,15 @@ export class EventStore {
       mkdirSync(dirname(path), { recursive: true });
     }
     this.db = new DatabaseSync(path);
-    // busy_timeout first: every later statement, including the WAL switch and
-    // schema creation, may race another process opening the same file.
-    this.db.exec("PRAGMA busy_timeout = 5000;");
-    this.db.exec("PRAGMA synchronous = NORMAL;");
-    if (journalMode(this.db) !== "wal") {
-      enableWal(this.db);
-    }
-    this.db.exec(SCHEMA);
+    try {
+      // busy_timeout first: every later statement, including the WAL switch
+      // and schema creation, may race another process opening the same file.
+      this.db.exec("PRAGMA busy_timeout = 5000;");
+      this.db.exec("PRAGMA synchronous = NORMAL;");
+      if (journalMode(this.db) !== "wal") {
+        enableWal(this.db);
+      }
+      this.db.exec(SCHEMA);
 
     this.selectById = this.db.prepare(
       "SELECT chain, seq, id, node, ts, type, data FROM events WHERE chain = :chain AND id = :id",
@@ -333,9 +386,19 @@ export class EventStore {
     this.selectIdAt = this.db.prepare(
       "SELECT id FROM events WHERE chain = :chain AND seq = :seq",
     );
-    this.selectHasId = this.db.prepare(
-      "SELECT 1 AS present FROM events WHERE chain = :chain AND id = :id LIMIT 1",
-    );
+      this.selectHasId = this.db.prepare(
+        "SELECT 1 AS present FROM events WHERE chain = :chain AND id = :id LIMIT 1",
+      );
+    } catch (error) {
+      // A half-open store (disk full at schema creation, a corrupt file)
+      // must not leak the handle or leave the file locked for recovery.
+      try {
+        this.db.close();
+      } catch {
+        // The original failure is the one worth surfacing.
+      }
+      throw error;
+    }
   }
 
   /** Open (creating if needed) the database file at `path`. Use `:memory:` for tests. */
@@ -411,7 +474,17 @@ export class EventStore {
     // roll back. Replication uses this to push new events to its peers.
     if (options?.notify !== false) {
       for (const event of written) {
-        for (const listener of this.appendListeners) listener(event);
+        for (const listener of this.appendListeners) {
+          try {
+            listener(event);
+          } catch {
+            // The event is durable; a listener is a notification, not part
+            // of the write. Its failure must neither make the caller read
+            // a committed append as failed (and retry or report loss) nor
+            // starve the listeners behind it — replication forwarding is
+            // one of them. Listeners that can fail handle their own errors.
+          }
+        }
       }
     }
     return stored;
@@ -534,7 +607,9 @@ export class EventStore {
     requireId(chain, "chain");
     if (types.length === 0) return [];
     for (const type of types) {
-      if (!EVENT_TYPES.has(type)) throw new StoreError(`unknown event type: ${String(type)}`);
+      if (!isEventTypeToken(type)) {
+        throw new StoreError(`event type is not a type token: ${JSON.stringify(String(type).slice(0, 64))}`);
+      }
     }
     const afterSeq = options?.afterSeq ?? 0;
     if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) {

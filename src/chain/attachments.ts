@@ -121,7 +121,10 @@ export function normalizeTextAttachments(value: unknown): TextAttachment[] {
   if (!Array.isArray(value)) return [];
   const out: TextAttachment[] = [];
   let total = 0;
-  for (const entry of value) {
+  // A frame full of junk entries is scanned only so far: the caps keep
+  // at most MAX_TEXT_ATTACHMENTS, and ten thousand refusals is a flood,
+  // not a message.
+  for (const entry of value.slice(0, 10_000)) {
     if (out.length >= MAX_TEXT_ATTACHMENTS) break;
     if (!isRecord(entry)) continue;
     const name = entry["name"];
@@ -136,13 +139,21 @@ export function normalizeTextAttachments(value: unknown): TextAttachment[] {
   return out;
 }
 
+const IMAGE_MIME = /^image\/[a-z0-9][a-z0-9.+-]{0,63}$/i;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
 function normalizeImage(value: unknown): AttachedImage | null {
   if (!isRecord(value)) return null;
   const mime = value["mime"];
   const data = value["data"];
   if (typeof mime !== "string" || typeof data !== "string") return null;
+  // The mime is interpolated into a data URL for the provider; anything
+  // that is not a plain image type (parameters, whitespace, a second
+  // scheme) is refused rather than smuggled through.
+  if (!IMAGE_MIME.test(mime)) return null;
   if (data.length === 0 || data.length >= MAX_IMAGE_DATA_CHARS) return null;
-  return { mime, data };
+  if (!BASE64.test(data)) return null;
+  return { mime: mime.toLowerCase(), data };
 }
 
 /**
@@ -153,7 +164,7 @@ function normalizeImage(value: unknown): AttachedImage | null {
 export function normalizeImages(image: unknown, images: unknown): AttachedImage[] {
   if (Array.isArray(images)) {
     const out: AttachedImage[] = [];
-    for (const entry of images) {
+    for (const entry of images.slice(0, 10_000)) {
       if (out.length >= MAX_IMAGES) break;
       const kept = normalizeImage(entry);
       if (kept !== null) out.push(kept);

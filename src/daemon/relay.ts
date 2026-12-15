@@ -118,14 +118,25 @@ function executorPolicy(options: RelayOptions): Policy {
 
 /** Runs a request that came from another node and answers in the chain. */
 
-function alreadyAnswered(options: RelayOptions, requestId: string): boolean {
-  return options.store
-    .read(options.chain, 1, 100_000)
-    .some((event) => {
-      if (event.type !== "tool_result") return false;
-      const data = event.data as Record<string, unknown> | null;
-      return data !== null && data["requestId"] === requestId;
-    });
+function alreadyAnswered(
+  options: RelayOptions,
+  requestId: string,
+  target: string,
+): boolean {
+  // Only the addressed node's own result counts (the same binding
+  // callNode applies): a third peer that saw the request id may not
+  // "answer" it to block the real execution. The lookup is a containing
+  // search, not a 100,000-event scan: past that many events the old scan
+  // missed the answer and a replayed request ran the tool a second time.
+  const needle = requestId.toLowerCase();
+  const candidates = /^[a-z0-9-]+$/.test(needle)
+    ? options.store.readContaining(options.chain, needle, 1, 100)
+    : options.store.readTypes(options.chain, ["tool_result"]);
+  return candidates.some((event) => {
+    if (event.type !== "tool_result" || event.node !== target) return false;
+    const data = event.data as Record<string, unknown> | null;
+    return data !== null && data["requestId"] === requestId;
+  });
 }
 
 export async function serveDelegation(
@@ -136,15 +147,22 @@ export async function serveDelegation(
   if (request === null) return false;
   const log = options.log ?? (() => undefined);
   const claimed = claimRequest(options.store, request.requestId);
-  if (!claimed || alreadyAnswered(options, request.requestId)) {
-    if (claimed) releaseRequest(options.store, request.requestId);
-    log(`relay: ${request.tool} from ${request.from} already served; not running it twice`);
-    return true;
-  }
   try {
+    if (!claimed || alreadyAnswered(options, request.requestId, request.target)) {
+      log(`relay: ${request.tool} from ${request.from} already served; not running it twice`);
+      return true;
+    }
     return await serveOnce(options, request, log);
+  } catch (error) {
+    // Serving is called from the replication handler: a store failure
+    // here (full disk, closed store) is logged and contained, never
+    // thrown back into the socket path. The request stays in the chain.
+    log(
+      `relay: serving ${request.tool} from ${request.from} failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return true;
   } finally {
-    releaseRequest(options.store, request.requestId);
+    if (claimed) releaseRequest(options.store, request.requestId);
   }
 }
 
@@ -190,7 +208,8 @@ function appendResult(
   ok: boolean,
   output: string,
 ): void {
-  options.store.append(options.chain, {
+  try {
+    options.store.append(options.chain, {
     id: randomUUID(),
     node: options.node,
     type: "tool_result",
@@ -203,7 +222,15 @@ function appendResult(
       ok,
       output,
     },
-  });
+    });
+  } catch (error) {
+    // A full disk while answering must not escape into the replication
+    // handler that delivered the request. The requester times out by
+    // name; the request stays in the chain for a later retry.
+    options.log?.(
+      `relay: could not record the result for ${request.tool}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 /**
@@ -218,6 +245,7 @@ export async function callNode(
   target: string,
   tool: string,
   args: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (target === options.node) throw new Error("that is this machine; call the tool directly");
   if (!DELEGABLE_TOOLS.has(tool)) {
@@ -241,14 +269,24 @@ export async function callNode(
   let scanned = Math.max(0, sent.seq - 1);
 
   while (Date.now() < deadline) {
+    // The owner stopping the turn stops the wait too: a peer that
+    // disconnected mid-turn must not hold the turn for the full timeout.
+    // The request stays in the chain; a late answer still lands there.
+    if (signal?.aborted === true) {
+      const error = new Error(`stopped waiting for ${target} to run ${tool}`);
+      error.name = "AbortError";
+      throw error;
+    }
     await sleep(250);
     const now = options.store.head(options.chain);
     if (now <= scanned) continue;
     const batch = options.store.read(options.chain, scanned + 1, Math.min(now - scanned, 200));
-    // Advance by what was read, not to the head: a busy chain can grow by
-    // more than one batch between polls, and the answer may sit in the
-    // part a jump to the head would skip.
-    scanned += batch.length;
+    // Advance past the last seq actually read, not by count and not to
+    // the head: a hole in a damaged chain would make a count-based cursor
+    // re-read the same batch for ever, and a head jump could skip the
+    // answer in the part between batches.
+    const last = batch[batch.length - 1];
+    if (last !== undefined) scanned = Math.max(scanned, last.seq);
     for (const event of batch) {
       if (event.type !== "tool_result") continue;
       const data = event.data as Record<string, unknown> | null;
@@ -287,7 +325,7 @@ export function createRunOnNodeTool(options: RelayOptions, nodes: () => readonly
       },
       required: ["node", "tool"],
     },
-    async run(args) {
+    async run(args, context) {
       const wanted = String(args["node"] ?? "");
       const tool = String(args["tool"] ?? "");
       const inner = typeof args["args"] === "object" && args["args"] !== null ? (args["args"] as Record<string, unknown>) : {};
@@ -316,7 +354,7 @@ export function createRunOnNodeTool(options: RelayOptions, nodes: () => readonly
           `relay: ${target.name} not directly reachable; sending ${tool} through the mesh (${route.via.join(", ")})`,
         );
       }
-      return callNode(options, target.node, tool, inner);
+      return callNode(options, target.node, tool, inner, context?.signal);
     },
   };
 }

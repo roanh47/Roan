@@ -171,6 +171,9 @@ function nonEmptyString(
   if (value.trim().length === 0) {
     throw new ProtocolError(code, fieldPath, "must not be empty");
   }
+  if (value.length > MAX_FIELD_CHARS) {
+    throw new ProtocolError(code, fieldPath, `must be at most ${String(MAX_FIELD_CHARS)} characters`);
+  }
   return value;
 }
 
@@ -204,8 +207,16 @@ function booleanField(
   return value;
 }
 
+/** Nesting past this is hostile or corrupt, not a payload. */
+const MAX_JSON_DEPTH = 64;
+/** 9999-12-31; beyond this a ts is corruption, not clock skew. */
+const MAX_TS = 253_402_300_799_999;
+const MAX_FIELD_CHARS = 512;
+const EVENT_TYPE_TOKEN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
 /** True for values that survive `JSON.stringify` without loss. */
-function isJsonValue(value: unknown, seen: Set<object>): boolean {
+function isJsonValue(value: unknown, seen: Set<object>, depth = 0): boolean {
+  if (depth > MAX_JSON_DEPTH) return false;
   if (value === null) return true;
   switch (typeof value) {
     case "string":
@@ -219,13 +230,13 @@ function isJsonValue(value: unknown, seen: Set<object>): boolean {
       seen.add(object);
       let ok: boolean;
       if (Array.isArray(object)) {
-        ok = object.every((item) => isJsonValue(item, seen));
+        ok = object.every((item) => isJsonValue(item, seen, depth + 1));
       } else {
         const prototype = Object.getPrototypeOf(object);
         ok =
           (prototype === Object.prototype || prototype === null) &&
           Object.values(object as Record<string, unknown>).every((item) =>
-            isJsonValue(item, seen),
+            isJsonValue(item, seen, depth + 1),
           );
       }
       seen.delete(object);
@@ -263,10 +274,16 @@ export function validateEvent(value: unknown, path = "event"): Event {
   const id = nonEmptyString(record, "id", path, "invalid_event");
   const node = nonEmptyString(record, "node", path, "invalid_event");
   const ts = safeInteger(record, "ts", path, "invalid_event", 0);
+  if (ts > MAX_TS) {
+    throw new ProtocolError("invalid_event", `${path}.ts`, "is out of range");
+  }
 
   const type = required(record, "type", path, "invalid_event");
-  if (!isEventType(type)) {
-    fail("invalid_event", `${path}.type`, "a known event type", type);
+  // A type token this build does not know is preserved, not refused: a
+  // newer device's event must sync through an older one and wait in the
+  // chain for a build that understands it, not wedge replication for ever.
+  if (typeof type !== "string" || !EVENT_TYPE_TOKEN.test(type)) {
+    fail("invalid_event", `${path}.type`, "an event type token", type);
   }
 
   if (!Object.hasOwn(record, "data")) {
@@ -277,7 +294,7 @@ export function validateEvent(value: unknown, path = "event"): Event {
     throw new ProtocolError("invalid_event", `${path}.data`, "must be a JSON value");
   }
 
-  return { v: PROTOCOL_VERSION, chain, seq, id, node, ts, type, data };
+  return { v: PROTOCOL_VERSION, chain, seq, id, node, ts, type: type as EventType, data };
 }
 
 function validateHelloFrame(value: unknown, path: string): HelloFrame {
@@ -355,6 +372,9 @@ function validateToolResultFrame(value: unknown, path: string): ToolResultFrame 
   const ok = booleanField(record, "ok", path, "invalid_frame");
   const output = required(record, "output", path, "invalid_frame");
   if (typeof output !== "string") fail("invalid_frame", `${path}.output`, "a string", output);
+  if (output.length > 15_000_000) {
+    throw new ProtocolError("invalid_frame", `${path}.output`, "is too large");
+  }
   return { t: "tool_res", call, ok, output };
 }
 

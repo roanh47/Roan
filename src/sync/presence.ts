@@ -46,6 +46,13 @@ export interface PresenceSnapshot {
 /** Default TTL: half a minute without a sign of life is no longer live. */
 export const DEFAULT_PRESENCE_TTL_MS = 30_000;
 
+/**
+ * Nodes remembered at once. Event senders are peer-supplied strings; a
+ * flood of distinct names must not grow this map for as long as the
+ * daemon runs. The least recently seen entry is evicted past the cap.
+ */
+const MAX_PRESENCE_RECORDS = 256;
+
 interface PresenceRecord {
   node: string;
   chain: string;
@@ -123,6 +130,7 @@ export class Presence {
 
     const existing = this.records.get(hello.node);
     if (existing === undefined) {
+      this.evictForNewNode();
       this.records.set(hello.node, {
         node: hello.node,
         chain: hello.chain,
@@ -148,6 +156,7 @@ export class Presence {
 
     const existing = this.records.get(event.node);
     if (existing === undefined) {
+      this.evictForNewNode();
       this.records.set(event.node, {
         node: event.node,
         chain: event.chain,
@@ -203,6 +212,21 @@ export class Presence {
   }
 
   // --- internal ----------------------------------------------------------
+
+  /** Makes room for a new node past the cap, evicting the stalest entry. */
+  private evictForNewNode(): void {
+    if (this.records.size < MAX_PRESENCE_RECORDS) return;
+    let stalest: string | undefined;
+    let stalestSeen = Number.POSITIVE_INFINITY;
+    for (const [node, record] of this.records) {
+      if (this.isSelf(node)) continue;
+      if (record.lastSeen < stalestSeen) {
+        stalestSeen = record.lastSeen;
+        stalest = node;
+      }
+    }
+    if (stalest !== undefined) this.records.delete(stalest);
+  }
 
   /** The first report sets the chain; any other chain is an error, not noise. */
   private adoptChain(chain: string, node: string): void {

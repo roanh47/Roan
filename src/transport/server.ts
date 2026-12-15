@@ -16,8 +16,12 @@ import {
 } from "../sync/device-control.js";
 import type { Event, NodeStore } from "../sync/types.js";
 
-const DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
-const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
+// One event may carry an 8 MiB tool output or blob chunk (base64), so a
+// frame cap below that made such events undeliverable and wedged sync on
+// every reconnect. 16 MiB matches the control socket; catch-up frames are
+// byte-batched far below it and only a single huge event travels large.
+const DEFAULT_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+const DEFAULT_MAX_BUFFERED_BYTES = 32 * 1024 * 1024;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000;
 const DEFAULT_MAX_EVENTS_PER_FRAME = 1_000;
 const DEFAULT_MAX_CONNECTIONS = 64;
@@ -102,11 +106,36 @@ function messageOf(error: unknown): string {
  * another node and a failing runner all end as a result event; the runner is
  * not called on any refusal path.
  */
+/** Device commands running at once per store; a flood queues behind refusal. */
+const MAX_DEVICE_IN_FLIGHT = 4;
+const deviceInFlight = new WeakMap<object, number>();
+
 export async function receiveDeviceRequest(
   frame: DeviceReqFrame,
   options: DeviceReceiveOptions,
 ): Promise<void> {
   const logger = options.logger ?? nullLogger;
+  const inFlight = deviceInFlight.get(options.store) ?? 0;
+  if (inFlight >= MAX_DEVICE_IN_FLIGHT) {
+    // Refused, with a result event like every other refusal — but no
+    // process is spawned and no grant fold is paid for a flood.
+    try {
+      appendDeviceResult(
+        options,
+        {
+          node: options.self,
+          command: typeof frame.command === "string" ? frame.command.trim().slice(0, 128) : "",
+          accepted: false,
+          reason: "too many device requests in flight; try again in a moment",
+        },
+        logger,
+      );
+    } catch (error: unknown) {
+      logger.log("error", `device_req refusal failed: ${messageOf(error)}`);
+    }
+    return;
+  }
+  deviceInFlight.set(options.store, inFlight + 1);
   try {
     const parsed = parseRequest(frame);
     const command = typeof frame.command === "string" ? frame.command.trim() : "";
@@ -116,7 +145,11 @@ export async function receiveDeviceRequest(
     if (!parsed.ok) {
       payload = { node, command, accepted: false, reason: parsed.reason };
     } else {
-      const grant = grantsFromEvents(options.store.since(1)).get(parsed.request.node);
+      // Only grant events, not the whole chain parsed per request: a peer
+      // flooding device_req must not make each one re-read history.
+      const grantEvents =
+        options.store.eventsOfType?.("device_grant") ?? options.store.since(1);
+      const grant = grantsFromEvents(grantEvents).get(parsed.request.node);
       const result = await executeRequest(parsed.request, options.run ?? runLocalCommand, {
         grant,
         self: options.self,
@@ -132,6 +165,8 @@ export async function receiveDeviceRequest(
   } catch (error: unknown) {
     // The socket handler calls this fire-and-forget; nothing may escape.
     logger.log("error", `device_req handling failed: ${messageOf(error)}`);
+  } finally {
+    deviceInFlight.set(options.store, Math.max(0, (deviceInFlight.get(options.store) ?? 1) - 1));
   }
 }
 

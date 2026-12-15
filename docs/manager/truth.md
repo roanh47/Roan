@@ -103,6 +103,83 @@ Rules of this list:
   Batches A–E merged; not pushed. Integration caught two merge seams:
   the chaos cut hook now also wraps `appendBatch`, and the onboarding
   snapshot fixture carries `keybindings`.
+- Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
+  survives hostile frames — `null`/array/scalar JSON, a throwing message
+  handler and a rejecting request handler are answered (`control_error` /
+  error reply) instead of escaping the ws handler and killing the daemon;
+  one owner message is capped at 1,000,000 chars, the greet backlog is
+  split by bytes (~1 MiB frames, a single larger event travels alone),
+  and an app window that stops draining past 32 MiB buffered is closed
+  for a re-greet instead of buffering unboundedly or silently dropping
+  appends. Proof: `src/daemon/control-chaos.test.ts`. Not pushed.
+- Round 6 batch B, chain boundary: an unknown event-type token from a
+  newer device is preserved verbatim by the store, the protocol validator
+  and both frame parsers (folds ignore what they do not know) instead of
+  failing sync on every reconnect for ever; non-token types, missing or
+  oversized sender/id/chain fields (>512 chars), absurd timestamps and
+  event data over 15,000,000 serialised chars (sized to always fit one
+  peer frame) are refused by name, circular/BigInt data is a `StoreError`,
+  a throwing append/applied listener is contained after commit, image
+  attachments refuse smuggled mime types and non-base64 data, and the
+  atomic file write loops on partial writes so a full disk cannot rename
+  a truncated temp over the intact target. Proof:
+  `src/chain/store-chaos.test.ts` (incl. a file-size-limit child proving
+  the old file survives), `tests/store.test.ts`,
+  `src/daemon/peer-store.test.ts`.
+- Round 6 batch B, replication/transport: catch-up frames are byte-batched
+  (~1 MiB, a single larger event travels alone) and the peer payload cap
+  is 16 MiB, so a chain with photo/tool-result/blob events no longer
+  wedges sync on an undeliverable frame; a frame the transport refuses
+  (full buffer, closing socket) no longer advances what the peer is
+  believed to have — the next live event or hello re-offers the gap, and
+  merge-mode drops re-offer the whole chain. Duplicate/replayed/
+  out-of-order events dedupe exactly once, a hello renaming the peer
+  mid-link is ignored, buffered-behind-a-gap events are bounded by bytes
+  (64 MiB) as well as count, conflict reports are capped, close reasons
+  are byte-truncated (ws throws past 123 bytes), a throwing frame
+  consumer ends its link not the daemon, and `device_req` floods run at
+  most four commands at once with grants read by type instead of parsing
+  the whole chain per request. Proof: `src/sync/replicate-chaos.test.ts`,
+  `src/transport/device-chaos.test.ts`.
+- Round 6 batch B, provider streams + agent loop: all three adapters
+  shape-check every chunk (malformed chunks are ignored, never a raw
+  TypeError), bound text/reasoning (4M chars), tool arguments (1M),
+  tool calls (64) and SSE line length (4M), sanitise usage counts, and
+  refuse a stream that ends without its terminator (`[DONE]`/
+  finish_reason, `message_stop`, Gemini finishReason) or dies mid-body —
+  a partial answer is never stored as final and a truncated tool call
+  never runs (Anthropic's invalid argument JSON no longer becomes `{}`,
+  a replayed `content_block_start` does not run a tool twice, Google
+  non-object arguments fail by name). The agent loop answers invalid or
+  non-object tool argument JSON without running the tool, makes
+  duplicate call ids unique, bounds calls per response, and clamps a
+  NaN/absurd step budget. Proof: `src/providers/stream-chaos.test.ts`,
+  `src/agent-chaos.test.ts`. Live-provider terminator behaviour
+  unverified; the terminators required are each API's documented ones.
+- Round 6 batch B, clock skew + relay + disk-full: turn-lock activity
+  more than one TTL in the future expires instead of wedging every turn
+  as busy until the wall clock catches up (skew inside one TTL stays
+  live); presence records are capped at 256 with stalest eviction so a
+  sender-name flood cannot grow the map; stopping a turn ends the relay
+  wait for a peer that disconnected mid-turn; only the addressed node's
+  result counts as answered (a spoofed result cannot block execution),
+  the answered lookup is a containing search instead of a 100,000-event
+  scan that missed answers and re-ran replayed requests past it, and
+  serving failures (full disk, closed store) are contained and logged.
+  A file-size-limit child proves a batch that fills the disk rolls back
+  whole with the chain readable and integrity-clean. Proof:
+  `src/turn/lock-chaos.test.ts`, `src/daemon/relay-chaos.test.ts`,
+  `src/chain/store-chaos.test.ts`.
+- Round 6 batch B, fuzz + last resort: a seeded mutation fuzzer
+  (`src/chaos-fuzz.test.ts`, fixed seeds) drives frame parsing, protocol
+  validation, provider chunk folding and replication delivery — parsers
+  never throw, validation only throws `ProtocolError`, chunk folding
+  only `ProviderError`, and stored seqs stay contiguous with no
+  duplicate ids. The daemon logs and contains a stray unhandled
+  rejection, and logs + exits for a clean supervisor restart on an
+  uncaught exception. Gate on `r6-b`: typecheck, build, 1,569 unit,
+  177 source, 6 integration + 1 skipped (conflict semantics, owner
+  decision), ownership check (720 files). Web untouched. Not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

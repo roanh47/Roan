@@ -210,6 +210,44 @@ function assertAlternating(messages: readonly ChatMessage[], inheritedUserPair =
   }
 }
 
+/** Tool calls one response may ask for; adapters enforce the same bound. */
+const MAX_CALLS_PER_RESPONSE = 64;
+
+/**
+ * A reply's tool calls, made safe to execute: entries that are not shaped
+ * like calls are dropped, ids are made unique (a duplicate id would make
+ * two results answer one call and wedge the transcript invariant), and
+ * the count is bounded so one response cannot queue unbounded work.
+ * The reply stored in the transcript carries the normalised list, so
+ * what the model sees next round is exactly what ran.
+ */
+function normaliseCalls(raw: ChatMessage["tool_calls"]): NonNullable<ChatMessage["tool_calls"]> {
+  if (!Array.isArray(raw)) return [];
+  const out: NonNullable<ChatMessage["tool_calls"]> = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (out.length >= MAX_CALLS_PER_RESPONSE) break;
+    if (typeof entry !== "object" || entry === null) continue;
+    const fn: unknown = entry.function;
+    if (typeof fn !== "object" || fn === null) continue;
+    const name = (fn as Record<string, unknown>)["name"];
+    const args = (fn as Record<string, unknown>)["arguments"];
+    if (typeof name !== "string" || name.length === 0) continue;
+    let id = typeof entry.id === "string" && entry.id.length > 0 ? entry.id : `call_${String(out.length)}`;
+    if (seen.has(id)) id = `${id}_${String(out.length)}`;
+    seen.add(id);
+    out.push({
+      id,
+      type: "function",
+      function: {
+        name: name.slice(0, 512),
+        arguments: typeof args === "string" ? args : "",
+      },
+    });
+  }
+  return out;
+}
+
 /**
  * The agent loop: model → tool → model, until the model is done or the step budget runs out.
  * Knows nothing about the UI; everything goes through onEvent, so the app and the daemon
@@ -239,7 +277,12 @@ export class Agent {
   private readonly effectiveTools: Tool[];
 
   constructor(private readonly opts: AgentOptions) {
-    this.maxSteps = opts.maxSteps ?? 24;
+    // A NaN or absurd budget must not turn the loop unbounded: NaN never
+    // compares >= steps, so a model that keeps calling tools would spin
+    // for ever on a corrupt setting.
+    const wanted = opts.maxSteps ?? 24;
+    this.maxSteps =
+      Number.isFinite(wanted) && wanted >= 1 ? Math.min(Math.floor(wanted), 1_000) : 24;
     this.adapter = buildAdapter(opts.provider);
     this.spare = opts.fallback !== undefined ? buildAdapter(opts.fallback) : null;
     this.currentModel = opts.provider.model;
@@ -428,7 +471,7 @@ export class Agent {
         throw err;
       }
 
-      const calls = reply.tool_calls ?? [];
+      const calls = normaliseCalls(reply.tool_calls);
       const text = typeof reply.content === "string" ? reply.content.trim() : "";
       if (calls.length === 0 && text.length === 0) {
         // No text and no tool call is a failure, not an answer. The empty turn
@@ -465,7 +508,7 @@ export class Agent {
         break;
       }
 
-      this.messages.push(reply);
+      this.messages.push({ ...reply, tool_calls: calls });
       if (typeof reply.content === "string" && reply.content.length > 0) {
         lastText = reply.content;
       }
@@ -491,7 +534,16 @@ export class Agent {
           output = `unknown tool: ${call.function.name}`;
         } else {
           try {
-            const args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
+            const parsed: unknown = call.function.arguments
+              ? JSON.parse(call.function.arguments)
+              : {};
+            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+              // Tools are written against an arguments object; an array or
+              // scalar from a confused model is answered, not handed over.
+              throw new Error(
+                `tool arguments for ${call.function.name} must be a JSON object; send {"key": value} pairs`,
+              );
+            }
             const ctx: ToolContext = { cwd: this.opts.cwd, signal: this.opts.signal };
             output = await tool.run(args, ctx);
             // An app document is the owner's, never the model's: fetch
@@ -507,7 +559,12 @@ export class Agent {
             }
           } catch (err) {
             ok = false;
-            output = err instanceof Error ? err.message : String(err);
+            output =
+              err instanceof SyntaxError
+                ? `tool arguments for ${call.function.name} were not valid JSON (${err.message}); the call was not run — send the arguments again as one JSON object`
+                : err instanceof Error
+                  ? err.message
+                  : String(err);
           }
         }
 

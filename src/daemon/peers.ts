@@ -109,22 +109,25 @@ class LinkTransport implements PeerTransport {
     return this.closed;
   }
 
-  send(frame: Frame): void {
-    if (this.closed) return;
+  send(frame: Frame): boolean {
+    if (this.closed) return false;
     if (frame.t === "hello") {
       // See the file comment: a second hello is a protocol error at this layer,
       // and connection-level seeding already gave both sides the same answer.
       this.logger.debug("replication hello kept local; the transport handshake already exchanged heads", {
         peer: this.label,
       });
-      return;
+      // Kept local by design; replication may count it as delivered.
+      return true;
     }
-    if (!this.hooks.send(frame)) {
+    const sent = this.hooks.send(frame);
+    if (!sent) {
       this.logger.warn("frame not sent: the link to the peer is not writable", {
         peer: this.label,
         t: frame.t,
       });
     }
+    return sent;
   }
 
   close(reason?: string): void {

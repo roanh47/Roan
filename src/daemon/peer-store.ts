@@ -16,6 +16,7 @@ export class ChainNodeStore implements NodeStore {
     private readonly store: EventStore,
     readonly nodeId: string,
     readonly chain: string,
+    private readonly log: (message: string) => void = () => undefined,
   ) {}
 
   /** Every replicated event passes here, still quiet towards replication. */
@@ -53,6 +54,11 @@ export class ChainNodeStore implements NodeStore {
     return events;
   }
 
+  /** Only the events of one type, parsed by SQLite's filter, not by scanning. */
+  eventsOfType(type: string): Event[] {
+    return this.store.readTypes(this.chain, [type as never]) as unknown as Event[];
+  }
+
   /**
    * Writes only on `head() + 1`. Same seq with the same id is a duplicate; same
    * seq with a different id means the chain diverged and the caller must be told
@@ -77,7 +83,7 @@ export class ChainNodeStore implements NodeStore {
     // where only direct neighbours converge and one where the chain reaches
     // nodes that never spoke to each other.
     this.store.append(this.chain, event as never);
-    this.onApplied?.(event);
+    this.applied(event);
     return { status: "appended" };
   }
 
@@ -97,8 +103,24 @@ export class ChainNodeStore implements NodeStore {
     const contiguous = events.every((event, i) => event.seq === head + 1 + i);
     if (!contiguous) return events.map((event) => this.append(event));
     this.store.appendBatch(this.chain, events as never);
-    for (const event of events) this.onApplied?.(event);
+    for (const event of events) this.applied(event);
     return events.map(() => ({ status: "appended" as const }));
+  }
+
+  /**
+   * The applied-event hook (broadcast, workspace files, relay) runs after
+   * the event is durable. Its failure is logged and contained: letting it
+   * throw would report a committed append as failed and fail the whole
+   * replication session over one bad workspace file or broadcast.
+   */
+  private applied(event: Event): void {
+    try {
+      this.onApplied?.(event);
+    } catch (error) {
+      this.log(
+        `peer: applied-event handling failed for ${event.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /**
