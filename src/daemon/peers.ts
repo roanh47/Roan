@@ -93,6 +93,13 @@ export interface PeersOptions {
   readonly invite?: { readonly id: string; readonly secret: string };
   /** Pre-invite shared token, tried once after an auth refusal (migration). */
   readonly fallbackToken?: string;
+  /**
+   * A node this device must never sync with again (revoked). Checked when
+   * an outbound link connects, before it seeds: dialling a revoked device
+   * and pushing the chain to it would hand the lost phone every event
+   * written since its revocation, even though its own hello is refused.
+   */
+  readonly refusePeer?: (node: string) => boolean;
 }
 
 interface LinkHooks {
@@ -183,6 +190,12 @@ interface InboundLink {
 interface OutboundLink {
   readonly endpoint: string;
   readonly label: string;
+  /**
+   * The node this link was created for, when the caller knew it (roster
+   * seeding does). A disconnected link has no handshake name yet, and
+   * `dropPeer` must still be able to cut it by node.
+   */
+  readonly targetNode: string | null;
   readonly client: PeerClient;
   readonly transport: LinkTransport;
   readonly session: ReplicationSession;
@@ -211,6 +224,7 @@ interface PeersState {
   readonly onLinksChanged?: () => void;
   readonly invite?: { readonly id: string; readonly secret: string };
   readonly fallbackToken?: string;
+  readonly refusePeer?: (node: string) => boolean;
 }
 
 let state: PeersState | null = null;
@@ -377,6 +391,7 @@ export async function startPeers(options: PeersOptions): Promise<void> {
     onLinksChanged: options.onLinksChanged,
     ...(options.invite === undefined ? {} : { invite: options.invite }),
     ...(options.fallbackToken === undefined ? {} : { fallbackToken: options.fallbackToken }),
+    ...(options.refusePeer === undefined ? {} : { refusePeer: options.refusePeer }),
   };
 }
 
@@ -415,6 +430,7 @@ export function addPeer(target: PeerAddress): void {
   const link: OutboundLink = {
     endpoint,
     label: hostOf(endpoint),
+    targetNode: typeof target === "string" ? null : (target.node ?? null),
     client,
     transport,
     session: new ReplicationSession({
@@ -450,6 +466,21 @@ function watchOutbound(link: OutboundLink): void {
     return;
   }
   if (link.connected) return;
+  const peerNode = link.client.peerNode;
+  if (peerNode !== null && (state?.refusePeer?.(peerNode) ?? false)) {
+    // The device at the other end was revoked while this link was down
+    // (or discovery found it again at a new address). Close for good
+    // before seeding, so no chain events flow to it.
+    link.logger.info("outbound link to a revoked device closed", { peer: peerNode });
+    if (state !== null && state.outbound.get(link.endpoint) === link) {
+      state.outbound.delete(link.endpoint);
+    }
+    if (link.timer !== null) clearInterval(link.timer);
+    link.session.close("device revoked");
+    void link.client.close();
+    notifyLinks();
+    return;
+  }
   link.connected = true;
   link.lastSeen = Date.now();
   link.remoteHead = Math.max(link.remoteHead, link.client.peerHead ?? 0);
@@ -527,7 +558,12 @@ export function dropPeer(node: string): number {
     count += 1;
   }
   for (const [endpoint, link] of current.outbound) {
-    if ((link.client.peerNode ?? link.label) !== node) continue;
+    // A link that never connected has no handshake name; the node it was
+    // seeded for is how it is cut. Without this, revoking a device that
+    // is away left its outbound client redialling it for ever.
+    if (link.client.peerNode !== node && link.targetNode !== node && link.label !== node) {
+      continue;
+    }
     current.outbound.delete(endpoint);
     if (link.timer !== null) clearInterval(link.timer);
     link.session.close("device revoked");

@@ -1,5 +1,6 @@
 import type { Presence } from "../sync/presence.js";
 import type { Logger } from "../sync/types.js";
+import { foldDeviceAccess } from "../chain/invites.js";
 import { nodesFromEvents } from "../chain/nodes.js";
 import type { Event } from "../protocol/types.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
@@ -66,7 +67,11 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
     const current = ctx.session;
     let roster;
     try {
-      roster = nodesFromEvents(current.store.readTypes(current.identity.chainId, ["node", "node_remove"]));
+      // node_revoke must be in the fold, or a restarted device dials the
+      // revoked phone from its old announcement and pushes it the chain.
+      roster = nodesFromEvents(
+        current.store.readTypes(current.identity.chainId, ["node", "node_remove", "node_revoke"]),
+      );
     } catch {
       return;
     }
@@ -78,7 +83,7 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
       if (host === "localhost" || host === "127.0.0.1" || host === "::1") continue;
       const port = node.port > 0 ? node.port : PORT;
       try {
-        addPeer(`${host}:${String(port)}`);
+        addPeer({ host, port, node: node.node });
       } catch {
         // Peering is not running yet; the next session start tries again.
       }
@@ -181,6 +186,13 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
       store: node,
       authorize: (hello, presentedToken, source) =>
         deps.invites.authorize(hello, presentedToken, source),
+      // The outbound twin of authorize: never push the chain to a device
+      // the chain has revoked, whoever dialled whom.
+      refusePeer: (node) => {
+        if (ctx.session === null) return false;
+        const events = ctx.session.store.readTypes(ctx.session.identity.chainId, ["node_revoke"]);
+        return foldDeviceAccess(events as never).revokedAtSeq.has(node);
+      },
       ...(identity.inviteId !== undefined && identity.inviteSecret !== undefined
         ? { invite: { id: identity.inviteId, secret: identity.inviteSecret } }
         : {}),
