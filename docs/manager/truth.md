@@ -199,7 +199,7 @@ were not changed.
 | S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket) | native shell on a real device |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | PROVEN | `web/src/panels/JobsPanel.test.tsx`; `tests/walking-tools.test.ts` (S45/S46 frames) | — |
-| S46 | cron schedules fire turns | UNPROVEN | `src/cron/schedule.ts`; `src/daemon/cron-runner.test.ts` (claim event, two runners fire once); `web/src/panels/SchedulesPanel.test.tsx`; walking frames | full-daemon e2e with a real turn |
+| S46 | cron schedules fire turns | PROVEN | `tests/walking-cron.test.ts` (round 6: job saved by frame fires on a tick through the full daemon — claim events, titled conversations, prompts in the model requests, answers on the chain, one-shot switches itself off, second tick refires nothing); `src/daemon/cron-runner.test.ts` (claim event, two runners fire once); `web/src/panels/SchedulesPanel.test.tsx` | firing while the app is closed on a real phone/desktop unproven |
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
 | S52 | mobile storage window | UNPROVEN | `tests/walking-routes.test.ts` (S52 frame refuses honestly off Android); storage-window web test | phone grant on a real device |
 | S57 | device proof gate | UNPROVEN | `docs/manager/README.md`; `local/evidence/` | phone, Windows/macOS drivers, signed installers |

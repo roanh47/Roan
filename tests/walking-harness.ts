@@ -29,6 +29,7 @@ import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
 import { createDaemonState } from "../src/daemon/state.js";
 import { createTurns } from "../src/daemon/turns.js";
 import { createAgentPrompt } from "../src/daemon/agent-prompt.js";
+import { createCronRunner } from "../src/daemon/cron-runner.js";
 import { auditFilePath, createPersistedAuditLog } from "../src/daemon/audit-store.js";
 import { DEFAULT_VOICE_SETTINGS } from "../src/daemon/voice-settings.js";
 import { DEFAULT_TOOL_RATE_LIMIT } from "../src/safety/rate-limit.js";
@@ -71,6 +72,8 @@ export interface WalkingDaemon {
   waitEvent(match: (event: Event) => boolean, what: string): Promise<Event>;
   /** Waits until no turn is open on the chain and the daemon is idle. */
   waitIdle(what?: string): Promise<void>;
+  /** One scheduler tick, as the thirty-second timer in main drives it. */
+  tickCron(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -190,6 +193,12 @@ export async function startWalkingDaemon(
         : { store, chain: CHAIN, node: NODE, tools, cwd: paths.syncedWorkspace, log: () => undefined },
     waitDeviceResult: async () => "no other device in a walking test",
   });
+  // The real scheduler, wired as main wires it, so a due job can be
+  // walked into a real turn (S46) instead of only its frames.
+  const cron = createCronRunner(ctx, {
+    startSession: turns.startSession,
+    runMessage: turns.runMessage,
+  });
   const { state, joinCode } = createDaemonState(ctx);
   // Pairing like main wires it, so first-run tests can mint and redeem.
   const pairing = new ControlPairing();
@@ -216,7 +225,7 @@ export async function startWalkingDaemon(
       noteWritten: () => undefined,
     } as never,
     replication: { startReplication: async () => undefined } as never,
-    cron: { startCron: async () => undefined } as never,
+    cron,
     backup: createBackupRunner(ctx),
     stopDaemon: async () => undefined,
     memory,
@@ -323,6 +332,7 @@ export async function startWalkingDaemon(
         return Date.now() - idleSince >= 250 ? true : null;
       }, what);
     },
+    tickCron: () => cron.tickCron(),
     close: async () => {
       socket.close();
       await server.close();
