@@ -727,6 +727,7 @@ export function Composer({
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
+        aria-label="Attach a photo or file"
         onChange={attachPicked}
       />
 

@@ -122,6 +122,14 @@ Rules of this list:
   Batches A–E merged; not pushed. Integration caught two merge seams:
   the chaos cut hook now also wraps `appendBatch`, and the onboarding
   snapshot fixture carries `keybindings`.
+- Local gate on `muse-build` after round 6 (2026-12-15): typecheck, build,
+  1,659 unit, 200 source, 6 integration + 1 skipped (conflict semantics,
+  owner decision), 370 web, web build, ownership check (741 files),
+  release check (11 version copies at 0.1.9). Batches A–F merged; not
+  pushed. Integration caught: MCP Apps appFor args after the chaos
+  tool-arg validation, the hidden file picker needing a label, local
+  provider presets refusing an empty key, and the SEA sidecar autostart
+  entry failing on a non-file `import.meta.url`.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
