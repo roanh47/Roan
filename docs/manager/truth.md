@@ -168,6 +168,27 @@ Rules of this list:
   Tailscale/school network, native shells, live model/providers,
   npm audit on GitHub CI (endpoint blocked on the build machine),
   Rust crate license/advisory gate, action SHA pinning.
+- Round 9 batch A on `r9-a` (2026-12-15, property-based tests): a
+  hand-rolled seeded harness (`src/testing/property.ts`, mulberry32,
+  greedy shrink reporting, no new dependency) drives property suites
+  beside the modules they pin. Chain/order
+  (`src/sync/order.property.test.ts`): the branch comparator is a total
+  order, `canonicalChain` is permutation-invariant/idempotent/lossless,
+  shard merges in any order or grouping project to the same chain,
+  `sameEvents` is an id-multiset equivalence blind to seq, and the
+  memory store only appends (batched appends + duplicate replays,
+  exact since/sinceBatch/eventsOfType slices, conflict/gap never
+  overwrite). No conflict policy is asserted or implemented — S50
+  stays an owner decision. Bug fixed: `sinceBatch` with a negative
+  limit sliced from the end of the chain instead of returning an
+  empty page. Invite/revoke (`src/chain/invites.property.test.ts`):
+  random event soup against a first-create/first-terminal oracle,
+  replay idempotence, terminal states absorbing over every prefix,
+  `evaluateInvite` accepting exactly pending + unexpired + matching
+  secret, device access newest-credential/first-revocation. Bug
+  fixed: a revoke/redeem folding before its create was dropped and
+  the later create resurrected the invite as pending and usable;
+  terminal statements are now tombstones the create lands on.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

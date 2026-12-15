@@ -55,7 +55,7 @@ export function createMemoryStore(options: MemoryStoreOptions): MemoryStore {
     since: (from: number): Event[] =>
       events.filter((event) => event.seq >= Math.max(0, from)),
     sinceBatch: (from: number, limit: number): Event[] =>
-      events.filter((event) => event.seq >= Math.max(0, from)).slice(0, limit),
+      events.filter((event) => event.seq >= Math.max(0, from)).slice(0, Math.max(0, limit)),
     eventsOfType: (type: string): Event[] => events.filter((event) => event.type === type),
     append,
     appendBatch: (batch: readonly Event[]): AppendOutcome[] => batch.map((event) => append(event)),
