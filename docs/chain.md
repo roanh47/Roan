@@ -29,12 +29,12 @@ From `src/sync/types.ts`. Every event is one immutable JSON object.
 
 `type` is a plain string in `src/sync/types.ts`, because sync must not care. The
 layers that do care narrow it: `src/protocol/types.ts` and `src/chain/store.ts`
-list the same 31 values (`message`, `assistant`, `tool_call`, `tool_result`,
+list the same 32 values (`message`, `assistant`, `tool_call`, `tool_result`,
 `error`, `turn_start`, `turn_end`, `env`, `session`, `session_title`,
 `checkpoint`, `workspace`, `node`, `node_remove`, `mcp_server`, `tool_rule`,
 `tool_approval`, `approval_request`, `blob`, `goal`, `goal_update`, `memory`,
 `plan_mode`, `session_model`, `todo`, `cron_job`, `command`, `reasoning`,
-`device_grant`, `device_result`, `probe`) and the store rejects an append
+`device_grant`, `device_result`, `probe`, `compaction`) and the store rejects an append
 carrying anything else. A `probe` is the sync self-test: one writer writes `{ id, at, by }` and
 every device confirms it through the head it reports on its next hello.
 

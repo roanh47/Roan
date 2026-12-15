@@ -4,6 +4,7 @@ import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
 import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
 import { Composer } from "./components/Composer.js";
+import { CompactCard, ContextMeter, type CompactPreviewData, type MeterReading } from "./components/ContextMeter.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
 import { SkillProposals } from "./components/SkillProposals.js";
@@ -237,7 +238,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       askAside(args);
       return true;
     }
-    if (name === "new") newChat();
+    if (name === "compact") void openCompact();
+    else if (name === "new") newChat();
     else if (name === "model") setSheetOpen(true);
     else if (name === "plan") setPlanMode(!planMode);
     else if (name === "settings") setView("settings");
@@ -330,6 +332,100 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   }
 
   const sideAnswer = useMemo(() => sideAnswerFor(snapshot.events, side), [side, snapshot.events]);
+
+  // The context meter: prompt size against the model's catalog window,
+  // refreshed whenever the chain grows or the conversation/model changes.
+  const [meter, setMeter] = useState<MeterReading | null>(null);
+  const [compactPreview, setCompactPreview] = useState<CompactPreviewData | null>(null);
+  const [compactBusy, setCompactBusy] = useState(false);
+  const eventCount = snapshot.events.length;
+  useEffect(() => {
+    if (activeSession === null || snapshot.status !== "open") return;
+    let alive = true;
+    void client
+      .request<{ ok?: boolean; usedTokens?: number; windowTokens?: number | null; percent?: number | null; estimated?: boolean }>(
+        "context_meter",
+        { session: activeSession },
+      )
+      .then((answer) => {
+        if (!alive || answer.ok !== true || typeof answer.usedTokens !== "number") return;
+        setMeter({
+          usedTokens: answer.usedTokens,
+          windowTokens: answer.windowTokens ?? null,
+          percent: answer.percent ?? null,
+          estimated: answer.estimated === true,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [client, activeSession, eventCount, shownModel, snapshot.status]);
+
+  /** /compact and the Compact button: preview first, apply on confirmation. */
+  async function openCompact(): Promise<void> {
+    if (activeSession === null) return;
+    setCompactBusy(true);
+    try {
+      const answer = await client.request<{
+        ok?: boolean;
+        error?: string;
+        previewId?: string;
+        summary?: string;
+        summarised?: number;
+        kept?: number;
+        tokensBefore?: number;
+        tokensAfter?: number;
+      }>("compact", { session: activeSession, action: "preview" });
+      if (
+        answer.ok !== true ||
+        answer.previewId === undefined ||
+        answer.summary === undefined ||
+        answer.summarised === undefined ||
+        answer.kept === undefined ||
+        answer.tokensBefore === undefined ||
+        answer.tokensAfter === undefined
+      ) {
+        setNotice(answer.error ?? "could not preview a compaction");
+        return;
+      }
+      setCompactPreview({
+        previewId: answer.previewId,
+        summary: answer.summary,
+        summarised: answer.summarised,
+        kept: answer.kept,
+        tokensBefore: answer.tokensBefore,
+        tokensAfter: answer.tokensAfter,
+      });
+      setNotice(null);
+    } catch {
+      setNotice("could not preview a compaction");
+    } finally {
+      setCompactBusy(false);
+    }
+  }
+
+  async function applyCompact(): Promise<void> {
+    if (activeSession === null || compactPreview === null) return;
+    setCompactBusy(true);
+    try {
+      const answer = await client.request<{ ok?: boolean; error?: string }>("compact", {
+        session: activeSession,
+        action: "apply",
+        previewId: compactPreview.previewId,
+      });
+      if (answer.ok === true) {
+        setCompactPreview(null);
+        setNotice("compacted — the summary now rides in place of the older messages");
+      } else {
+        setNotice(answer.error ?? "could not apply the compaction");
+      }
+    } catch {
+      setNotice("could not apply the compaction");
+    } finally {
+      setCompactBusy(false);
+    }
+  }
 
   useJobsNotice(snapshot.jobsFinished, setNotice);
   useNotifications(snapshot.notify, (session) => {
@@ -614,6 +710,19 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             </button>
           </div>
         ) : null}
+        {compactPreview !== null ? (
+          <CompactCard
+            preview={compactPreview}
+            busy={compactBusy}
+            onApply={() => void applyCompact()}
+            onCancel={() => setCompactPreview(null)}
+          />
+        ) : null}
+        <ContextMeter
+          meter={meter}
+          onCompact={() => void openCompact()}
+          compactDisabled={compactBusy || turn !== null || activeSession === null}
+        />
         <Composer
           disabled={disabled}
           offline={blocked}

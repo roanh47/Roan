@@ -372,6 +372,8 @@ async function main(): Promise<void> {
     forgetIssued,
     queueFor,
     broadcastQueue,
+    compactPreview,
+    compactApply,
   } = turns;
   const cron = createCronRunner(ctx, { startSession, runMessage });
 
@@ -410,6 +412,8 @@ async function main(): Promise<void> {
     forgetIssued,
     queueFor,
     broadcastQueue,
+    compactPreview,
+    compactApply,
     env,
     workspace,
     replication,

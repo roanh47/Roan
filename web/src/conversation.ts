@@ -89,6 +89,7 @@ export function visibleEvents(
     "reasoning",
     "error",
     "checkpoint",
+    "compaction",
     "workspace",
     "approval_request",
     "tool_approval",

@@ -8,7 +8,7 @@ import { acquire, release, SeqConflictError, type SteerInbox } from "../turn/ind
 import type { Event as TurnEvent, TurnEventDraft, TurnStore } from "../turn/types.js";
 import { historyFromEvents } from "./history.js";
 import { sessionMessages } from "../chain/sessions.js";
-import { compactMessages, type ChatMessage } from "../chain/compaction.js";
+import { compactMessages, latestCompaction, type ChatMessage } from "../chain/compaction.js";
 import type { EffortLevel } from "../providers/effort.js";
 import type { TokenUsage } from "../usage.js";
 import { catalogCostUsd } from "../providers/usage.js";
@@ -226,18 +226,35 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
           typeof message.content === "string",
       )
       .map((message): ChatMessage => ({ role: message.role, content: message.content }));
+    // A manual compaction is durable: its summary replaces the messages it
+    // covers on every device, and only the rest is history. Automatic
+    // condensing then works on what remains, so the two compose instead of
+    // competing — the manual summary is never re-summarised away.
+    const manual =
+      options.session === undefined ? null : latestCompaction(allEvents, options.session);
+    const uncovered =
+      manual === null ? asChat : asChat.slice(Math.min(manual.covers, asChat.length));
     // With a summariser the boundary moves in steps and the summary holds
     // still in between, so most requests of a long conversation start with
     // the same text as the one before. Without one, the fixed window applies.
     let compacted: { digest: string | null; recent: readonly ChatMessage[] };
     if (options.condenseOlder !== undefined) {
-      const split = splitForCondensing(asChat);
+      const split = splitForCondensing(uncovered);
       compacted = {
         digest: split.older.length > 0 ? await options.condenseOlder(split.older) : null,
         recent: split.recent,
       };
     } else {
-      compacted = compactMessages(asChat, 40);
+      compacted = compactMessages(uncovered, 40);
+    }
+    if (manual !== null) {
+      compacted = {
+        digest:
+          compacted.digest === null || compacted.digest.length === 0
+            ? manual.summary
+            : `${manual.summary}\n\n${compacted.digest}`,
+        recent: compacted.recent,
+      };
     }
     const turnPrompt =
       compacted.digest === null || compacted.digest.length === 0

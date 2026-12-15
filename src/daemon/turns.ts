@@ -49,7 +49,9 @@ import { createAuditLog, type AuditLog } from "../safety/audit-log.js";
 import { createLimiter, type Limiter } from "../safety/rate-limit.js";
 import { runMiniRoan } from "./mini.js";
 import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
-import { condense } from "../context/condense.js";
+import { condense, type PlainMessage } from "../context/condense.js";
+import { planCompaction, tokensAfterCompaction } from "../context/compact.js";
+import { latestCompaction } from "../chain/compaction.js";
 import { createComputerTool, describeScreenPrompt } from "../computer/tool.js";
 import { buildAdapter } from "../agent.js";
 import type { ProviderConfig } from "../providers/adapter.js";
@@ -112,6 +114,35 @@ export interface Turns {
   forgetIssued: (id: string) => void;
   queueFor: (sessionId: string) => MessageQueue;
   broadcastQueue: (sessionId: string) => void;
+  /**
+   * Manual compaction, preview first: summarises the older part and
+   * reports what would be replaced and the estimated tokens before/after,
+   * without changing anything. `compactApply` stores that exact summary
+   * as a `compaction` chain event.
+   */
+  compactPreview: (sessionId: string) => Promise<CompactPreview>;
+  compactApply: (sessionId: string, previewId: string) => CompactApplied;
+}
+
+/** What a manual compaction would do, before it is applied. */
+export interface CompactPreview {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly previewId?: string;
+  readonly summary?: string;
+  /** Messages the summary would replace / keep whole. */
+  readonly summarised?: number;
+  readonly kept?: number;
+  readonly tokensBefore?: number;
+  readonly tokensAfter?: number;
+}
+
+export interface CompactApplied {
+  readonly ok: boolean;
+  readonly error?: string;
+  readonly covers?: number;
+  readonly tokensBefore?: number;
+  readonly tokensAfter?: number;
 }
 
 /**
@@ -909,7 +940,13 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         // The older part of a long conversation, summarised once per step by
         // the background model and remembered until the boundary moves again.
         condenseOlder: async (older) => {
-          const key = `${sessionId}:${String(older.length)}`;
+          // Fingerprint the stretch, not just its length: after a manual
+          // compaction the same length can be different messages.
+          let fingerprint = older.length;
+          for (const message of older) {
+            fingerprint = (fingerprint * 31 + message.content.length) % 1_000_000_007;
+          }
+          const key = `${sessionId}:${String(older.length)}:${String(fingerprint)}`;
           const known = sessionDigests.get(key);
           if (known !== undefined) return known;
           const written = await condense(older, async (ask) => {
@@ -1015,6 +1052,115 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     return true;
   };
 
+  /**
+   * Manual compaction. The preview does the summarising (background model,
+   * plain digest when it fails — `condense` never throws) and holds the
+   * result under an id; applying stores exactly that summary as a
+   * `compaction` event, so what the owner read in the preview is what
+   * later turns send. Nothing is deleted: the covered messages stay in
+   * the chain and the transcript.
+   */
+  interface PendingCompaction {
+    readonly session: string;
+    readonly summary: string;
+    readonly covers: number;
+    readonly tokensBefore: number;
+    readonly tokensAfter: number;
+  }
+  const pendingCompactions = new Map<string, PendingCompaction>();
+
+  const summarise = async (older: readonly PlainMessage[]): Promise<string> =>
+    condense(older, async (ask) => {
+      const cheap = (await auxProvider("background")) ?? {
+        baseUrl: ctx.settings.baseUrl,
+        apiKey: ctx.settings.apiKey,
+        model: ctx.settings.model,
+        providerId: ctx.settings.provider,
+      };
+      const reply = await chat(cheap, [{ role: "user", content: ask }], { maxTokens: 900 });
+      return typeof reply.content === "string" ? reply.content : "";
+    });
+
+  const compactPreview = async (sessionId: string): Promise<CompactPreview> => {
+    if (ctx.session === null) return { ok: false, error: "no chain yet" };
+    if (ctx.activeTurn !== null) return { ok: false, error: "a turn is running; compact when it finishes" };
+    const current = ctx.session;
+    const events = current.store.read(current.identity.chainId, 1, 100_000);
+    const messages: PlainMessage[] = sessionMessages(events, sessionId).map((message) => ({
+      role: message.role,
+      content: message.text,
+    }));
+    const previous = latestCompaction(events, sessionId);
+    const plan = planCompaction(messages, previous?.covers ?? 0, previous?.summary ?? null);
+    if (plan === null) {
+      return { ok: false, error: "nothing to compact yet — this conversation is still short" };
+    }
+    // The previous summary folds into the new one, so compacting twice
+    // loses nothing the first summary kept.
+    const source: PlainMessage[] =
+      previous === null
+        ? plan.older
+        : [{ role: "assistant", content: `[Summary of the conversation so far]\n${previous.summary}` }, ...plan.older];
+    const summary = await summarise(source);
+    if (summary.trim().length === 0) return { ok: false, error: "the summary came back empty" };
+    const tokensAfter = tokensAfterCompaction(summary, plan.recent);
+    const previewId = uuid();
+    pendingCompactions.set(previewId, {
+      session: sessionId,
+      summary,
+      covers: plan.covers,
+      tokensBefore: plan.tokensBefore,
+      tokensAfter,
+    });
+    // One live preview per conversation is enough; older ones are stale.
+    for (const [id, pending] of pendingCompactions) {
+      if (pending.session === sessionId && id !== previewId) pendingCompactions.delete(id);
+    }
+    return {
+      ok: true,
+      previewId,
+      summary,
+      summarised: plan.covers,
+      kept: plan.recent.length,
+      tokensBefore: plan.tokensBefore,
+      tokensAfter,
+    };
+  };
+
+  const compactApply = (sessionId: string, previewId: string): CompactApplied => {
+    if (ctx.session === null) return { ok: false, error: "no chain yet" };
+    if (ctx.activeTurn !== null) return { ok: false, error: "a turn is running; compact when it finishes" };
+    const pending = pendingCompactions.get(previewId);
+    if (pending === undefined || pending.session !== sessionId) {
+      return { ok: false, error: "that preview is gone; preview the compaction again" };
+    }
+    pendingCompactions.delete(previewId);
+    const current = ctx.session;
+    const event = current.store.append(current.identity.chainId, {
+      id: uuid(),
+      node: current.identity.nodeId,
+      type: "compaction",
+      data: {
+        session: sessionId,
+        summary: pending.summary,
+        covers: pending.covers,
+        tokensBefore: pending.tokensBefore,
+        tokensAfter: pending.tokensAfter,
+      },
+    });
+    ctx.control?.broadcast({ t: "append", event });
+    log(
+      `compact: ${sessionId} summarised ${String(pending.covers)} messages ` +
+        `(~${String(pending.tokensBefore)} -> ~${String(pending.tokensAfter)} tokens)`,
+    );
+    return {
+      ok: true,
+      covers: pending.covers,
+      tokensBefore: pending.tokensBefore,
+      tokensAfter: pending.tokensAfter,
+    };
+  };
+
   return {
     runMessage,
     resolveSession,
@@ -1028,5 +1174,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     forgetIssued: (id) => newSessionIssued.delete(id),
     queueFor,
     broadcastQueue,
+    compactPreview,
+    compactApply,
   };
 }

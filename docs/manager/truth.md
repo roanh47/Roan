@@ -73,7 +73,8 @@ Rules of this list:
 | C41 | rewind opens a branch session | UNPROVEN | `src/daemon/main.ts:3441`; `src/chain/sessions.ts:123` | no test of the route |
 | C42 | checkpoint panel → rewind frame | UNPROVEN | `web/src/App.tsx:914`; `src/daemon/main.ts:3010,3436` | no test at all |
 | C43 | rewind restores the shared workspace | UNPROVEN | `src/workspace/snapshot.test.ts:13-74`; wired `src/daemon/main.ts:3459` | snapshot fold/restore proven; daemon route untested |
-| C44 | compaction digest reaches the request | UNPROVEN | `src/context/condense.test.ts:13`; `src/daemon/turn-runner.ts:216` | no turn test |
+| C44 | compaction digest reaches the request | PROVEN (manual) | `tests/walking-compact.test.ts`: preview → apply → next turn sends the summary, not the covered messages; automatic condense still unit-only (`src/context/condense.test.ts`) | automatic-condense turn test still missing |
+| C47 | manual /compact + context meter | PROVEN | `compact`/`context_meter` frames (`src/daemon/requests.ts`, `src/daemon/turns.ts`), preview card + meter + Compact button (`web/src/components/ContextMeter.tsx`), /compact slash command; walking + web tests | meter percent needs a catalogued model (stub model shows count only, by design) |
 | C46 | project instruction files + project skills | UNPROVEN | `src/context/project.ts` (nested AGENTS.md/CLAUDE.md from cwd to synced-workspace root, caps, symlink skip), `src/context/skills.ts` (project `skills/` merged, home wins), wired in `src/daemon/main.ts` prompt + Mini cwd; tests `src/context/project.test.ts` | daemon prompt assembly not walked end to end (walking harness stubs the prompt) |
 | C45 | export frame (session / chain) | UNPROVEN | `src/daemon/main.ts:2524`; `src/chain/export-*.test.ts` | frame itself untested |
 | M01 | per-conversation model | UNPROVEN | `tests/turn-session-model.test.ts:27`; `web/src/App.tsx:217` | runner proven; sheet click not tested |

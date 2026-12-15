@@ -68,7 +68,13 @@ export type EventType =
   /** The outcome of one device request: { node, command, accepted, ... }. */
   | "device_result"
   /** A sync self-test: { id, at, by }. Answers come from peer hello heads, not acks. */
-  | "probe";
+  | "probe"
+  /**
+   * A manual compaction: { session, summary, covers, tokensBefore,
+   * tokensAfter }. The summary replaces the first `covers` messages of the
+   * conversation in later requests; the messages themselves stay.
+   */
+  | "compaction";
 
 /**
  * One entry in the append-only chain.

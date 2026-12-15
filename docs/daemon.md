@@ -165,9 +165,10 @@ checked, and the daemon writes the `message` event itself — with
 `data.session` resolved here and the client's id reused, so the app's pending
 bubble clears on the echo instead of showing the message twice.
 
-The request kinds (`src/daemon/requests.ts`, 86 of them):
+The request kinds (`src/daemon/requests.ts`, 88 of them):
 
-`access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`,
+`access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`, `compact`,
+`context_meter`,
 `command_remove`, `command_save`, `computer_allow`, `computer_state`,
 `computer_stop`, `connection_sign_in`, `connection_token_clear`,
 `connection_token_set`, `connections_list`, `cron_list`, `cron_save`,
@@ -295,8 +296,10 @@ The daemon writes to stderr and keeps a bounded ring in memory for `/log`; there
    next free seq. If another node holds the turn it appends an `error` event —
    `<owner> is already working on this chain` — and returns without calling the
    model.
-6. It builds history (`sessionMessages`), compacts past 40 messages into a
-   digest attached to the prompt (`compactMessages`), and gates the tool list:
+6. It builds history (`sessionMessages`), applies a manual compaction when
+   the chain holds one (the `compaction` event's summary replaces the
+   messages it covers), condenses past a window into a digest attached to
+   the prompt, and gates the tool list:
    in plan mode only `planModeTools` are offered, the rest are answered with a
    refusal sentence (`planModeForbidden` / `planModeRefusal`).
 7. `new Agent({ provider, fallback, tools, systemPrompt, cwd, history, effort,

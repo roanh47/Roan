@@ -24,7 +24,12 @@ import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
 import { dirname, join, resolve, sep } from "node:path";
-import { readSessions } from "../chain/sessions.js";
+import { readSessions, sessionMessages } from "../chain/sessions.js";
+import { latestCompaction } from "../chain/compaction.js";
+import { contextMeter } from "../context/compact.js";
+import { conversationModel } from "../chain/session-model.js";
+import { findModel } from "../providers/lookup.js";
+import { normalizeUsage } from "../usage.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { removeNode } from "./membership.js";
 import { parseCommandLine } from "../chain/commands.js";
@@ -92,6 +97,8 @@ export interface ControlDeps
     | "forgetIssued"
     | "queueFor"
     | "broadcastQueue"
+    | "compactPreview"
+    | "compactApply"
   > {
   readonly joinCode: (identity: Identity) => string | null;
   readonly saveShared: (patch: SettingsPatch) => Promise<void>;
@@ -155,6 +162,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     forgetIssued,
     queueFor,
     broadcastQueue,
+    compactPreview,
+    compactApply,
     env,
     workspace,
     replication,
@@ -2047,6 +2056,71 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }).catch(() => undefined);
         }
         reply({ ok: true, effort: ctx.settings.effort });
+        return;
+      }
+      if (kind === "compact") {
+        // Manual compaction: preview summarises and reports the estimated
+        // tokens before/after without changing anything; apply stores that
+        // exact summary as a compaction event every device folds.
+        const wanted =
+          typeof data["session"] === "string" && data["session"].length > 0
+            ? data["session"]
+            : resolveSession();
+        if (wanted === null) {
+          reply({ ok: false, error: "no conversation to compact" });
+          return;
+        }
+        if (data["action"] === "apply") {
+          const previewId = typeof data["previewId"] === "string" ? data["previewId"] : "";
+          reply(compactApply(wanted, previewId));
+          return;
+        }
+        reply(await compactPreview(wanted));
+        return;
+      }
+      if (kind === "context_meter") {
+        // How full this conversation's context is: the last turn's reported
+        // prompt size (uncached + cache write + cache read) when there is
+        // one, else a character-ratio estimate; the window is the catalog
+        // context size of the model this conversation answers with.
+        const wanted =
+          typeof data["session"] === "string" && data["session"].length > 0
+            ? data["session"]
+            : resolveSession();
+        if (ctx.session === null || wanted === null) {
+          reply({ ok: false, error: "no conversation" });
+          return;
+        }
+        const current = ctx.session;
+        const events = current.store.read(current.identity.chainId, 1, 100_000);
+        const model = conversationModel(events, wanted) ?? ctx.settings.model;
+        const windowTokens = findModel(ctx.settings.provider, model)?.context ?? null;
+        let latestPromptTokens: number | null = null;
+        for (const event of [...events].reverse()) {
+          if (event.type !== "turn_end") continue;
+          const record =
+            typeof event.data === "object" && event.data !== null
+              ? (event.data as Record<string, unknown>)
+              : null;
+          if (record === null || record["session"] !== wanted) continue;
+          const usage = normalizeUsage(record["usage"]);
+          if (usage !== null) {
+            latestPromptTokens = usage.input + (usage.cacheCreation ?? 0) + (usage.cacheRead ?? 0);
+          }
+          break;
+        }
+        const compaction = latestCompaction(events, wanted);
+        const meter = contextMeter({
+          messages: sessionMessages(events, wanted).map((message) => ({
+            role: message.role,
+            content: message.text,
+          })),
+          summary: compaction?.summary ?? null,
+          covers: compaction?.covers ?? 0,
+          latestPromptTokens,
+          windowTokens,
+        });
+        reply({ ok: true, session: wanted, model, provider: ctx.settings.provider, ...meter });
         return;
       }
       if (kind === "plan_mode") {
