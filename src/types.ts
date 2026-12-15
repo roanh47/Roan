@@ -24,11 +24,31 @@ export interface ToolContext {
   signal?: AbortSignal;
 }
 
+/**
+ * An interactive app a tool result carries for the owner (MCP Apps,
+ * T38): one self-contained HTML document the app renders in a sandboxed
+ * frame. It rides the chain event so every device draws the same app,
+ * and it never rides to the model — the model reads `text` only.
+ */
+export interface ToolApp {
+  readonly title: string;
+  /** The `ui://` resource the HTML came from. */
+  readonly resourceUri: string;
+  readonly html: string;
+}
+
 export interface Tool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<string>;
+  /**
+   * The interactive app to show the owner after a successful call
+   * (MCP Apps, T38), or null when there is none or it cannot load.
+   * Called by the agent loop only; the document never reaches the
+   * model, and a failure here never fails the tool result.
+   */
+  appFor?(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolApp | null>;
 }
 
 /**
@@ -56,6 +76,6 @@ export type AgentEvent =
   /** A fragment of the model's reasoning; shown to the owner, never replayed. */
   | { type: "reasoning"; text: string }
   | { type: "tool_start"; name: string; args: string }
-  | { type: "tool_end"; name: string; ok: boolean; output: string }
+  | { type: "tool_end"; name: string; ok: boolean; output: string; app?: ToolApp }
   | { type: "error"; message: string }
   | { type: "turn_end"; steps: number; reason: TurnEndReason };

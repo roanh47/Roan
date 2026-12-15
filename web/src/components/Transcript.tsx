@@ -10,6 +10,7 @@ import CostBadge from "./CostBadge.js";
 import { imagesOf, textAttachmentsOf } from "../../../src/chain/attachments.js";
 import { jumpWindowSize, targetRowIndex } from "../search.js";
 import { Chart } from "./Chart.js";
+import { McpAppFrame, appOf, type McpAppData } from "./McpAppFrame.js";
 import { parseChartSpec, type ChartSpec } from "../../../src/charts/spec.js";
 
 interface TranscriptProps {
@@ -80,6 +81,8 @@ type Row =
   | ToolRow
   /** A chart tool result: drawn, with its table, never folded into steps. */
   | { kind: "chart"; key: string; seq: number; spec: ChartSpec; output: string }
+  /** An MCP App tool result: sandboxed frame, never folded into steps. */
+  | { kind: "app"; key: string; seq: number; app: McpAppData; args: string; output: string }
   | { kind: "steps"; key: string; seq: number; tools: ToolRow[] }
   | {
       kind: "notice";
@@ -295,13 +298,21 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
           // A chart result is drawn from its spec (the call's arguments),
           // with the markdown table the tool returned as the fallback text.
           const chart = call.name === "chart" && ok ? parseChartSpec(call.args) : null;
-          if (chart !== null && chart.ok) {
+          const app = ok ? appOf(data) : null;
+          if (app !== null) {
+            rows.push({ kind: "app", key: call.key, seq: call.seq, app, args: call.args, output });
+          } else if (chart !== null && chart.ok) {
             rows.push({ kind: "chart", key: call.key, seq: call.seq, spec: chart.spec, output });
           } else {
             rows.push({ kind: "tool", key: call.key, seq: call.seq, name: call.name, args: call.args, output, ok });
           }
         } else {
-          rows.push({ kind: "tool", key: event.id, seq: event.seq, name: tool.name, args: "", output, ok });
+          const app = ok ? appOf(data) : null;
+          if (app !== null) {
+            rows.push({ kind: "app", key: event.id, seq: event.seq, app, args: "", output });
+          } else {
+            rows.push({ kind: "tool", key: event.id, seq: event.seq, name: tool.name, args: "", output, ok });
+          }
         }
         break;
       }
@@ -696,6 +707,16 @@ function RowView({
           <Chart spec={row.spec} />
           <details className="chart__fallback">
             <summary>Chart data as text</summary>
+            <pre className="tool__body">{row.output}</pre>
+          </details>
+        </div>
+      );
+    case "app":
+      return (
+        <div className="answer">
+          <McpAppFrame app={row.app} args={row.args} output={row.output} />
+          <details className="chart__fallback">
+            <summary>App result as text</summary>
             <pre className="tool__body">{row.output}</pre>
           </details>
         </div>

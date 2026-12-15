@@ -257,3 +257,85 @@ test("a sign-in token never rides plaintext http off this machine", () => {
   assert.throws(() => assertMcpUrl("https://user:pass@example.com/mcp", true), /credentials/);
   assert.throws(() => assertMcpUrl("file:///etc/passwd", false), /not supported/);
 });
+
+test("an MCP App tool fetches its ui:// document beside the text result", async () => {
+  const seen: string[] = [];
+  const server: Server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    request.on("end", () => {
+      const frame = JSON.parse(body) as { id: number; method: string; params?: Record<string, unknown> };
+      seen.push(frame.method);
+      const answer = (result: unknown): void => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }));
+      };
+      switch (frame.method) {
+        case "initialize": {
+          const params = frame.params as { capabilities?: Record<string, unknown> } | undefined;
+          assert.ok(
+            JSON.stringify(params?.capabilities ?? {}).includes("io.modelcontextprotocol/ui"),
+            "the host declares MCP Apps support at initialize",
+          );
+          answer({ protocolVersion: "2025-06-18", capabilities: { tools: {}, resources: {} } });
+          return;
+        }
+        case "tools/list":
+          answer({
+            tools: [
+              {
+                name: "show_chart",
+                title: "Chart",
+                description: "shows a chart",
+                inputSchema: { type: "object", properties: {} },
+                _meta: { ui: { resourceUri: "ui://chart/app.html" } },
+              },
+              { name: "plain", inputSchema: { type: "object", properties: {} } },
+            ],
+          });
+          return;
+        case "tools/call":
+          answer({ content: [{ type: "text", text: "chart data ready" }] });
+          return;
+        case "resources/list":
+          answer({ resources: [{ uri: "ui://chart/app.html", name: "Chart", mimeType: "text/html;profile=mcp-app" }] });
+          return;
+        case "resources/read":
+          assert.equal(frame.params?.["uri"], "ui://chart/app.html");
+          answer({
+            contents: [
+              { uri: "ui://chart/app.html", mimeType: "text/html;profile=mcp-app", text: "<p>chart app</p>" },
+            ],
+          });
+          return;
+        default:
+          response.writeHead(404).end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  try {
+    const connection = await connectMcpServer({
+      id: "charts",
+      label: "Charts",
+      transport: "http",
+      url: `http://127.0.0.1:${String(port)}/mcp`,
+      enabled: true,
+    });
+    assert.deepEqual(connection.apps, [
+      { tool: "show_chart", resourceUri: "ui://chart/app.html", title: "Chart" },
+    ]);
+    const tool = connection.tools.find((entry) => entry.name === "show_chart");
+    assert.ok(tool !== undefined);
+    assert.equal(await tool.run({}, { cwd: "." }), "chart data ready", "the text result is untouched");
+    const app = await tool.appFor?.({}, { cwd: "." });
+    assert.deepEqual(app, { title: "Chart", resourceUri: "ui://chart/app.html", html: "<p>chart app</p>" });
+    const plain = connection.tools.find((entry) => entry.name === "plain");
+    assert.equal(plain?.appFor, undefined, "a plain tool grows no app hook");
+    assert.ok(seen.includes("resources/read"));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

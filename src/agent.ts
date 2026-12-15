@@ -18,6 +18,7 @@ import type {
   ChatMessage,
   ContentPart,
   Tool,
+  ToolApp,
   ToolContext,
   TurnEndReason,
 } from "./types.js";
@@ -474,6 +475,7 @@ export class Agent {
         emit({ type: "tool_start", name: call.function.name, args: call.function.arguments });
 
         let output: string;
+        let app: ToolApp | undefined;
         let ok = true;
         const refused =
           this.opts.refusedTools?.get(call.function.name) ??
@@ -492,13 +494,24 @@ export class Agent {
             const args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
             const ctx: ToolContext = { cwd: this.opts.cwd, signal: this.opts.signal };
             output = await tool.run(args, ctx);
+            // An app document is the owner's, never the model's: fetch
+            // it beside the text and tell the model only that it shows.
+            if (tool.appFor !== undefined) {
+              const fetched = await tool.appFor(args, ctx).catch(() => null);
+              if (fetched !== null) {
+                app = fetched;
+                output = `${output}\n[An interactive app, "${fetched.title}", is shown to the owner.]`;
+              } else {
+                output = `${output}\n[The app for this tool could not be loaded.]`;
+              }
+            }
           } catch (err) {
             ok = false;
             output = err instanceof Error ? err.message : String(err);
           }
         }
 
-        emit({ type: "tool_end", name: call.function.name, ok, output });
+        emit({ type: "tool_end", name: call.function.name, ok, output, ...(app !== undefined ? { app } : {}) });
         this.messages.push({
           role: "tool",
           tool_call_id: call.id,

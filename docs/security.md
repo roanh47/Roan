@@ -610,6 +610,13 @@ owner's call or a bigger change than a hardening pass:
   who edits the URL to another https host would receive the token
   on the next connect. Plaintext-http and redirect leaks are closed;
   origin binding is not.
+- **MCP Apps are display-only.** A tool's `ui://` HTML document
+  (capped at 512 KiB) renders in a sandboxed frame — scripts only, no
+  same-origin, forms, popups or top navigation — fed inline, never by
+  a server-chosen URL. The bridge answers `ui/initialize` and hands
+  over the tool input/result; app-initiated tool calls, messages and
+  link opens are refused by name. The document rides the chain event
+  so every device draws the same app, and it never reaches the model.
 - **Same-user processes** can read `secrets/` and the loopback page;
   the control credential defends against other users, sandboxed
   apps, websites and tailnet peers, not a compromised owner account.

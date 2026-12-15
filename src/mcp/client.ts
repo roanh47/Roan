@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import type { McpServerConfig } from "../chain/gates.js";
 import type { Tool } from "../types.js";
 import { mcpSurface, type McpPrompt, type McpResource } from "./resources.js";
+import { appHtmlOf, appRefOf, type McpAppRef } from "./apps.js";
 
 /**
  * A minimal, real MCP client. It speaks the wire protocol — JSON-RPC 2.0 over
@@ -10,7 +11,8 @@ import { mcpSurface, type McpPrompt, type McpResource } from "./resources.js";
  *
  * Scope: initialize, tools/list, tools/call, plus resources/list|read and
  * prompts/list|get surfaced as tools (see resources.ts) for servers that
- * declare those capabilities.
+ * declare those capabilities, and MCP Apps (see apps.ts): a tool with a
+ * `ui://` resource returns its HTML beside the text for the owner.
  */
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -182,6 +184,8 @@ export interface McpConnection {
   readonly resources: readonly McpResource[];
   /** Prompt templates the server declared at connect time. */
   readonly prompts: readonly McpPrompt[];
+  /** Interactive apps the server's tools point at (MCP Apps, T38). */
+  readonly apps: readonly (McpAppRef & { readonly tool: string })[];
 }
 
 export async function connectMcpServer(server: McpServerConfig, token: string | null = null): Promise<McpConnection> {
@@ -206,7 +210,12 @@ export async function connectMcpServer(server: McpServerConfig, token: string | 
   try {
     initResult = await call("initialize", {
       protocolVersion: PROTOCOL_VERSION,
-      capabilities: {},
+      capabilities: {
+        // MCP Apps: this host renders ui:// HTML resources sandboxed.
+        extensions: {
+          "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
+        },
+      },
       clientInfo: { name: "roan", version: "0.0.21" },
     });
   } catch (error) {
@@ -233,13 +242,35 @@ export async function connectMcpServer(server: McpServerConfig, token: string | 
       if (record["isError"] === true) throw new Error(flattenMcpContent(record["content"]));
       return flattenMcpContent(record["content"]) || "(empty result)";
     },
+    ...(definition.app === undefined
+      ? {}
+      : {
+          // MCP Apps: fetch the ui:// document this tool points at.
+          // The agent shows it to the owner sandboxed; a broken app
+          // returns null and the text result stands alone.
+          async appFor() {
+            const app = definition.app;
+            if (app === undefined) return null;
+            const read = await call("resources/read", { uri: app.resourceUri });
+            const html = appHtmlOf(read, app.resourceUri);
+            return html === null ? null : { title: app.title, resourceUri: app.resourceUri, html };
+          },
+        }),
   }));
   const capabilities =
     typeof initResult === "object" && initResult !== null
       ? (initResult as Record<string, unknown>)["capabilities"]
       : undefined;
   const surface = await mcpSurface(server, capabilities, call);
-  return { server, tools: [...tools, ...surface.tools], resources: surface.resources, prompts: surface.prompts };
+  return {
+    server,
+    tools: [...tools, ...surface.tools],
+    resources: surface.resources,
+    prompts: surface.prompts,
+    apps: definitions.flatMap((definition) =>
+      definition.app === undefined ? [] : [{ tool: definition.name, ...definition.app }],
+    ),
+  };
 }
 
 /** A tool definition as the server told it: name, description, inputSchema. */
@@ -247,6 +278,8 @@ export interface McpToolDef {
   readonly name: string;
   readonly description?: string;
   readonly inputSchema?: unknown;
+  /** The MCP App this tool renders for the owner, when it declares one. */
+  readonly app?: McpAppRef;
 }
 
 export function asToolDefs(result: unknown): McpToolDef[] {
@@ -258,10 +291,12 @@ export function asToolDefs(result: unknown): McpToolDef[] {
     if (typeof tool !== "object" || tool === null) continue;
     const record = tool as Record<string, unknown>;
     if (typeof record["name"] !== "string" || record["name"].length === 0) continue;
+    const app = appRefOf(record);
     defs.push({
       name: record["name"],
       ...(typeof record["description"] === "string" ? { description: record["description"] } : {}),
       ...( "inputSchema" in record ? { inputSchema: record["inputSchema"] } : {}),
+      ...(app !== null ? { app } : {}),
     });
   }
   return defs;

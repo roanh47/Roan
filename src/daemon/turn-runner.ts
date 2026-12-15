@@ -338,7 +338,17 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
             append({ type: "tool_call", data: { name: event.name, args: event.args } });
             break;
           case "tool_end":
-            append({ type: "tool_result", data: { name: event.name, ok: event.ok, output: event.output } });
+            append({
+              type: "tool_result",
+              data: {
+                name: event.name,
+                ok: event.ok,
+                output: event.output,
+                // An MCP App document rides the chain so every device
+                // draws the same app; it never replays to the model.
+                ...(event.app !== undefined ? { app: event.app } : {}),
+              },
+            });
             break;
           case "error":
             failed = true;
