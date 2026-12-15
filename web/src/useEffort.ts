@@ -3,12 +3,14 @@ import type { ChainClient, EffortLevel } from "./chain.js";
 
 /**
  * Thinking effort lives in the config, so it is asked once and then saved
- * through the same frame Settings uses.
+ * through the same frame Settings uses. The composer pill (M17), the
+ * titlebar mark and the model sheet all read this one value, so changing
+ * it in one place is changing it everywhere.
  */
 export function useEffort(
   client: ChainClient,
   chain: string | null,
-): [EffortLevel | null, () => void] {
+): [EffortLevel | null, () => void, (level: EffortLevel) => void] {
   const [effort, setEffortLevel] = useState<EffortLevel | null>(null);
 
   useEffect(() => {
@@ -38,5 +40,17 @@ export function useEffort(
       .catch(() => {});
   }
 
-  return [effort, refreshEffort];
+  /** Saves a new level at once; a refusal puts the old one back. */
+  function setEffort(level: EffortLevel): void {
+    const previous = effort;
+    setEffortLevel(level);
+    void client
+      .request<{ ok?: boolean }>("effort", { effort: level })
+      .then((answer) => {
+        if (answer.ok !== true) setEffortLevel(previous);
+      })
+      .catch(() => setEffortLevel(previous));
+  }
+
+  return [effort, refreshEffort, setEffort];
 }

@@ -332,3 +332,54 @@ describe("per-session drafts and prompt history", () => {
     expect(field.value).toBe("/n");
   });
 });
+
+describe("the composer effort pill (M17)", () => {
+  it("shows the level and one tap cycles low → normal → high → low", async () => {
+    const picked: string[] = [];
+    const render = async (effort: "low" | "normal" | "high" | null, offline = false) => {
+      await act(async () => {
+        root.render(
+          <Composer
+            disabled={false}
+            offline={offline}
+            placeholder="Message Roan"
+            onSend={() => undefined}
+            effort={effort}
+            onEffortChange={(level) => picked.push(level)}
+          />,
+        );
+      });
+      return container.querySelector<HTMLButtonElement>(".composer__effort");
+    };
+
+    let pill = await render("normal");
+    expect(pill?.textContent).toContain("Normal");
+    expect(pill?.getAttribute("aria-label")).toContain("Thinking effort: normal");
+    await act(async () => {
+      pill?.click();
+    });
+    expect(picked).toEqual(["high"]);
+
+    pill = await render("high");
+    await act(async () => {
+      pill?.click();
+    });
+    pill = await render("low");
+    expect(pill?.textContent).toContain("Low");
+    await act(async () => {
+      pill?.click();
+    });
+    expect(picked).toEqual(["high", "low", "normal"]);
+
+    // Offline the daemon cannot save it, so the pill refuses honestly.
+    pill = await render("normal", true);
+    expect(pill?.disabled).toBe(true);
+  });
+
+  it("is absent without a handler, so lean embeddings stay lean", async () => {
+    await act(async () => {
+      root.render(tree());
+    });
+    expect(container.querySelector(".composer__effort")).toBeNull();
+  });
+});

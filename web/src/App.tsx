@@ -67,7 +67,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     [snapshot.events, activeSession],
   );
 
-  const [effort, refreshEffort] = useEffort(client, snapshot.chain);
+  const [effort, refreshEffort, setEffort] = useEffort(client, snapshot.chain);
 
   // A conversation may answer with its own model; the newest event wins.
   const sessionModel = useMemo(
@@ -921,6 +921,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           onCommand={runCommand}
           sessionKey={activeSession}
           history={promptHistory}
+          effort={effort}
+          onEffortChange={setEffort}
         />
       </footer>
 

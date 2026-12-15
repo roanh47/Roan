@@ -253,7 +253,7 @@ were not changed.
 | M08 | model-generated titles | `src/chain/sessions.ts:83` string slice | decide: keep free or use aux model |
 | M09 | advisor/critic role | `src/providers/roles.ts:19` three roles | decide (feature) |
 | M11 | Google thought parts | built round 1: `thought` parts mapped to reasoning in `src/providers/google.ts` | live Google account unproven |
-| M17 | thinking-level control in the composer | no effort in `web/src/components/Composer.tsx` | moved to titlebar ◐ + sheet; composer placement still open |
+| M17 | thinking-level control in the composer | built round 6: effort pill beside Plan in `web/src/components/Composer.tsx` (tap cycles low → normal → high, high wears the accent, offline disabled), saved through the same `effort` frame via `web/src/useEffort.ts` (optimistic, refusal rolls back); titlebar ◐ and the model sheet read the same value; proof `Composer.dom.test.tsx` (cycle, labels, offline, absent without handler) | pill width/feel on a real phone unproven |
 | M18 | quota/usage-limit handling, Retry-After | built round 1: `src/providers/retry.test.ts` (Retry-After honoured, quota surfaced) | live provider limit unproven |
 | M20 | prompt caching | PROVEN (Anthropic) | `src/providers/anthropic.ts` breakpoints on last tool + system + last message, cache usage parsed into turn usage/cost (1.25x write, 0.1x read); stub body tests `src/providers/anthropic.test.ts` | live cache hit rate on a real Anthropic account unverified; other providers send no breakpoints |
 | M21 | image input on Anthropic/Google | built round 1: `src/providers/image-request.test.ts` (base64 image blocks) | live provider unproven |

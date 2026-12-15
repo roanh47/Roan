@@ -8,7 +8,8 @@ import type {
   KeyboardEvent,
   ReactElement,
 } from "react";
-import type { ChainClient } from "../chain.js";
+import type { ChainClient, EffortLevel } from "../chain.js";
+import { EFFORT_LABEL, EFFORTS } from "./EffortPicker.js";
 import { parseCommandLine } from "../../../src/chain/commands.js";
 import { slashPrefix } from "../commands.js";
 import { SlashMenu, filterCommands, highlightedCommand, stepHighlight, type SlashCommand } from "./SlashMenu.js";
@@ -105,6 +106,21 @@ const COMPOSER_PILL: CSSProperties = {
 
 const PLAN_PILL: CSSProperties = { ...COMPOSER_PILL };
 
+/** High effort wears the accent, like plan mode on; full shorthand, so
+ * React never has to unmix border and borderColor between renders. */
+const EFFORT_PILL_HIGH: CSSProperties = {
+  ...COMPOSER_PILL,
+  border: "1px solid color-mix(in srgb, var(--accent) 45%, transparent)",
+  background: "color-mix(in srgb, var(--accent) 14%, transparent)",
+  color: "var(--accent)",
+};
+
+/** The level one tap on the composer effort pill moves to (M17). */
+export function nextEffort(level: EffortLevel | null): EffortLevel {
+  const at = EFFORTS.indexOf(level ?? "normal");
+  return EFFORTS[(at + 1) % EFFORTS.length] ?? "normal";
+}
+
 const PLAN_PILL_ON: CSSProperties = {
   ...PLAN_PILL,
   borderColor: "color-mix(in srgb, var(--accent) 45%, transparent)",
@@ -177,6 +193,13 @@ interface ComposerProps {
   sessionKey?: string | null;
   /** Prompts sent in this conversation, oldest first, for ArrowUp recall. */
   history?: readonly string[];
+  /**
+   * Thinking effort, shown as a pill beside Plan (M17): one tap cycles
+   * low → normal → high. The same synced setting the model sheet and
+   * Settings → Model roles write; without a handler the pill is absent.
+   */
+  effort?: EffortLevel | null;
+  onEffortChange?: (level: EffortLevel) => void;
 }
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
@@ -227,6 +250,8 @@ export function Composer({
   onCommand,
   sessionKey = null,
   history = NO_HISTORY,
+  effort = null,
+  onEffortChange,
 }: ComposerProps): ReactElement {
   // The plus always exists: a photo needs neither workspace nor dictation.
   const hasMenu = true;
@@ -636,6 +661,20 @@ export function Composer({
       >
         Plan
       </button>
+
+      {onEffortChange !== undefined ? (
+        <button
+          type="button"
+          className="composer__effort"
+          style={effort === "high" ? EFFORT_PILL_HIGH : PLAN_PILL}
+          aria-label={`Thinking effort: ${effort ?? "normal"}. Tap to change to ${nextEffort(effort)}`}
+          title="Thinking effort: how hard the model thinks (low, normal, high). Tap to change."
+          disabled={offline}
+          onClick={() => onEffortChange(nextEffort(effort))}
+        >
+          ◐ {EFFORT_LABEL[effort ?? "normal"]}
+        </button>
+      ) : null}
 
       {hasMenu ? (
         <button
