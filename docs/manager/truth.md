@@ -79,8 +79,11 @@ Rules of this list:
   add flow requires a key (guide routes via Custom provider with an
   empty key), no iOS/Intel-mac build. Docs are outside the ownership
   map (src/, web/src/, src-tauri/ only); registration is the
-  `docs/README.md` index. Not pushed; real-device walkthrough of the
-  guide unverified.
+  `docs/README.md` index. Proof: `tests/docs-guide-links.test.ts` (2
+  tests: every relative link + anchor in the guide and both READMEs
+  resolves, index lists every page; verified red on a deliberately
+  broken link), ownership check passes. Not pushed; real-device
+  walkthrough of the guide unverified.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
