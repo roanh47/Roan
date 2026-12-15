@@ -86,7 +86,9 @@
         "src/mobile/",
         "src/packaging/",
         "src/deeplink.ts",
-        "src/deeplink.test.ts"
+        "src/deeplink.test.ts",
+        "src/keybindings.ts",
+        "src/keybindings.test.ts"
       ]
     }
   },
