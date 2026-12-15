@@ -47,3 +47,18 @@ describe("catalogCostUsd", () => {
     assert.equal(catalogCostUsd("openai", "no-such-model", { input: 1, output: 1 }), null);
   });
 });
+
+describe("cache pricing", () => {
+  it("a cache write costs 1.25x input and a cache read 0.1x", () => {
+    // 1M uncached at $3, 1M written at $3.75, 1M read at $0.30, 0 out.
+    assert.equal(
+      turnCostUsd(
+        { input: 1_000_000, output: 0, cacheCreation: 1_000_000, cacheRead: 1_000_000 },
+        { inputCost: 3, outputCost: 15 },
+      ),
+      7.05,
+    );
+    // Without cache counts the price is exactly what it always was.
+    assert.equal(turnCostUsd({ input: 1_000_000, output: 0 }, { inputCost: 3, outputCost: 15 }), 3);
+  });
+});

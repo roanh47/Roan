@@ -168,3 +168,37 @@ describe("sessionTotal", () => {
     );
   });
 });
+
+describe("prompt-cache counts", () => {
+  it("normalizeUsage keeps Anthropic cache counts beside the uncached input", () => {
+    assert.deepEqual(
+      normalizeUsage({
+        input_tokens: 120,
+        output_tokens: 42,
+        cache_creation_input_tokens: 900,
+        cache_read_input_tokens: 4000,
+      }),
+      { input: 120, output: 42, cacheCreation: 900, cacheRead: 4000 },
+    );
+    // And its own stored shape round-trips.
+    const stored = { input: 120, output: 42, cacheCreation: 900, cacheRead: 4000 };
+    assert.deepEqual(normalizeUsage({ usage: stored }), stored);
+  });
+
+  it("sessionTotal sums cache counts and omits them when none were reported", () => {
+    assert.deepEqual(
+      sessionTotal([
+        { input: 10, output: 1, cacheCreation: 900 },
+        { input: 5, output: 1, cacheRead: 900 },
+        null,
+      ]),
+      { input: 15, output: 2, cacheCreation: 900, cacheRead: 900 },
+    );
+    assert.deepEqual(sessionTotal([{ input: 10, output: 1 }]), { input: 10, output: 1 });
+  });
+
+  it("usageLine names the cached part", () => {
+    assert.match(usageLine({ input: 120, output: 42, cacheRead: 4000 }), /4,000 cached/);
+    assert.doesNotMatch(usageLine({ input: 120, output: 42 }), /cached/);
+  });
+});

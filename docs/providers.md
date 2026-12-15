@@ -139,6 +139,17 @@ and `signal` are injectable.
 as its own failure kind instead of being retried blindly. A fallback model,
 when configured, is tried once after a failure that produced nothing.
 
+## Prompt caching (Anthropic)
+
+The Anthropic adapter marks three `cache_control` breakpoints on every
+request: the last tool definition, the system prompt block, and the last
+message block. A conversation's prefix is append-only in the normal case —
+the system prompt is held still per conversation, tools only grow when a
+deferred schema loads — so each request reads the prefix the previous one
+wrote and writes only its tail. A prefix below the provider's minimum
+cacheable size is simply not cached, never an error. Other adapters send
+no breakpoints; providers that cache automatically need none.
+
 ## How usage and cost are kept
 
 There is no in-memory ledger: usage accounting is the chain. Each turn's
@@ -146,8 +157,12 @@ There is no in-memory ledger: usage accounting is the chain. Each turn's
 prices the model, the USD cost computed at that moment (`turnCostUsd` /
 `catalogCostUsd` in `src/providers/usage.ts` — pure per-turn pricing, so a
 later price change does not rewrite history; an unpriced turn carries no cost
-field rather than a fake zero). The Usage screen folds those events across
-devices, and the transcript shows the cost under the answer.
+field rather than a fake zero). Prompt-cache writes and reads are recorded
+beside the uncached input count (`cacheCreation` / `cacheRead` on the turn's
+usage) and priced at 1.25x / 0.1x the input rate, the Anthropic multipliers;
+the catalog carries no separate cache prices. The Usage screen folds those
+events across devices (cached reads shown per tile), and the transcript
+shows the cost under the answer.
 
 ## What is on the live path
 

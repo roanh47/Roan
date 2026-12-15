@@ -177,7 +177,7 @@ Rules of this list:
 | M11 | Google thought parts | `src/providers/google.ts:222` | map `thought` parts to reasoning |
 | M17 | thinking-level control in the composer | no effort in `web/src/components/Composer.tsx` | moved to titlebar ◐ + sheet; composer placement still open |
 | M18 | quota/usage-limit handling, Retry-After | `src/agent.ts:473` ignores `Retry-After`; `src/providers/retry.ts:54` unused | wire retry-after + surface limits |
-| M20 | prompt caching | no `cache_control` in `src/` | later |
+| M20 | prompt caching | PROVEN (Anthropic) | `src/providers/anthropic.ts` breakpoints on last tool + system + last message, cache usage parsed into turn usage/cost (1.25x write, 0.1x read); stub body tests `src/providers/anthropic.test.ts` | live cache hit rate on a real Anthropic account unverified; other providers send no breakpoints |
 | M21 | image input on Anthropic/Google | `src/providers/anthropic.ts:112`, `google.ts:118` emit `[image]` | map image parts |
 | M23 | Ollama/vLLM presets | `src/daemon/providers.ts:42` LM Studio only | add presets or accept custom URL |
 | T14 | PTY / interactive terminal | none; `ws` only dep | later (big) |

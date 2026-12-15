@@ -363,7 +363,16 @@ export class Agent {
         // A turn is several requests; each one's usage counts towards it. A
         // provider that reports none simply adds nothing.
         if (response.usage !== null) {
-          this.usages.push({ input: response.usage.inputTokens, output: response.usage.outputTokens });
+          this.usages.push({
+            input: response.usage.inputTokens,
+            output: response.usage.outputTokens,
+            ...(response.usage.cacheCreationTokens !== undefined
+              ? { cacheCreation: response.usage.cacheCreationTokens }
+              : {}),
+            ...(response.usage.cacheReadTokens !== undefined
+              ? { cacheRead: response.usage.cacheReadTokens }
+              : {}),
+          });
         }
       } catch (err) {
         // The owner's stop is not a provider failure, whichever way it

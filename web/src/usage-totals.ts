@@ -18,6 +18,9 @@ export interface Totals {
   readonly turns: number;
   readonly input: number;
   readonly output: number;
+  /** Prompt-cache writes/reads across those turns; 0 when unreported. */
+  readonly cacheCreation: number;
+  readonly cacheRead: number;
   /** Sum of the turns that recorded a catalog price; unpriced turns add 0. */
   readonly costUsd: number;
 }
@@ -35,7 +38,7 @@ export interface UsageSummary {
   readonly days: readonly DayTotals[];
 }
 
-const NONE: Totals = { turns: 0, input: 0, output: 0, costUsd: 0 };
+const NONE: Totals = { turns: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, costUsd: 0 };
 
 function dayOf(ts: number): string {
   const date = new Date(ts);
@@ -43,11 +46,17 @@ function dayOf(ts: number): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function add(total: Totals, input: number, output: number, costUsd: number): Totals {
+function add(
+  total: Totals,
+  usage: { input: number; output: number; cacheCreation?: number; cacheRead?: number },
+  costUsd: number,
+): Totals {
   return {
     turns: total.turns + 1,
-    input: total.input + input,
-    output: total.output + output,
+    input: total.input + usage.input,
+    output: total.output + usage.output,
+    cacheCreation: total.cacheCreation + (usage.cacheCreation ?? 0),
+    cacheRead: total.cacheRead + (usage.cacheRead ?? 0),
     costUsd: Math.round((total.costUsd + costUsd) * 1e6) / 1e6,
   };
 }
@@ -74,9 +83,9 @@ export function summariseUsage(events: readonly UsageEventLike[], now: number = 
     if (usage === null) continue;
     const day = dayOf(event.ts);
     const cost = costOf(event.data);
-    byDay.set(day, add(byDay.get(day) ?? NONE, usage.input, usage.output, cost));
-    all = add(all, usage.input, usage.output, cost);
-    if (event.ts >= weekStart) week = add(week, usage.input, usage.output, cost);
+    byDay.set(day, add(byDay.get(day) ?? NONE, usage, cost));
+    all = add(all, usage, cost);
+    if (event.ts >= weekStart) week = add(week, usage, cost);
   }
 
   const days = [...byDay.entries()]
@@ -102,7 +111,7 @@ export function usageForSession(events: readonly UsageEventLike[], session: stri
     if (record["session"] !== session) continue;
     const usage = normalizeUsage(record["usage"]);
     if (usage === null) continue;
-    total = add(total, usage.input, usage.output, costOf(record));
+    total = add(total, usage, costOf(record));
   }
   return total;
 }

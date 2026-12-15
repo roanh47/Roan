@@ -8,10 +8,16 @@
  * vendor. Nothing here persists and nothing prints.
  */
 
-/** Normalised token counts. */
+/**
+ * Normalised token counts. `input` is the uncached input; prompt-cache
+ * writes and reads are separate counts, present only when a provider
+ * reported them. The whole prompt is input + cacheCreation + cacheRead.
+ */
 export interface TokenUsage {
   readonly input: number;
   readonly output: number;
+  readonly cacheCreation?: number;
+  readonly cacheRead?: number;
 }
 
 /** USD per million tokens, matching the catalog's `inputCost`/`outputCost`. */
@@ -40,13 +46,23 @@ const COUNT_PAIRS: readonly (readonly [string, string])[] = Object.freeze([
   ["input", "output"],
 ]);
 
+/** Prompt-cache counts, under Anthropic's names or this module's own. */
+function readCache(record: Record<string, unknown>): Partial<TokenUsage> {
+  const creation = asCount(record["cache_creation_input_tokens"]) ?? asCount(record["cacheCreation"]);
+  const read = asCount(record["cache_read_input_tokens"]) ?? asCount(record["cacheRead"]);
+  return {
+    ...(creation !== null && creation > 0 ? { cacheCreation: creation } : {}),
+    ...(read !== null && read > 0 ? { cacheRead: read } : {}),
+  };
+}
+
 /** Reads one family's pair from a flat object; at least one side must exist. */
 function readPair(record: Record<string, unknown>): TokenUsage | null {
   for (const [inputKey, outputKey] of COUNT_PAIRS) {
     const input = asCount(record[inputKey]);
     const output = asCount(record[outputKey]);
     if (input !== null || output !== null) {
-      return { input: input ?? 0, output: output ?? 0 };
+      return { input: input ?? 0, output: output ?? 0, ...readCache(record) };
     }
   }
   return null;
@@ -107,7 +123,14 @@ export function usageLine(usage: TokenUsage | null, price?: PricePerMillion): st
 
   const input = Number.isFinite(usage.input) && usage.input > 0 ? usage.input : 0;
   const output = Number.isFinite(usage.output) && usage.output > 0 ? usage.output : 0;
-  const line = `${groupThousands(input)} in · ${groupThousands(output)} out`;
+  const cached =
+    (typeof usage.cacheRead === "number" && usage.cacheRead > 0
+      ? ` · ${groupThousands(usage.cacheRead)} cached`
+      : "") +
+    (typeof usage.cacheCreation === "number" && usage.cacheCreation > 0
+      ? ` · ${groupThousands(usage.cacheCreation)} cache write`
+      : "");
+  const line = `${groupThousands(input)} in · ${groupThousands(output)} out${cached}`;
 
   if (price === undefined) return line;
   return `${line} · ${formatUsd(costOf({ input, output }, price))}`;
@@ -122,12 +145,25 @@ export function sessionTotal(
 ): TokenUsage {
   let input = 0;
   let output = 0;
+  let cacheCreation = 0;
+  let cacheRead = 0;
 
   for (const usage of usages) {
     if (usage === null || usage === undefined) continue;
     if (Number.isFinite(usage.input) && usage.input > 0) input += usage.input;
     if (Number.isFinite(usage.output) && usage.output > 0) output += usage.output;
+    if (typeof usage.cacheCreation === "number" && Number.isFinite(usage.cacheCreation) && usage.cacheCreation > 0) {
+      cacheCreation += usage.cacheCreation;
+    }
+    if (typeof usage.cacheRead === "number" && Number.isFinite(usage.cacheRead) && usage.cacheRead > 0) {
+      cacheRead += usage.cacheRead;
+    }
   }
 
-  return { input, output };
+  return {
+    input,
+    output,
+    ...(cacheCreation > 0 ? { cacheCreation } : {}),
+    ...(cacheRead > 0 ? { cacheRead } : {}),
+  };
 }

@@ -16,6 +16,7 @@ function Tile({ label, totals }: { label: string; totals: Totals }): ReactElemen
       <span className="panel__sub">
         {String(totals.turns)} {totals.turns === 1 ? "turn" : "turns"} · {compactNumber(totals.input)} in ·{" "}
         {compactNumber(totals.output)} out
+        {totals.cacheRead > 0 ? ` · ${compactNumber(totals.cacheRead)} cached` : ""}
         {totals.costUsd > 0 ? ` · $${totals.costUsd.toFixed(4)}` : ""}
       </span>
     </div>
