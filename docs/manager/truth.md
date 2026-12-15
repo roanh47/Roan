@@ -65,6 +65,22 @@ Rules of this list:
   (690 files). One integration run flaked on daemon-start timeout under
   load and passed on rerun; a fresh-home daemon smoke printed its
   waiting line. Not pushed.
+- Round 6 batch D on `r6-d` (2026-12-15, user guide): `docs/guide/`
+  (index + install, first run, pair laptop+phone, school
+  networks/Tailscale, everyday use, backup/restore/export, privacy,
+  troubleshooting FAQ) for the laptop+phone, no-server setup, linked
+  from `README.md` and registered in `docs/README.md`. Screen/button
+  names grepped from `web/src` (settings rows, onboarding, Sync,
+  Models & keys, panels) and quoted strings machine-checked against
+  `web/src` + `src`; OS warning wording (SmartScreen/Gatekeeper/Android)
+  is platform text, not app UI. Gaps flagged, not invented: no QR
+  pairing, invite code has no expiry/revocation, no in-app Tailscale
+  setup screen, local-model presets say "no key needed" but the preset
+  add flow requires a key (guide routes via Custom provider with an
+  empty key), no iOS/Intel-mac build. Docs are outside the ownership
+  map (src/, web/src/, src-tauri/ only); registration is the
+  `docs/README.md` index. Not pushed; real-device walkthrough of the
+  guide unverified.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
