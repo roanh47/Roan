@@ -25,8 +25,9 @@ Rules of this list:
 - Published APK: `versionCode 1009`, `versionName 0.1.9`, cert SHA-256
   `d3bc87582fc58a713573c81d792b0de37977e4bbc4f7c7b67395e275730447e8`
   (matches `signing/android-cert-sha256.txt`).
-- CI green on `main`; local gate: typecheck, build, 1,625 unit, 121 source,
-  6 integration (1 skipped), 177 web, web build.
+- Local gate on `muse-build` after round 1 (2026-12-15): typecheck, build,
+  1,690 unit, 141 source, 6 integration (1 skipped), 183 web, web build,
+  ownership check. Baseline before the round: 1,625 unit, 177 web.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
@@ -244,6 +245,35 @@ The documentation audit found ~90 false or obsolete statements. The rule: docs c
 | docs/app/gui.md:14,37 | four panes; no sidebar | 21 panels imported; rail rendered `web/src/App.tsx:774` |
 | docs/app/mobile.md:61,70 | foreground service not implemented; daemon never ran on phone | `RoanService.kt`; emulator soak evidence |
 | docs/history/* matrices, docs/app/app-features.md | per-concept DONE/BUILD | superseded by this list |
+
+### 1.6 Round 1 on `muse-build` (2026-12-15, not yet merged to main)
+
+Wired/implemented with walking tests; rows above keep their original
+evidence until this branch merges and is re-audited:
+
+- Safety: dry-run previews on approval cards (T26), secrets scan pre-write
+  (T28), untrusted marking for web/browser output (T29/A23), structured
+  audit log (A22), per-tool rate limit (A24), home-file write protection
+  (T24), relayed calls re-checked on the executor (T25), .gitignore honoured
+  by glob/grep/tree (T19). Guard coverage extended to tools that bypassed it.
+- Providers: Google thought parts (M11), Anthropic/Google image input
+  (M21/C32), Retry-After + quota surfacing (M18), Ollama/vLLM presets (M23),
+  USD cost per turn shown in the UI (M31), planner/executor/side role pins
+  (M10), fallback retry walked (M04).
+- Conversation: walking tests for ask_user, archive/delete/temporary,
+  side questions, queueing, regenerate, slash commands, rewind/checkpoints,
+  compaction, export, stop-turn, approvals, core tools (C08, C12-C16, C28,
+  C34, C41-C45, A01, A03, A28, T11, T12); @file expansion (C33);
+  edit-and-branch + conversation tree (C01, C04). Stop now aborts waiting
+  questions/approvals; branches inherit their past.
+- Hooks trust gate (T64: synced hooks.json runs only after per-device
+  approval of the exact content; hooks_status/trust/untrust frames; screen
+  still missing), mcp.json parsed/validated on list+save (T39 partial),
+  plugins_list frame (T65 partial, screen still missing), dead web
+  components deleted (S43 partial, A02), README stale claims corrected.
+- Still unverified: live model, real phone, Windows/macOS, real Tailscale
+  peers, real browser CDP, desktop notifications/deep links/autostart,
+  TTS/dictation, deferred tool schemas, Diff component mounting.
 
 ## 2. Superseded documents
 
