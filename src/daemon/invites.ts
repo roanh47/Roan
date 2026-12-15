@@ -66,7 +66,7 @@ const MAX_FAILURES_PER_SOURCE = 10;
 const FAILURE_WINDOW_MS = 5 * 60_000;
 
 export class InviteService {
-  private outstanding: MintedInvite | null = null;
+  private outstanding: { id: string; secret: string; expiresAt: number } | null = null;
   private readonly failures = new Map<string, number[]>();
   private readonly now: () => number;
 
@@ -114,22 +114,18 @@ export class InviteService {
       type: "invite_create",
       data: { id, secretHash: hashSecret(secret), expiresAt, by: session.identity.nodeId },
     });
-    const code = encodeJoinCode({
-      v: 3,
-      chain: session.identity.chainId,
-      inviteId: id,
-      inviteSecret: secret,
-      hosts,
-      port: this.options.port,
-      head: session.store.head(session.identity.chainId),
-      expiresAt,
-    });
-    this.outstanding = { id, code, expiresAt };
+    this.outstanding = { id, secret, expiresAt };
     this.audit("allow", `invite ${id} minted by ${session.identity.nodeId}, expires ${new Date(expiresAt).toISOString()}`);
-    return this.outstanding;
+    const minted = this.current();
+    if (minted === null) throw new Error("the invite could not be encoded for this device");
+    return minted;
   }
 
-  /** The minted code still worth showing, or null once it is dead. */
+  /**
+   * The minted code still worth showing, or null once it is dead. The code
+   * is re-encoded on each read with the current head and routes — same
+   * invite, same expiry — so the head it promises a joiner is never stale.
+   */
   current(): MintedInvite | null {
     const session = this.options.session();
     if (session === null || this.outstanding === null) return null;
@@ -138,7 +134,22 @@ export class InviteService {
       this.outstanding = null;
       return null;
     }
-    return this.outstanding;
+    const hosts = this.options.hosts();
+    if (hosts.length === 0) return null;
+    return {
+      id: this.outstanding.id,
+      expiresAt: this.outstanding.expiresAt,
+      code: encodeJoinCode({
+        v: 3,
+        chain: session.identity.chainId,
+        inviteId: this.outstanding.id,
+        inviteSecret: this.outstanding.secret,
+        hosts,
+        port: this.options.port,
+        head: session.store.head(session.identity.chainId),
+        expiresAt: this.outstanding.expiresAt,
+      }),
+    };
   }
 
   /** Every invite the chain knows, oldest first, expiry derived. */

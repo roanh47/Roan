@@ -108,7 +108,10 @@ same time; that's a lock, not ownership.
 
 **Joining adopts the chain.** When you join a chain, its data becomes yours. Your
 device doesn't push its local state into the chain; only creating a new chain seeds
-it, once per person.
+it, once per person. Joining takes a one-time invite from Settings → Sync on a
+device already in: it works once, expires after 15 minutes, can be revoked before
+use, and is shown as a QR square and a code. Every device has its own secret;
+revoking a device in Sync stops it syncing and kills its old credentials.
 
 **Everything is synced.** Settings, keys, sign-ins, skills and memory are the
 same on every device: connect a service or change a setting once and it holds
