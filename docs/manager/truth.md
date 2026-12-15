@@ -50,6 +50,12 @@ Rules of this list:
   import, MCP resources/prompts, chart rendering, permission-mode presets.
   Inbound webhook frames are `webhook_inbound_*` (the outbound config kept
   `webhook_config_*`/`webhook_secret_*`).
+- Round 5 batch C on `r5-c` (2026-12-15, data safety): gate typecheck,
+  build, 1,492 unit, 171 source, 6 integration (1 skipped: conflict
+  semantics, owner decision), 320 web, web build, ownership check
+  (690 files). One integration run flaked on daemon-start timeout under
+  load and passed on rerun; a fresh-home daemon smoke printed its
+  waiting line. Not pushed.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
