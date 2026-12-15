@@ -555,7 +555,7 @@ export function Composer({
             padding: "8px 10px 8px 12px",
             border: "1px solid var(--line-soft)",
             borderRadius: 16,
-            background: "#12151a",
+            background: "var(--surface)",
             boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
             fontSize: "calc(12.5px * var(--font-scale))",
             lineHeight: 1.4,

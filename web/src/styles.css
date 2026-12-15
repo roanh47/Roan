@@ -21,7 +21,10 @@
   --fg: #e9ecef;
   --text: #e9ecef;
   --muted: #9aa3ad;
-  --faint: #626b76;
+  /* --faint carries real text, so it holds AA (4.5:1) on every surface
+     in both themes; contrast.test.ts computes it from this file. */
+  --faint: #828c98;
+  --sunken: #0a0c0f;
   --accent: #7ee2b8;
   --accent-ink: #0d1310;
   --danger: #ff8f8f;
@@ -49,7 +52,8 @@
   --fg: #14171c;
   --text: #14171c;
   --muted: #59616c;
-  --faint: #7b848f;
+  --faint: #646e7a;
+  --sunken: #edf0f4;
   --accent: #147553;
   --accent-ink: #ffffff;
   --danger: #b42318;
@@ -93,7 +97,7 @@
   --accent-dim: #d9c8f5;
 }
 :root[data-theme="light"][data-accent="orange"] {
-  --accent: #b45309;
+  --accent: #a84e08;
   --accent-ink: #ffffff;
   --accent-dim: #f3d3ae;
 }
@@ -513,7 +517,7 @@ pre {
 .md__codewrap {
   border: 1px solid var(--line-soft);
   border-radius: 12px;
-  background: #0a0c0f;
+  background: var(--sunken);
   overflow: hidden;
   min-width: 0;
 }
@@ -1903,7 +1907,7 @@ pre {
     transform: none;
     width: auto;
     border-right: 1px solid var(--line-soft);
-    background: #0c0e11;
+    background: var(--sunken);
     padding: 18px 16px 18px;
   }
 

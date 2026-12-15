@@ -984,3 +984,22 @@ Every new setting is synced (rule 9); no new dependency.
   verified on disk; export sidecar). Unverified: recovery when the db
   file is locked open by another process on Windows, and a real
   peer-resync rejoin after quarantine (guidance only, existing join).
+
+### Round 6 batch E on `r6-e` (2026-12-15, not yet merged)
+
+Accessibility/responsive second pass + visual consistency audit of every
+web screen (keyboard/focus order, aria, contrast tokens dark/light,
+hover/focus/disabled/empty/error states, small screens, reduced motion,
+touch targets). No new dependency; real screen reader and real device
+remain unverified throughout.
+
+- Contrast + light theme: `--faint` carried real text at 2.9–3.8:1 in
+  both themes (60+ uses: hints, timestamps, placeholders) and now holds
+  WCAG AA 4.5:1 on every surface; light orange accent darkened off
+  4.43:1 on `--surface-2`. Three surfaces hardcoded near-black
+  backgrounds (code blocks, desktop rail, composer plan hint), putting
+  light-theme dark ink on black; they use the new `--sunken`/`--surface`
+  tokens. Chart colours darkened to hold 3:1 graphical contrast on both
+  theme backgrounds. Proof: `web/src/contrast.test.ts` computes every
+  text/surface pair, accent family and chart colour from the shipped
+  stylesheet and refuses hardcoded surface colours outside tokens.
