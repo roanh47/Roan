@@ -97,6 +97,12 @@ Rules of this list:
   error scrub. Residual risks and undecided owner calls recorded in
   `docs/security.md` section 12. Gate: typecheck, build, 1,483 unit,
   137 affected source/walking tests, ownership check.
+- Local gate on `muse-build` after round 5 (2026-12-15): typecheck, build,
+  1,520 unit, 177 source, 6 integration + 1 skipped (conflict semantics,
+  owner decision), 342 web, web build, ownership check (710 files).
+  Batches A–E merged; not pushed. Integration caught two merge seams:
+  the chaos cut hook now also wraps `appendBatch`, and the onboarding
+  snapshot fixture carries `keybindings`.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

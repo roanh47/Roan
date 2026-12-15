@@ -96,7 +96,7 @@ describe("SetupGuide", () => {
 });
 
 function snapshot(over: Partial<ChainSnapshot>): ChainSnapshot {
-  return {
+  const base: ChainSnapshot = {
     status: "open",
     chain: null,
     node: "laptop",
@@ -110,6 +110,7 @@ function snapshot(over: Partial<ChainSnapshot>): ChainSnapshot {
     fontSize: "normal",
     accent: "green",
     permissionMode: "open",
+    keybindings: {},
     setupGuideDismissed: false,
     invite: null,
     sessions: [],
@@ -122,8 +123,8 @@ function snapshot(over: Partial<ChainSnapshot>): ChainSnapshot {
     notify: null,
     queued: null,
     stream: null,
-    ...over,
   };
+  return { ...base, ...over, keybindings: over.keybindings ?? {} };
 }
 
 describe("OnboardingScreen", () => {

@@ -138,6 +138,20 @@ it("a link dropped mid-backfill catches up on the next link", { timeout: 45_000 
     }
     return outcome;
   };
+  // Catch-up now applies whole frames through appendBatch; the cut has to
+  // hook that path too, or the backfill lands in batches the append hook
+  // never sees.
+  const applyBatch = remote.appendBatch?.bind(remote);
+  if (applyBatch !== undefined) {
+    remote.appendBatch = (batch) => {
+      const outcomes = applyBatch(batch);
+      if (!cut && remote.head() >= 100) {
+        cut = true;
+        link?.cut();
+      }
+      return outcomes;
+    };
+  }
 
   link = await connect(local, remote);
   await until(() => cut, "the receiver to be cut off mid-backfill");
