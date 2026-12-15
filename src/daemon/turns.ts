@@ -399,11 +399,11 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         ...(policy === undefined ? {} : { policy }),
       });
     };
-    const gated = visible.map((tool) => {
-      const rule = rules.get(tool.name);
-      const ask = rule !== undefined && rule.ask && !approved.has(tool.name);
-      return guarded(tool, ask);
-    });
+    const askFor = (name: string): boolean => {
+      const rule = rules.get(name);
+      return rule !== undefined && rule.ask && !approved.has(name);
+    };
+    const gated = visible.map((tool) => guarded(tool, askFor(tool.name)));
     const relayNow = relayOptions();
     if (relayNow === null) return withToolSearch(gated, guarded);
     const everyRaw: Tool[] = [
@@ -416,7 +416,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           const current = ctx.session;
           return readNodes(current.store.read(current.identity.chainId, 1, 100_000));
         }),
-        false,
+        askFor("run_on_node"),
       ),
       // Computer use: mouse and keyboard of this device, only for a
       // conversation the owner allowed, and only for a few minutes.
@@ -447,7 +447,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
             return typeof answer.message.content === "string" ? answer.message.content : "";
           },
         }),
-        false,
+        askFor("computer"),
       ),
       // Deep research, image generation, charts and signed webhooks: modules
       // that existed with no door.
@@ -533,74 +533,85 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // and rate limit now. The head is already guarded and must not be
     // wrapped twice, or the owner would be asked twice.
     const alreadyGuarded = gated.length + 2;
-    const every = everyRaw.map((tool, index) => (index < alreadyGuarded ? tool : guarded(tool, false)));
-    const shared = every.filter((tool) => !unusable.has(tool.name));
+    const every = everyRaw.map((tool, index) =>
+      index < alreadyGuarded ? tool : guarded(tool, askFor(tool.name)),
+    );
+    // Tools built in this function (computer, delegate's neighbours, the
+    // tail) never passed the visible filter, so a tool_rule that disables
+    // one of them has to bite here or the owner's switch does nothing.
+    const shared = every.filter(
+      (tool) => !unusable.has(tool.name) && rules.get(tool.name)?.enabled !== false,
+    );
     return withToolSearch(
       [
         ...shared,
-        guarded(
-          {
-            name: "delegate",
-            description:
-              "Hand a self-contained task to a Mini Roan: yourself, with the same skills, memory and tools, " +
-              "in a context of its own. Only its summary comes back. " +
-              "Use it for work that would flood this conversation.",
-            parameters: {
-              type: "object",
-              properties: {
-                task: { type: "string", description: "What the Mini Roan must do, complete enough to stand alone" },
-                cwd: { type: "string", description: "Folder to work in; the workspace by default" },
-                background: {
-                  type: "boolean",
+        ...(rules.get("delegate")?.enabled === false
+          ? []
+          : [
+              guarded(
+                {
+                  name: "delegate",
                   description:
-                    "True to let it work while you carry on: you get its number now and its summary at the start of a later turn. Start several this way for work that can be done side by side.",
-                },
-              },
-              required: ["task"],
-            },
-            async run(args, toolCtx) {
-              const task = String(args["task"] ?? "").trim();
-              if (task.length === 0) throw new Error("task is required");
-              const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
-              const background = args["background"] === true;
-              // A Mini Roan may run on a model of its own; empty means the main one.
-              const provider = (await auxProvider("mini")) ?? {
-                baseUrl: ctx.settings.baseUrl,
-                apiKey: ctx.settings.apiKey,
-                model: ctx.settings.model,
-                providerId: ctx.settings.provider,
-              };
-              const systemPrompt = await agentContext.prompt();
-              // Roan's own loop: the Mini Roan is the same agent and passes the
-              // same guard, in a context nobody else reads. It is registered
-              // either way, so the owner can watch it work and stop it.
-              const started = minis.start(task, background, (handle) => {
-                // Waited for, it also stops when the turn that asked is stopped;
-                // one in the background outlives the turn on purpose.
-                if (!background) {
-                  toolCtx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
-                }
-                return runMiniRoan(
-                  {
-                    provider,
-                    systemPrompt,
-                    tools: shared,
-                    cwd: dir,
-                    effort: ctx.settings.effort,
-                    signal: handle.signal,
-                    onActivity: handle.note,
+                    "Hand a self-contained task to a Mini Roan: yourself, with the same skills, memory and tools, " +
+                    "in a context of its own. Only its summary comes back. " +
+                    "Use it for work that would flood this conversation.",
+                  parameters: {
+                    type: "object",
+                    properties: {
+                      task: { type: "string", description: "What the Mini Roan must do, complete enough to stand alone" },
+                      cwd: { type: "string", description: "Folder to work in; the workspace by default" },
+                      background: {
+                        type: "boolean",
+                        description:
+                          "True to let it work while you carry on: you get its number now and its summary at the start of a later turn. Start several this way for work that can be done side by side.",
+                      },
+                    },
+                    required: ["task"],
                   },
-                  task,
-                );
-              });
-              if (background) {
-                return `Mini Roan ${String(started.id)} is working on it in the background; its summary arrives at the start of a later turn`;
-              }
-              return await started.finished;
-            },
-          },
-          false,
-        ),
+                  async run(args, toolCtx) {
+                    const task = String(args["task"] ?? "").trim();
+                    if (task.length === 0) throw new Error("task is required");
+                    const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
+                    const background = args["background"] === true;
+                    // A Mini Roan may run on a model of its own; empty means the main one.
+                    const provider = (await auxProvider("mini")) ?? {
+                      baseUrl: ctx.settings.baseUrl,
+                      apiKey: ctx.settings.apiKey,
+                      model: ctx.settings.model,
+                      providerId: ctx.settings.provider,
+                    };
+                    const systemPrompt = await agentContext.prompt();
+                    // Roan's own loop: the Mini Roan is the same agent and passes the
+                    // same guard, in a context nobody else reads. It is registered
+                    // either way, so the owner can watch it work and stop it.
+                    const started = minis.start(task, background, (handle) => {
+                      // Waited for, it also stops when the turn that asked is stopped;
+                      // one in the background outlives the turn on purpose.
+                      if (!background) {
+                        toolCtx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
+                      }
+                      return runMiniRoan(
+                        {
+                          provider,
+                          systemPrompt,
+                          tools: shared,
+                          cwd: dir,
+                          effort: ctx.settings.effort,
+                          signal: handle.signal,
+                          onActivity: handle.note,
+                        },
+                        task,
+                      );
+                    });
+                    if (background) {
+                      return `Mini Roan ${String(started.id)} is working on it in the background; its summary arrives at the start of a later turn`;
+                    }
+                    return await started.finished;
+                  },
+                },
+                askFor("delegate"),
+              ),
+            ]),
       ],
       guarded,
     );

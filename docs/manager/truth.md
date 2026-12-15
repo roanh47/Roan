@@ -389,6 +389,44 @@ evidence until this branch merges and is re-audited:
   (`src/daemon/relay.test.ts`): B serves A's read, A's own files are not
   readable through B, self/non-delegable calls refuse (T67).
 
+### Round 3 batch A on `muse-r3-a` (2026-12-15, not yet merged)
+
+Walking tests for the routes rounds 1–2 left UNPROVEN, with the bugs they
+found fixed in the same commits. Rows in 1.1 keep their original evidence
+until this branch merges and is re-audited.
+
+- Daemon routes (`tests/walking-routes.test.ts`, real socket + stub model,
+  12 tests): thought stored beside the answer and never replayed (C23,
+  stub provider learned reasoning chunks), auxiliary slots set by frame
+  drive mini/background/vision calls (M05), owner `policy.json` enforced
+  in a turn (T21), `tool_rule` frames change the next turn's offered tools
+  (A04), dangerous shell line asks every time and is never learned (A13),
+  browser tool against a fake CDP endpoint in a turn (T32), computer use
+  gated by the grant frames against a fake driver (T34/A29), a grant
+  synced from another device honoured and an expired one refused (A40,
+  simulated via synced settings), share-sheet intake exactly once (S18),
+  storage-window frame refuses honestly off Android (S52), `/log` served
+  on the control port (S38 daemon half).
+- Unit routes: hooks spawner env/cwd/order/failure/timeout (A18,
+  `src/hooks/run.test.ts`), file tools through the real `allTools()`
+  resolver (A12) and the `ROAN_SANDBOX=1` branch (T13/T15,
+  `src/tools/all-tools.test.ts`), tailnet range edges (S21).
+- Bugs fixed: tailnet detection only matched `100.64.x.x`, not the whole
+  `100.64.0.0/10` block (S21); the owner policy judged paths against the
+  local workspace instead of the synced workspace turns work in, denying
+  absolute paths inside the turn's own folder (T21, loader extracted to
+  `src/daemon/owner-policy.ts`); tools built inside `toolsForTurn`
+  (delegate, research, computer, run_on_node, the tail) ignored
+  `tool_rule` disable/ask switches (A04); a hook timeout killed only the
+  shell, so its children held the output pipes and the turn waited for
+  them anyway (A18, spawner now kills the process group).
+- Still unproven after this batch: real browser CDP (T32), real
+  display/driver (T34), sandbox confinement on a host where bwrap can
+  actually run — here it is installed but fails loudly in the container,
+  which the test accepts as the branch proof, never a silent unsandboxed
+  run (T13/T15), Android share-sheet/storage-window on a phone (S18/S52),
+  a second physical device for grants (A40 simulated only).
+
 ### 1.7 Decision needed: conflict semantics (S50)
 
 When two nodes append at the same seq while partitioned, today both events

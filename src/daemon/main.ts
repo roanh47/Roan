@@ -29,9 +29,8 @@ import { publishEnv } from "./env-sync.js";
 import { join, resolve } from "node:path";
 import { type RelayOptions } from "./relay.js";
 import { ProcessRegistry, createProcessTool } from "../tools/processes.js";
-import { parsePolicy, type Policy } from "../tools/policy.js";
+import { loadOwnerPolicy } from "./owner-policy.js";
 import { setAgentHome, setFullDiskAccess } from "../tools.js";
-import { readFile as readFileAsync } from "node:fs/promises";
 import { MiniRegistry } from "./mini-registry.js";
 import { placesPrompt } from "../context/places.js";
 import { loadConnectionSignIn, loadConnectionToken, saveConnectionSignIn } from "./connection-tokens.js";
@@ -128,22 +127,10 @@ async function main(): Promise<void> {
     activeTurn: null,
     activeSteer: null,
   };
-  /**
-   * The owner's policy file (`<home>/policy.json`), when there is one. It is
-   * read once at boot: a broken file is ignored with a logged reason rather
-   * than breaking every turn, and the live tool rules still apply.
-   */
-  let ownerPolicy: Policy | null = null;
-  try {
-    const raw: unknown = JSON.parse(await readFileAsync(join(paths.home, "policy.json"), "utf8"));
-    ownerPolicy = parsePolicy(raw, paths.workspace, { fullDisk: ctx.settings.access.fullDisk });
-    log("policy: loaded policy.json");
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      log("policy: ignored policy.json (" + (error instanceof Error ? error.message : String(error)) + ")");
-    }
-  }
+  const ownerPolicy = await loadOwnerPolicy(paths.home, paths.syncedWorkspace, {
+    fullDisk: ctx.settings.access.fullDisk,
+    log,
+  });
   // The file tools resolve paths through the policy, so the setting has to be
   // live in this process from the first turn, not just written to disk.
   setFullDiskAccess(ctx.settings.access.fullDisk);

@@ -43,6 +43,11 @@ export interface StubTextChunk {
   readonly content: string;
 }
 
+/** One reasoning delta, as providers spell it (`reasoning_content`). */
+export interface StubReasoningChunk {
+  readonly reasoning: string;
+}
+
 /**
  * One tool-call fragment. Like OpenAI, fragments may be split across chunks:
  * send `id` and `name` on the first one and `arguments` pieces afterwards.
@@ -64,7 +69,7 @@ export interface StubUsageChunk {
 }
 
 /** One element of a scripted response. */
-export type ScriptedChunk = StubTextChunk | StubToolCallChunk | StubUsageChunk;
+export type ScriptedChunk = StubTextChunk | StubReasoningChunk | StubToolCallChunk | StubUsageChunk;
 
 /** A scripted non-2xx response instead of a stream. */
 export interface StubHttpError {
@@ -118,6 +123,7 @@ interface WireToolCall {
 /** The `delta` object of a streamed choice. */
 interface WireDelta {
   content?: string;
+  reasoning_content?: string;
   tool_calls?: WireToolCall[];
 }
 
@@ -224,6 +230,17 @@ function buildChunks(
   for (const piece of scripted) {
     if ("usage" in piece) {
       usage.push({ id, object: OBJECT, created, model, choices: [], usage: piece.usage });
+      continue;
+    }
+
+    if ("reasoning" in piece) {
+      body.push({
+        id,
+        object: OBJECT,
+        created,
+        model,
+        choices: [{ index: 0, delta: { reasoning_content: piece.reasoning }, finish_reason: null }],
+      });
       continue;
     }
 
