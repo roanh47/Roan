@@ -2807,3 +2807,60 @@ pre {
   font-size: 12px;
   text-transform: uppercase;
 }
+
+/* The recovery screen behind the error boundary: a render crash lands here
+   instead of on a blank page. */
+.crash {
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.crash__card {
+  width: 100%;
+  max-width: 520px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.crash__title {
+  margin: 0 0 10px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.crash__body {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+
+.crash__error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.crash__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.crash__details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13.5px;
+}

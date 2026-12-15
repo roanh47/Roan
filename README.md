@@ -30,7 +30,9 @@ generation, webhooks, connectors and the git panel are wired through the
 daemon too, as are desktop notifications, `roan://` deep links, start-at-login,
 the per-device control credential, deferred tool schemas, the audit screen,
 the tool rate-limit knob, read-aloud/dictation, the hooks and plugins screens,
-the git diff view, edit-and-branch and the conversation tree. Native delivery
+the git diff view, edit-and-branch and the conversation tree. A render
+crash lands on a recovery screen (reload, try again, copy diagnostics)
+instead of a blank app. Native delivery
 of notifications/deep links/autostart and real-device behaviour are still
 unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the

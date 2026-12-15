@@ -736,3 +736,17 @@ owner decision (§1.7) in its title and skip reason.
   motion already covered animations and now also scroll/drawer.
   Proof: `web/src/components/modal-focus.dom.test.tsx`. Real screen
   reader and real small-screen device remain unverified.
+
+### Round 4 batch D on `r4-d` (2026-12-15, not yet merged)
+
+Polish: error boundary, model-picker favorites/recents, appearance
+(font size, accent), settings search, notification granularity, empty
+states, keyboard shortcuts, doctor structure and the update auto-check.
+Every new setting is synced (rule 9); no new dependency.
+
+- Render crash recovery: `web/src/components/ErrorBoundary.tsx` wraps the
+  app in `web/src/main.tsx`; a throw shows reload / try again / copy
+  diagnostics (error, clipped stack, path without the query string, so a
+  `?pair=` code never rides into a bug report) instead of a blank page.
+  Proof: `web/src/components/ErrorBoundary.test.tsx` (5 tests). A real
+  crash in the Tauri/Android shell remains unverified.
