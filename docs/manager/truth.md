@@ -513,6 +513,19 @@ cheap, else option 1. Not implemented; needs the owner's call.
   Windows/macOS/Linux needs a real desktop; if focus is refused by
   the shell capability, the link still routes.
 
+- Tailnet control-token pairing (A34 UX remainder): from an
+  authenticated session, Settings → Devices mints a one-time code
+  (80-bit grouped base32, 5 min, hash-only storage, one outstanding,
+  burns after 10 failures, per-source rate limit, never logged);
+  a second browser redeems it once at `POST /pair` (origin-checked,
+  no-store) by pairing link `?pair=…` or typed code, receiving the
+  control token into tab-session storage. The link is the QR
+  payload shown as text — no QR renderer exists in the bundle and
+  no dependency was added. Frames `control_pairing_create/cancel`.
+  Proof: `src/daemon/control-pairing.test.ts` (expiry, reuse, wrong
+  code, rate limit, foreign origin, log hygiene), web pairing +
+  PairingCard tests. Unverified on a real tailnet browser/phone.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).

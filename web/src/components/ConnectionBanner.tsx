@@ -20,6 +20,11 @@ export interface ConnectionBannerProps {
   /** Why the connection is down, when the client can say more than the status. */
   reason?: string | null;
   onRetry: () => void;
+  /**
+   * This browser holds no control credential yet: offer the one-time
+   * pairing code entry. Absent once paired or in the app shell.
+   */
+  onPairCode?: (code: string) => void;
 }
 
 /** The status in the words a reader needs, never the internal name. */
@@ -36,8 +41,9 @@ export function connectionDetail(status: ConnectionStatus): string {
   }
 }
 
-export function ConnectionBanner({ status, reason, onRetry }: ConnectionBannerProps): ReactElement | null {
+export function ConnectionBanner({ status, reason, onRetry, onPairCode }: ConnectionBannerProps): ReactElement | null {
   const [dismissed, setDismissed] = useState(false);
+  const [code, setCode] = useState("");
 
   // A real connection clears the dismissal: the next failure is new news.
   useEffect(() => {
@@ -58,6 +64,26 @@ export function ConnectionBanner({ status, reason, onRetry }: ConnectionBannerPr
         <strong className="connbanner__headline">Daemon not connected</strong>
         <span className="connbanner__detail">{why === null ? detail : `${detail} · ${why}`}</span>
       </span>
+      {onPairCode !== undefined ? (
+        <>
+          <input
+            className="connbanner__code"
+            value={code}
+            placeholder="Pairing code"
+            aria-label="Pairing code"
+            autoCapitalize="characters"
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <button
+            type="button"
+            className="connbanner__retry"
+            disabled={code.trim().length === 0}
+            onClick={() => onPairCode(code.trim())}
+          >
+            Pair
+          </button>
+        </>
+      ) : null}
       <button type="button" className="connbanner__retry" onClick={onRetry}>
         Retry
       </button>

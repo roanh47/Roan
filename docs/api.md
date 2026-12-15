@@ -23,7 +23,7 @@ Where the code has no answer, this document says so instead of inventing one.
 | URL | `ws://127.0.0.1:6769/ws` (`/` still works; both speak the same frames) | `control.ts`, `web/src/chain.ts` |
 | Port | `ROAN_PORT`, default `6769` (alias `ROAN_CONTROL_PORT`) | `main.ts`, `context.ts` |
 | Host | `ROAN_HOST`, default `127.0.0.1` (alias `ROAN_CONTROL_HOST`) | `main.ts` |
-| Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz`, `POST /instance/link` single-instance deep-link forwarding (loopback + credential; broadcasts a `deep_link` frame, answers how many windows heard it) | `control-http.ts`, `control.ts` |
+| Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz`, `POST /instance/link` single-instance deep-link forwarding (loopback + credential; broadcasts a `deep_link` frame, answers how many windows heard it), `POST /pair` one-time pairing-code redemption (origin-checked, rate-limited) | `control-http.ts`, `control.ts` |
 | Transport | plain WebSocket text frames, JSON only | `control.ts` |
 | Auth | per-device credential in `secrets/control-token`, presented as WebSocket subprotocol `["roan-control", token]` (or bearer header, or `?control=`); unauthenticated upgrades get 401, foreign browser origins 403; non-loopback callers are also refused unless tailnet or `ROAN_ALLOW_REMOTE_CONTROL=1` | `control.ts`, `control-credential.ts` |
 | TLS | none | — |

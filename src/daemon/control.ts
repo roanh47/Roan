@@ -13,6 +13,7 @@ import {
   isTailnetAddress,
 } from "./control-http.js";
 import { CONTROL_SUBPROTOCOL, controlTokenMatches, presentedControlToken } from "./control-credential.js";
+import type { ControlPairing } from "./control-pairing.js";
 
 /** One WebSocket protocol on the shared port. Same shape `ws` hands to `upgrade`. */
 export type UpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
@@ -31,6 +32,12 @@ export interface ControlServerOptions {
    * server that can be started without it will be, somewhere.
    */
   readonly controlToken: string;
+  /**
+   * One-time pairing codes (control-pairing.ts). When present,
+   * `POST /pair` redeems a code for the control token, once. The
+   * code is minted only through an authenticated control frame.
+   */
+  readonly pairing?: ControlPairing;
   /**
    * Where the built UI lives. Defaults to `ROAN_WEB_DIST`, then `web/dist`
    * next to the package root. A missing directory is not an error: the socket
@@ -223,6 +230,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
       handleInstanceLink(req, res);
       return;
     }
+    if (isPairRedeem(req)) {
+      handlePairRedeem(req, res);
+      return;
+    }
     if (options.onPage?.(req, res) === true) return;
     web(req, res);
   });
@@ -250,6 +261,85 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     } catch {
       return false;
     }
+  }
+
+  function isPairRedeem(req: IncomingMessage): boolean {
+    try {
+      return new URL(req.url ?? "/", "http://localhost").pathname === "/pair";
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Redeem a pairing code for the control token, exactly once. The
+   * code is the credential here, so this route is unauthenticated by
+   * design — and therefore origin-checked (a website may not guess
+   * codes through the owner's browser), body-capped, rate-limited by
+   * the pairing store, and answered no-store. Neither code nor token
+   * is ever logged.
+   */
+  function handlePairRedeem(req: IncomingMessage, res: ServerResponse): void {
+    const answer = (status: number, body: Record<string, unknown>): void => {
+      const text = JSON.stringify(body) + "\n";
+      res.writeHead(status, {
+        "content-type": "application/json; charset=utf-8",
+        "content-length": Buffer.byteLength(text),
+        "cache-control": "no-store",
+      });
+      res.end(text);
+    };
+    if (options.pairing === undefined) {
+      answer(404, { ok: false, error: "pairing is not available on this daemon" });
+      return;
+    }
+    if (req.method !== "POST") {
+      answer(405, { ok: false, error: "POST only" });
+      return;
+    }
+    if (!isAllowedControlOrigin(req.headers["origin"])) {
+      log("control: refused a pairing attempt from a foreign origin");
+      answer(403, { ok: false, error: "this origin may not pair" });
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= 4096) chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (size > 4096) {
+        answer(413, { ok: false, error: "code too large" });
+        return;
+      }
+      let code = "";
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+        if (typeof parsed["code"] === "string") code = parsed["code"];
+      } catch {
+        answer(400, { ok: false, error: "body must be JSON with a code" });
+        return;
+      }
+      const source = req.socket.remoteAddress ?? "unknown";
+      const result = options.pairing?.redeem(code, source) ?? { ok: false as const, reason: "none" as const };
+      if (!result.ok) {
+        log(`control: pairing refused (${result.reason})`);
+        answer(result.reason === "rate-limited" ? 429 : 401, {
+          ok: false,
+          reason: result.reason,
+          error:
+            result.reason === "rate-limited"
+              ? "too many pairing attempts; wait and ask for a new code"
+              : result.reason === "expired"
+                ? "that pairing code has expired; ask for a new one"
+                : "that pairing code is not valid",
+        });
+        return;
+      }
+      log("control: a browser paired with a one-time code");
+      answer(200, { ok: true, controlToken: options.controlToken });
+    });
   }
 
   function handleInstanceLink(req: IncomingMessage, res: ServerResponse): void {

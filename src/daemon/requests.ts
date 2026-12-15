@@ -110,6 +110,9 @@ export interface ControlDeps
   readonly tools: readonly Tool[];
   /** This device's decision log, for the Audit screen. Local, never synced. */
   readonly audit: AuditLog;
+  /** Mint a one-time pairing code for a second browser. Authenticated frame only. */
+  readonly pairingCreate?: () => { code: string; expiresAt: number; urls: string[] };
+  readonly pairingCancel?: () => void;
 }
 
 /** Everything the one control server calls into: requests and chain actions. */
@@ -166,6 +169,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     computerDriver,
     tools,
     audit,
+    pairingCreate,
+    pairingCancel,
   } = deps;
 
   /** Set the moment a side question is accepted, before its turn marks itself active. */
@@ -679,6 +684,22 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({
           tools: toolsForTurn().map((tool) => ({ name: tool.name, description: tool.description })),
         });
+        return;
+      }
+      if (kind === "control_pairing_create") {
+        if (pairingCreate === undefined) {
+          reply({ ok: false, error: "pairing is not available on this daemon" });
+          return;
+        }
+        // The code rides this authenticated reply only; it is never
+        // logged, chained, or synced. The urls are where a second
+        // browser redeems it (QR payload is the first url).
+        reply({ ok: true, ...pairingCreate() });
+        return;
+      }
+      if (kind === "control_pairing_cancel") {
+        pairingCancel?.();
+        reply({ ok: true });
         return;
       }
       if (kind === "plugins_list") {

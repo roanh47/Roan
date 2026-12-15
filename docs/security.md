@@ -65,10 +65,20 @@ spawning the daemon and hands the value to its own webview; the Android
 activity reads the file and does the same; a browser on the device gets
 it injected into the page the daemon serves, on loopback requests only;
 the CLI and SDK read the file. A tailnet browser is served the page
-without it and must be given the token once (`?control=…`, stripped from
-the address, kept for the tab session). That is a deliberate change:
-tailnet peers no longer have implicit control of a device. `/log` is
-likewise loopback-or-credential now.
+without it and pairs instead: from an authenticated session (Settings
+→ Devices → Pair another browser) the owner mints a one-time code —
+80 bits, grouped base32, five minutes, stored only as a hash, never
+logged — and the second browser redeems it once at `POST /pair` for
+the token, by opening the pairing link (`?pair=…`, stripped before
+redemption; the link is the QR payload, shown as text because the
+bundle has no QR renderer) or typing the code into the pairing box.
+Redemption is origin-checked and rate-limited per source, the code
+burns after ten failed attempts, and minting a new code kills the
+old one (`src/daemon/control-pairing.ts`). Pasting the token itself
+(`?control=…`) still works for the owner's own scripts, but pairing
+is the path that keeps the long-lived secret out of URLs and chats.
+That is a deliberate change: tailnet peers no longer have implicit
+control of a device. `/log` is likewise loopback-or-credential now.
 
 Honest limits: a process running as the owner can read the file or fetch
 the loopback page, so this does not defend against the owner's own

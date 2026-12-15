@@ -1,6 +1,6 @@
 import { EventStore } from "../chain/store.js";
 import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
-import { createDaemonState } from "./state.js";
+import { createDaemonState, dialHosts } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
 import { createControlHandlers } from "./requests.js";
 import { createCronRunner } from "./cron-runner.js";
@@ -49,6 +49,7 @@ import { jobDoneFrame } from "./notify.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { loadOrCreateControlToken } from "./control-credential.js";
 import { DaemonLock } from "./singleton.js";
+import { ControlPairing } from "./control-pairing.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -387,7 +388,18 @@ async function main(): Promise<void> {
       void cron.startCron().catch((error: unknown) => log("cron: " + String(error)));
     }, 3_000);
   }
+  // One-time pairing codes for a second browser: minted through an
+  // authenticated frame, redeemed once at POST /pair.
+  const pairing = new ControlPairing();
   const handlers = createControlHandlers(ctx, {
+    pairingCreate: () => {
+      const offer = pairing.create();
+      const urls = dialHosts().map(
+        (host) => `http://${host}:${String(PORT)}/?pair=${offer.code}`,
+      );
+      return { code: offer.code, expiresAt: offer.expiresAt, urls };
+    },
+    pairingCancel: () => pairing.cancel(),
     joinCode,
     saveShared,
     startSession,
@@ -421,6 +433,7 @@ async function main(): Promise<void> {
   ctx.control = await startControlServer({
     port: PORT,
     controlToken,
+    pairing,
     // One address, one port. Loopback by default: the app on this device is
     // the only caller with business on the control socket. A wider bind makes
     // the UI (and `/peer`) reachable; `/ws` still refuses everyone who is not
