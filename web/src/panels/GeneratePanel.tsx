@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { GenerateKeySection } from "./GenerateKeySection.js";
+import {
+  NUMBER_FIELDS,
+  TEXT_FIELDS,
+  type GenerateAnswer,
+  type NumberField,
+  type TextField,
+} from "./generate-panel-fields.js";
 
 /**
  * Generation providers: which backend makes images (and video/music when a
@@ -7,45 +15,6 @@ import type { ChainClient } from "../chain.js";
  * generation key. Synced like every setting; the key and the workflow are
  * set or removed here, never shown back.
  */
-interface GenerateStatus {
-  backend: string;
-  imageBackend: string;
-  videoBackend: string;
-  musicBackend: string;
-  baseUrl: string;
-  model: string;
-  timeoutMs: number | null;
-  pollIntervalMs: number | null;
-  maxBytes: number | null;
-  workflowSet: boolean;
-  apiKeySet: boolean;
-  problem: string | null;
-}
-
-interface GenerateAnswer {
-  ok?: boolean;
-  error?: string;
-  generate?: GenerateStatus;
-}
-
-const TEXT_FIELDS = [
-  ["imageBackend", "Image provider", "comfyui or openai-images; empty picks automatically"],
-  ["videoBackend", "Video provider", "empty picks automatically"],
-  ["musicBackend", "Music provider", "empty picks automatically"],
-  ["backend", "Provider for every kind", "optional pin; the per-kind fields win"],
-  ["baseUrl", "Provider address", "http://127.0.0.1:8188 for ComfyUI"],
-  ["model", "Model", "gpt-image-1 for OpenAI images"],
-] as const;
-
-const NUMBER_FIELDS = [
-  ["timeoutMs", "Timeout (ms)"],
-  ["pollIntervalMs", "ComfyUI poll interval (ms)"],
-  ["maxBytes", "Largest download (bytes)"],
-] as const;
-
-type TextField = (typeof TEXT_FIELDS)[number][0];
-type NumberField = (typeof NUMBER_FIELDS)[number][0];
-
 export function GeneratePanel({ client }: { client: ChainClient }): ReactElement {
   const [draft, setDraft] = useState<Record<TextField, string>>({
     backend: "",
@@ -216,39 +185,14 @@ export function GeneratePanel({ client }: { client: ChainClient }): ReactElement
             </button>
           ) : null}
         </span>
-        <label>
-          Generation key{apiKeySet ? " (one is set)" : " (optional; empty uses your model key)"}
-          <input
-            className="panel__input"
-            type="password"
-            aria-label="Generation key"
-            placeholder={apiKeySet ? "Paste a new key to replace it" : "Only if generation needs its own key"}
-            value={apiKey}
-            spellCheck={false}
-            autoComplete="off"
-            onChange={(event) => setApiKey(event.target.value)}
-          />
-        </label>
-        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="panel__primary"
-            disabled={busy || apiKey.trim().length === 0}
-            onClick={() => act("generate_key_set", { apiKey: apiKey.trim() }, "generation key saved")}
-          >
-            Save generation key
-          </button>
-          {apiKeySet ? (
-            <button
-              type="button"
-              className="panel__secondary"
-              disabled={busy}
-              onClick={() => act("generate_key_remove", {}, "generation key removed")}
-            >
-              Remove key
-            </button>
-          ) : null}
-        </span>
+        <GenerateKeySection
+          apiKeySet={apiKeySet}
+          apiKey={apiKey}
+          busy={busy}
+          onKeyChange={setApiKey}
+          onSave={() => act("generate_key_set", { apiKey: apiKey.trim() }, "generation key saved")}
+          onRemove={() => act("generate_key_remove", {}, "generation key removed")}
+        />
       </div>
     </section>
   );
