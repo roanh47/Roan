@@ -645,3 +645,20 @@ the offline script cannot see; CI runs `npm audit` for both trees
 (see `.github/workflows/ci.yml`). The Rust shell's crates are not
 covered by either check yet — `src-tauri/Cargo.lock` is pinned by the
 release build, but no license or advisory gate runs over it.
+
+The repository itself is scanned by `scripts/scan-secrets.mjs`
+(`npm run scan:secrets`, plain Node so it runs before any install):
+every tracked file plus every added line and commit message in git
+history, for provider key shapes (OpenAI/Anthropic/GitHub/GitLab/
+Slack/Google/AWS), JWTs, private-key blocks, bearer tokens and
+assigned credentials. Findings print file, line, kind and length
+only — never any part of the value. Test fixtures that necessarily
+contain key-shaped fakes are allowlisted by exact value fingerprint
+(truncated SHA-256) in one path, so a different key-shaped string in
+the same file still fails. A real secret in history would be
+reported, not rewritten: rotation is the owner's call. First run
+(round 8): tracked tree and 508 commits clean apart from 25
+allowlisted fixture hits, all in redaction/scanner/connector tests.
+The product scanner in section 6 keeps its runtime job; this gate
+exists because that scanner is compiled TypeScript and cannot run
+before the install it would protect.

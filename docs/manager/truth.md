@@ -166,6 +166,17 @@ Rules of this list:
   on this tree. `npm audit` could not run on the build machine (the
   registry audit endpoint is policy-blocked there, 403); CI runs it.
   Rust crates have no license/advisory gate yet. Not pushed.
+- Round 8 batch D, secret scanning: `scripts/scan-secrets.mjs`
+  (`npm run scan:secrets`) scans the tracked tree and all git history
+  (added lines + commit messages) for provider key shapes, JWTs,
+  private-key blocks, bearer tokens and assigned credentials;
+  findings are redacted (file/line/kind/length, never the value) and
+  fixtures are allowlisted by exact value fingerprint in one path.
+  First run: 918 tracked files and 508 commits clean apart from 25
+  allowlisted fixture hits in redaction/scanner/connector tests; no
+  real secret found in tree or history, nothing rewritten. Proof:
+  `tests/scan-secrets.test.ts` (rules, placeholder/label precision,
+  exact allowlist, committed-then-removed secret caught in history).
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
