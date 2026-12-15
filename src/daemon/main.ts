@@ -45,6 +45,7 @@ import { McpRuntime } from "./mcp-runtime.js";
 import { createAuditLog } from "../safety/audit-log.js";
 import { createLimiter } from "../safety/rate-limit.js";
 import { saveSettings } from "./settings-write.js";
+import { jobDoneFrame } from "./notify.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -187,6 +188,13 @@ async function main(): Promise<void> {
           : unavailableDriver("a phone cannot be controlled this way; use computer use on a desktop");
   // Background jobs belong to this machine and this daemon run.
   const processes = new ProcessRegistry();
+  // A job ending is news when it ends, not at the next turn: the app turns
+  // this frame into a desktop notification when the switch is on. The
+  // jobs_finished notice at the next turn stays, for the transcript.
+  processes.onJobEnd((job) => {
+    const frame = jobDoneFrame(ctx.settings, job);
+    if (frame !== null) ctx.control?.broadcast(frame);
+  });
   const tools = [...allTools(), ...contextTools(memory, skills), createProcessTool(processes)];
   // MCP servers are chain config: this node dials them, every instance folds
   // the same list. Unreachable servers are skipped, never fatal.

@@ -1798,6 +1798,27 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
         return;
       }
+      if (kind === "platform_settings") {
+        // The desktop switches: notifications and start-at-login. Synced
+        // like every setting; each device applies them to itself. Without a
+        // value it is a question; with one it is saved and published.
+        const patch: { notifications?: boolean; autostart?: boolean } = {};
+        for (const key of ["notifications", "autostart"] as const) {
+          if (data[key] === undefined) continue;
+          if (typeof data[key] !== "boolean") {
+            reply({ ok: false, error: `${key} must be true or false` });
+            return;
+          }
+          patch[key] = data[key];
+        }
+        if (Object.keys(patch).length > 0) await saveShared(patch);
+        reply({
+          ok: true,
+          notifications: ctx.settings.notifications,
+          autostart: ctx.settings.autostart,
+        });
+        return;
+      }
       if (kind === "skill_approve" || kind === "skill_reject") {
         // The owner's answer to a skill the agent proposed. A yes writes the
         // skill to this device; the env loop carries it to the others.

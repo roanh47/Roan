@@ -25,6 +25,8 @@ const SETTINGS_KEYS = [
   "deviceOnly",
   "theme",
   "computerGrants",
+  "notifications",
+  "autostart",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -51,6 +53,8 @@ export interface SettingsPatch {
   theme?: ThemeSetting;
   /** The whole map; the caller adds or removes one conversation. */
   computerGrants?: Record<string, number>;
+  notifications?: boolean;
+  autostart?: boolean;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -113,6 +117,11 @@ function parsePatch(input: unknown): SettingsPatch {
     if (key === "theme") {
       if (!isThemeSetting(value)) throw new Error("theme must be dark, light or system");
       patch.theme = value;
+      continue;
+    }
+    if (key === "notifications" || key === "autostart") {
+      if (typeof value !== "boolean") throw new Error(`setting ${key} must be a boolean`);
+      patch[key] = value;
       continue;
     }
     if (key === "computerGrants") {

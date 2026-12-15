@@ -8,6 +8,8 @@
 //! the moment the window opens, and stops it when the app exits. Without this
 //! the bundle ships a daemon nobody runs and the window opens onto "connecting".
 
+mod platform;
+
 use tauri::Manager;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -50,6 +52,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![platform::notify])
         .setup(|app| {
             #[cfg(desktop)]
             spawn_daemon(app)?;

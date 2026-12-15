@@ -137,6 +137,15 @@ export interface ReplyFrame {
   data: unknown;
 }
 
+/** The daemon says something ended or is waiting; the app may notify. */
+export interface NotifyFrame {
+  t: "notify";
+  kind: "turn_done" | "job_done" | "approval" | "question";
+  title: string;
+  body: string;
+  session?: string;
+}
+
 export type ServerFrame =
   | HelloFrame
   | EventsFrame
@@ -149,6 +158,7 @@ export type ServerFrame =
   | QueueFrame
   | AskUserFrame
   | JobsFinishedFrame
+  | NotifyFrame
   | ReplyFrame;
 
 /** A question the agent is waiting on; the owner answers it in the app. */
@@ -275,6 +285,8 @@ export interface ChainSnapshot {
     jobs: readonly { id: number; command: string; status: string }[];
     at: number;
   } | null;
+  /** The newest desktop-notification frame from the daemon, with its stamp. */
+  notify: { frame: NotifyFrame; at: number } | null;
   /** Messages queued while a turn runs, for the strip above the composer. */
   queued: {
     session: string;
@@ -444,6 +456,22 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     // A push with nothing valid to say is a broken frame, not an empty notice.
     if (jobs.length === 0) return null;
     return { t: "jobs_finished", jobs };
+  }
+
+  if (value.t === "notify") {
+    const kinds = ["turn_done", "job_done", "approval", "question"] as const;
+    if (!kinds.includes(value.kind as (typeof kinds)[number])) return null;
+    if (typeof value.title !== "string" || value.title.trim() === "") return null;
+    if (typeof value.body !== "string") return null;
+    return {
+      t: "notify",
+      kind: value.kind as NotifyFrame["kind"],
+      title: value.title,
+      body: value.body,
+      ...(typeof value.session === "string" && value.session.length > 0
+        ? { session: value.session }
+        : {}),
+    };
   }
 
   if (value.t === "queue") {
@@ -786,6 +814,7 @@ export class ChainClient {
       activeSession: null,
       ask: null,
       jobsFinished: null,
+      notify: null,
       queued: null,
       stream: null,
       theme: "system",
@@ -1132,6 +1161,11 @@ export class ChainClient {
 
     if (frame.t === "ask_user") {
       this.update({ ask: { id: frame.id, question: frame.question, options: frame.options } });
+      return;
+    }
+
+    if (frame.t === "notify") {
+      this.update({ notify: { frame, at: Date.now() } });
       return;
     }
 

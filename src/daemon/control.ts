@@ -4,6 +4,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { EventStore } from "../chain/store.js";
 import { encodeFrame, PROTOCOL_VERSION, type TransportFrame } from "../protocol/index.js";
 import type { ChainResponse, ControlRequest, DaemonState } from "./control-protocol.js";
+import type { NotifyFrame } from "./notify.js";
 import { createWebHandler, defaultWebDist, isLoopbackAddress, isTailnetAddress } from "./control-http.js";
 
 /** One WebSocket protocol on the shared port. Same shape `ws` hands to `upgrade`. */
@@ -114,6 +115,7 @@ export interface ControlServer {
  */
 export type ControlPush =
   | TransportFrame
+  | NotifyFrame
   | { readonly t: "stream"; readonly session: string | null; readonly kind: "assistant" | "reasoning"; readonly text: string }
   | { readonly t: "queue"; readonly session: string; readonly items: readonly string[] }
   | {

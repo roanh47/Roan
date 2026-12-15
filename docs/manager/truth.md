@@ -93,7 +93,7 @@ Rules of this list:
 | S01 | desktop installers | UNPROVEN | `release.yml` jobs; v0.1.9 assets | never launched on real Windows/macOS |
 | S06 | in-app update check/download | UNPROVEN | `web/src/panels/UpdateCard.tsx:40`; `src/packaging/*.test.ts` | latest == current, no live path walked |
 | S13 | Android service owns the daemon | PROVEN | `src-tauri/android/RoanService.kt`, `src-tauri/android/RoanNode.kt`; soak `local/evidence/soak-3-final-0.1.1.log` | emulator only |
-| S14 | turn-done notification | UNPROVEN | `src-tauri/android/RoanService.kt:70` | no test; old screenshot only |
+| S14 | turn-done notification | UNPROVEN | Android log tail `src-tauri/android/RoanService.kt:70`; desktop `notify` frame `src/daemon/notify.ts`, shell command `src-tauri/src/platform.rs` | native delivery never seen on a real desktop or phone |
 | S17 | Android insets/bars | PROVEN | `MainActivity.kt`; `local/evidence/android-*.png` | emulator only; real phone open |
 | S18 | share-sheet intake | UNPROVEN | `MainActivity.kt`; `src/daemon/main.ts` take_shared | no emulator/device proof |
 | S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/App.tsx` | app wiring untested; no OS scheme (S20) |
@@ -101,7 +101,7 @@ Rules of this list:
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
 | S34 | accessibility | UNPROVEN | aria/role usage; reduced-motion | no a11y test/device pass |
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
-| S44 | job-end notice | PROVEN | `src/daemon/main.ts:1506`; parser `web/src/chain.test.ts` | OS notification still missing |
+| S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | UNPROVEN | `web/src/App.tsx` JobsPanel; `src/daemon/main.ts:3142` | panel/frames untested |
 | S46 | cron schedules fire turns | UNPROVEN | `src/daemon/cron-scheduler.test.ts`; `web/src/App.tsx` SchedulesPanel | no daemon e2e |
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
@@ -195,7 +195,7 @@ Rules of this list:
 | A34 | per-device control-socket credential | `src/daemon/control.ts` token check absent | build |
 | A38 | connector tokens in `secrets/` | `src/connectors/secrets.ts:2` | move to chain env (rule 7/9) |
 | S02 | desktop daemon survives window close | `src-tauri/src/lib.rs:61-68` kills it | decide + implement supervisor |
-| S03 | desktop OS notification when a turn finishes | none | build |
+| S03 | desktop OS notification when a turn finishes | built round 2: daemon `notify` frame (turn/job/approval/question), synced `notifications` setting, web Notification API + Tauri shell-out (`notify-send`/`osascript`/PowerShell toast); tests `src/daemon/notify.test.ts`, `web/src/notifications.test.ts` | native delivery on real Windows/macOS/Linux desktops |
 | S07 | in-app update install/apply | download only `web/src/panels/UpdateCard.tsx:83` | build platform installers |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
 | S10 | installable CLI | no `bin` in `package.json` | later |

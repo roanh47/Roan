@@ -29,6 +29,7 @@ import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
 import { useNowTick } from "./useNowTick.js";
 import { useJobsNotice } from "./useJobsNotice.js";
+import { useNotifications } from "./useNotifications.js";
 import { useShareInbox } from "./useShareInbox.js";
 import { useDeepLink } from "./useDeepLink.js";
 import { useShellTheme } from "./useShellTheme.js";
@@ -278,6 +279,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const sideAnswer = useMemo(() => sideAnswerFor(snapshot.events, side), [side, snapshot.events]);
 
   useJobsNotice(snapshot.jobsFinished, setNotice);
+  useNotifications(snapshot.notify, (session) => {
+    client.selectSession(session);
+    setView("chat");
+  });
 
   // How long the running turn has been silent. Reported, not judged: a
   // reasoning model may think for minutes, so the number is shown and the
