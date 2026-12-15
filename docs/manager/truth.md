@@ -28,6 +28,9 @@ Rules of this list:
 - Local gate on `muse-build` after round 1 (2026-12-15): typecheck, build,
   1,690 unit, 141 source, 6 integration (1 skipped), 183 web, web build,
   ownership check. Baseline before the round: 1,625 unit, 177 web.
+- Local gate on `muse-build` after round 2 (2026-12-15): typecheck, build,
+  1,744 unit, 152 source, 6 integration (1 skipped: conflict semantics),
+  195 web, web build, ownership check. Batches A–D merged; not pushed.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
@@ -361,6 +364,30 @@ evidence until this branch merges and is re-audited:
   conversations with approvals waiting (`pendingApprovalsBySession`),
   so a card neither leaks into another chat nor gets lost. Web tests:
   conversation fold + App DOM (badge shown, card only after switching).
+
+### Round 2 batch D on `muse-build` (2026-12-15)
+
+- Walking tests (`tests/walking-tools.test.ts`, real socket + stub model):
+  MCP server saved by frame contributes its tool to a turn (T37, via
+  deferred `tool_search` load), web_search/web_fetch through the registry
+  (T41), git_status/git_commit frames (T52), provider save/list/pick/remove
+  (M27) and models_list (M26), memory tool + skill frames in a turn
+  (T59/T61), delegate Mini Roan summary (T62), trusted hooks fire and
+  untrusted do not (T63), cron_save/cron_list + jobs_list/job_stop
+  (S45/S46).
+- Bug fixed: `cron_save` accepted jobs `loadCron` would silently drop
+  (missing title/prompt, unreadable schedule); it now refuses with the
+  reason (`cronJobsProblem`).
+- Bug fixed: cron last-run was per-device, so two awake nodes both fired
+  the same job. A firing is now claimed with a `cron_job` chain event
+  before the turn runs and folded by every node; partitioned nodes can
+  still both fire and the chain shows both claims. Two runners on one
+  chain fire once (`src/daemon/cron-runner.test.ts`).
+- Addressed `@node:path` mentions are fetched from that node over the
+  relay (`read_file`, 15 s wait) instead of only being noted; failures
+  note the reason. Two-node relay round trip walked over one chain
+  (`src/daemon/relay.test.ts`): B serves A's read, A's own files are not
+  readable through B, self/non-delegable calls refuse (T67).
 
 ### 1.7 Decision needed: conflict semantics (S50)
 
