@@ -4,7 +4,9 @@
  * TypeScript types disappear at runtime, so everything that crosses a process
  * or network boundary is checked here first. Validators return a fresh,
  * normalised object with only the contract's fields; unknown properties are
- * dropped instead of leaking into the chain.
+ * dropped instead of leaking into the chain. The one exception is the event
+ * envelope: unknown fields there are a newer build's, and the chain
+ * preserves them verbatim rather than erasing them (see chain/store.ts).
  */
 
 import {
@@ -294,7 +296,10 @@ export function validateEvent(value: unknown, path = "event"): Event {
     throw new ProtocolError("invalid_event", `${path}.data`, "must be a JSON value");
   }
 
-  return { v: PROTOCOL_VERSION, chain, seq, id, node, ts, type: type as EventType, data };
+  // Unknown envelope fields ride along verbatim, like an unknown type:
+  // normalising them away would make this validator the place a newer
+  // build's field silently dies. Validated fields are re-stated last.
+  return { ...record, v: PROTOCOL_VERSION, chain, seq, id, node, ts, type: type as EventType, data };
 }
 
 function validateHelloFrame(value: unknown, path: string): HelloFrame {

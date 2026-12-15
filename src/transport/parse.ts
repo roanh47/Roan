@@ -44,7 +44,12 @@ export function parseEvent(value: unknown): Event | null {
   if (typeof ts !== "number" || !Number.isSafeInteger(ts) || ts < 0 || ts > MAX_TS) return null;
   if (!("data" in value)) return null;
 
-  return { v: PROTOCOL_VERSION, chain, seq, id, node, ts, type, data: value["data"] };
+  // Unknown envelope fields ride along verbatim: a newer peer may write a
+  // field this build does not know, and rebuilding the event from only the
+  // known fields would silently erase it for every node downstream. The
+  // known fields are re-stated after the spread so the validated values
+  // are the ones that count.
+  return { ...value, v: PROTOCOL_VERSION, chain, seq, id, node, ts, type, data: value["data"] };
 }
 
 function eventList(value: unknown, maxEvents: number): Event[] | null {

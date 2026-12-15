@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 
 import { normalizeImages } from "./attachments.js";
 import { writeFileAtomicSync } from "./atomic-file.js";
@@ -265,5 +266,59 @@ test("a disk that fills mid-batch keeps the chain whole and readable", (t) => {
     assert.equal(store.read("c", 1, head).length, head, "everything durable reads back");
   } finally {
     store.close();
+  }
+});
+
+test("unknown envelope fields are preserved, and old database files gain the column", () => {
+  const store = EventStore.open(":memory:");
+  const kept = store.append("c", {
+    id: "future-1",
+    node: "newer-device",
+    type: "message",
+    data: { text: "hi" },
+    origin: "future-build",
+    sig: "deadbeef",
+  });
+  assert.equal(kept["origin"], "future-build", "the append result carries the field");
+  const read = store.read("c", 1, 1)[0];
+  assert.equal(read?.["origin"], "future-build", "and so does a later read");
+  assert.equal(read?.["sig"], "deadbeef");
+  store.close();
+
+  // A database file written before `extra` existed: no column, one row.
+  // Opening it must migrate in place, keep the row, and accept new fields.
+  const dir = mkdtempSync(join(tmpdir(), "roan-store-old-"));
+  const dbPath = join(dir, "chain.db");
+  try {
+    const old = new DatabaseSync(dbPath);
+    old.exec(
+      "CREATE TABLE events (chain TEXT NOT NULL, seq INTEGER NOT NULL, id TEXT NOT NULL, " +
+        "node TEXT NOT NULL, ts INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, " +
+        "PRIMARY KEY (chain, seq), UNIQUE (chain, id)) STRICT",
+    );
+    old
+      .prepare("INSERT INTO events VALUES ('c', 1, 'old-1', 'n', 1, 'message', '{\"text\":\"old\"}')")
+      .run();
+    old.close();
+
+    const migrated = EventStore.open(dbPath);
+    try {
+      assert.equal(migrated.head("c"), 1, "the old row survived the migration");
+      assert.equal(migrated.read("c", 1, 1)[0]?.id, "old-1");
+      const added = migrated.append("c", {
+        id: "new-1",
+        node: "n",
+        type: "message",
+        data: null,
+        origin: "future-build",
+      });
+      assert.equal(added.seq, 2);
+      assert.equal(migrated.read("c", 2, 1)[0]?.["origin"], "future-build");
+      assert.deepEqual(migrated.integrity(), []);
+    } finally {
+      migrated.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
