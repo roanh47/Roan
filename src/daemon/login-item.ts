@@ -55,9 +55,15 @@ function platformOf(options: LoginItemOptions): LoginPlatform {
     : "other";
 }
 
-/** The compiled daemon entry beside this module: `dist/daemon/main.js`. */
+/** The compiled daemon entry beside this module: `dist/daemon/main.js`.
+ * In the SEA sidecar `import.meta.url` is not a file URL, so fall back to
+ * the running executable itself — that is the daemon. */
 function defaultEntry(): string {
-  return fileURLToPath(new URL("./main.js", import.meta.url));
+  try {
+    return fileURLToPath(new URL("./main.js", import.meta.url));
+  } catch {
+    return process.execPath;
+  }
 }
 
 /** The app when the shell named it, else this daemon under its own node. */
@@ -133,7 +139,7 @@ export async function applyLoginItem(
 ): Promise<LoginItemResult> {
   const platform = platformOf(options);
   const home = options.home ?? homedir();
-  const target = options.target ?? defaultLoginTarget();
+  const target = enabled ? (options.target ?? defaultLoginTarget()) : [];
   if (platform === "other") {
     return { supported: false, enabled: false, detail: "no login to start at on this platform" };
   }

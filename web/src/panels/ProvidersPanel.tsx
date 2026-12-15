@@ -7,6 +7,7 @@ interface Preset {
   label: string;
   baseUrl: string;
   keyHint: string;
+  keyOptional?: boolean;
 }
 
 interface Account {
@@ -72,7 +73,8 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
 
   async function saveKey(account: Account): Promise<void> {
     const key = keyDrafts[account.id] ?? "";
-    if (key.trim().length === 0) {
+    const keyOptional = presets.some((preset) => preset.id === account.preset && preset.keyOptional === true);
+    if (key.trim().length === 0 && !keyOptional) {
       setStatus("paste a key first");
       return;
     }
@@ -106,7 +108,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
   }
 
   async function addPreset(preset: Preset, key: string): Promise<void> {
-    if (key.trim().length === 0) {
+    if (key.trim().length === 0 && preset.keyOptional !== true) {
       setStatus(`paste the ${preset.label} key first`);
       return;
     }

@@ -68,6 +68,7 @@ describe("presetsFromCatalog", () => {
     assert.equal(byId.get("lmstudio")?.baseUrl, "http://127.0.0.1:1234/v1");
     assert.equal(byId.get("ollama")?.baseUrl, "http://127.0.0.1:11434/v1");
     assert.equal(byId.get("ollama")?.keyHint, "no key needed");
+    for (const id of ["lmstudio", "ollama", "vllm"]) assert.equal(byId.get(id)?.keyOptional, true, id);
     assert.equal(byId.get("vllm")?.baseUrl, "http://127.0.0.1:8000/v1");
     // They survive the catalogue merge even when the catalogue knows neither.
     const merged = presetsFromCatalog(catalog({}));

@@ -72,15 +72,11 @@ account actually has, or check the network, then send again. See
 
 If you already run a model on your own machine — LM Studio, Ollama, or
 vLLM — Roan can use it, with no key and no per-token cost. On
-**Models & keys**, tap **Custom provider (URL + key)** and fill in:
-
-- **Name, e.g. My server** — anything, for example `Ollama`.
-- The server's address, ending in `/v1`: `http://127.0.0.1:11434/v1` for
-  Ollama, `http://127.0.0.1:1234/v1` for LM Studio,
-  `http://127.0.0.1:8000/v1` for vLLM (their default ports; use yours if
-  you changed them).
-- **API key (empty for a local server)** — leave it empty unless you
-  started the server with a key.
+**Models & keys**, tap **LM Studio (this machine)**,
+**Ollama (this machine)**, or **vLLM (this machine)** and add it with the
+key field empty, unless you started the server with a key. For a server
+on another port, use **Custom provider (URL + key)** with its address
+ending in `/v1` and an empty key.
 
 Tap **Add**, then pick the model in **Select a model**. The model server
 must be running and have a model loaded before Roan can answer.

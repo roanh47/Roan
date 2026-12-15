@@ -31,6 +31,8 @@ export interface Preset {
   readonly label: string;
   readonly baseUrl: string;
   readonly keyHint: string;
+  /** Local servers that run without a key: an empty key is a real answer. */
+  readonly keyOptional?: boolean;
 }
 
 /**
@@ -51,9 +53,9 @@ export const PRESETS: readonly Preset[] = [
   { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", keyHint: "sk-or-…" },
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", keyHint: "sk-…" },
   { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", keyHint: "xai-…" },
-  { id: "lmstudio", label: "LM Studio (this machine)", baseUrl: "http://127.0.0.1:1234/v1", keyHint: "no key needed" },
-  { id: "ollama", label: "Ollama (this machine)", baseUrl: "http://127.0.0.1:11434/v1", keyHint: "no key needed" },
-  { id: "vllm", label: "vLLM (this machine)", baseUrl: "http://127.0.0.1:8000/v1", keyHint: "no key needed, unless vLLM was started with one" },
+  { id: "lmstudio", label: "LM Studio (this machine)", baseUrl: "http://127.0.0.1:1234/v1", keyHint: "no key needed", keyOptional: true },
+  { id: "ollama", label: "Ollama (this machine)", baseUrl: "http://127.0.0.1:11434/v1", keyHint: "no key needed", keyOptional: true },
+  { id: "vllm", label: "vLLM (this machine)", baseUrl: "http://127.0.0.1:8000/v1", keyHint: "no key needed, unless vLLM was started with one", keyOptional: true },
 ];
 
 function keyHintFromEnv(env: readonly string[]): string {
@@ -78,6 +80,7 @@ export function presetsFromCatalog(catalog: Catalog): Preset[] {
       label: known?.label ?? entry.name,
       baseUrl: known?.baseUrl ?? api,
       keyHint: known?.keyHint ?? keyHintFromEnv(entry.env),
+      ...(known?.keyOptional === true ? { keyOptional: true } : {}),
     });
   }
   for (const preset of PRESETS) {

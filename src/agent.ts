@@ -544,6 +544,7 @@ export class Agent {
                 `tool arguments for ${call.function.name} must be a JSON object; send {"key": value} pairs`,
               );
             }
+            const args = parsed as Record<string, unknown>;
             const ctx: ToolContext = { cwd: this.opts.cwd, signal: this.opts.signal };
             output = await tool.run(args, ctx);
             // An app document is the owner's, never the model's: fetch
