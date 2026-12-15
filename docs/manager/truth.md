@@ -50,6 +50,15 @@ Rules of this list:
   import, MCP resources/prompts, chart rendering, permission-mode presets.
   Inbound webhook frames are `webhook_inbound_*` (the outbound config kept
   `webhook_config_*`/`webhook_secret_*`).
+- Round 5 batch B on `r5-b` (2026-12-15, onboarding for laptop+phone, no
+  server): setup guide (model → second device → first message) derived
+  from synced state with a synced dismissal, gated create/join with join
+  recovery, pairing timeout/recovery, no-peers guidance, empty-state
+  setup hint, and provider error recovery wording (bad key, missing
+  model, unreachable — unreachable stays retryable, fixing Anthropic's
+  non-retryable wrap). Gate: typecheck, build, 1,476 unit, 170 source,
+  331 web, web build, ownership check (681 files). Not pushed. Real
+  first run on a phone/laptop and a real school network unverified.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
