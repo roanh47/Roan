@@ -20,6 +20,7 @@ const DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 const DEFAULT_MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 5_000;
 const DEFAULT_MAX_EVENTS_PER_FRAME = 1_000;
+const DEFAULT_MAX_CONNECTIONS = 64;
 const SHUTDOWN_GRACE_MS = 2_000;
 /** A device command is one read-only allowlisted program; it may not hang. */
 const DEVICE_COMMAND_TIMEOUT_MS = 10_000;
@@ -185,6 +186,8 @@ export interface PeerServerOptions {
   maxBufferedBytes?: number;
   handshakeTimeoutMs?: number;
   maxEventsPerFrame?: number;
+  /** Sockets held at once, authenticated or not. Default 64. */
+  maxConnections?: number;
   onPeer?: (peer: Peer, hello: HelloFrame) => void;
   onFrame?: (peer: Peer, frame: Frame) => void;
   onPeerClose?: (peerId: string) => void;
@@ -265,7 +268,16 @@ export function startPeerServer(options: PeerServerOptions): Promise<PeerServer>
   function handleConnection(socket: WebSocket, request: IncomingMessage): void {
     const id = `${options.node}-${++counter}`;
     const remoteAddress = request.socket.remoteAddress;
+    if (sockets.size >= (options.maxConnections ?? DEFAULT_MAX_CONNECTIONS)) {
+      logger.log("warn", `refused ${remoteAddress ?? "unknown"}: too many peer connections`);
+      socket.close(1013, "too many connections");
+      return;
+    }
 
+    // Counted from arrival, not from authentication: the cap is what
+    // bounds unauthenticated sockets too.
+    sockets.set(id, socket);
+    socket.once("close", () => sockets.delete(id));
     socket.on("error", (error: Error) => {
       logger.log("warn", `socket error on ${id}: ${error.message}`);
     });
@@ -278,7 +290,6 @@ export function startPeerServer(options: PeerServerOptions): Promise<PeerServer>
     }
 
     const peer = new PeerConnection(id, remoteAddress, socket, logger, maxBuffered);
-    sockets.set(id, socket);
 
     let handshaken = false;
     const timer = setTimeout(() => {

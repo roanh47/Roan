@@ -262,6 +262,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
   });
   const wss = new WebSocketServer({
     noServer: true,
+    // Attachments cap at ~6.4M chars of image data plus text; 16 MiB is
+    // generous headroom and stops one frame from buffering unboundedly
+    // (the ws default is 100 MiB).
+    maxPayload: 16 * 1024 * 1024,
     // The app offers ["roan-control", <token>]; selecting the named
     // protocol is what lets a browser complete the handshake at all.
     handleProtocols: (protocols) => (protocols.has(CONTROL_SUBPROTOCOL) ? CONTROL_SUBPROTOCOL : false),
@@ -327,11 +331,20 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     }
     const chunks: Buffer[] = [];
     let size = 0;
+    let refused = false;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size <= 4096) chunks.push(chunk);
+      else if (!refused) {
+        // Answer and cut the upload off now; waiting for "end" lets a
+        // sender stream forever into a route that already said no.
+        refused = true;
+        answer(413, { ok: false, error: "code too large" });
+        req.destroy();
+      }
     });
     req.on("end", () => {
+      if (refused) return;
       if (size > 4096) {
         answer(413, { ok: false, error: "code too large" });
         return;
@@ -390,11 +403,20 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     }
     const chunks: Buffer[] = [];
     let size = 0;
+    let refused = false;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size <= 8192) chunks.push(chunk);
+      else if (!refused) {
+        // Answer and cut the upload off now; waiting for "end" lets a
+        // sender stream forever into a route that already said no.
+        refused = true;
+        answer(413, { ok: false, error: "link too large" });
+        req.destroy();
+      }
     });
     req.on("end", () => {
+      if (refused) return;
       if (size > 8192) {
         answer(413, { ok: false, error: "link too large" });
         return;

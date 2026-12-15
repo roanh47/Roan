@@ -366,6 +366,18 @@ also asked on the asking node, where the owner is.
 | health + diagnostics | `src/daemon/health.ts`, `diagnostics.ts` | `doctor`/`health` request, About screen |
 | provider key scrub | `src/providers/{anthropic,google}.ts` | their own error paths |
 
+**Payload bounds (round 5 re-audit).** Every unauthenticated or
+peer-facing surface has a finite cap that is enforced while reading,
+not after: control-socket frames 16 MiB (`maxPayload`), `/pair` and
+`/instance/link` bodies cut off at their caps with a 413 as soon as
+they cross, inbound webhook bodies likewise at 64 KiB, peer sockets
+capped at 64 connections counted from arrival (before auth), env
+snapshots capped at 20,000 entries / 128 MiB total on top of the
+per-entry cap, MCP answers at 4 MiB with redirects refused and a
+sign-in token never sent over plaintext http off loopback, hook
+output kept as a bounded tail, and the pairing failure map swept so
+attacker-chosen source addresses cannot grow it without bound.
+
 **Written and tested, but no caller that a turn reaches:**
 
 | Piece | File | Called by |

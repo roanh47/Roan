@@ -67,11 +67,21 @@ export function createInboundWebhook(
     }
     const chunks: Buffer[] = [];
     let size = 0;
+    let refused = false;
     req.on("data", (chunk: Buffer) => {
       size += chunk.length;
       if (size <= DEFAULT_MAX_BODY_BYTES) chunks.push(chunk);
+      else if (!refused) {
+        // This route is reachable without the control credential, so an
+        // oversized body is cut off as soon as it crosses the cap instead
+        // of being drained to its end first.
+        refused = true;
+        answer(res, 413, { ok: false, error: "body_too_large" });
+        req.destroy();
+      }
     });
     req.on("end", () => {
+      if (refused) return;
       void (async () => {
         const secret = await loadInboundSecret(ctx.paths.home);
         if (secret === null) {

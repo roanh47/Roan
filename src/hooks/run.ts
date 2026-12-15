@@ -63,12 +63,13 @@ function runOne(
       }
       child.kill("SIGKILL");
     }, timeoutMs);
-    child.stdout.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
-    child.stderr.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-    });
+    // Keep only the tail as it arrives: a hook printing forever must not
+    // grow daemon memory until the timeout (the result keeps 2000 chars).
+    const keep = (chunk: Buffer): void => {
+      output = (output + chunk.toString("utf8")).slice(-8192);
+    };
+    child.stdout.on("data", keep);
+    child.stderr.on("data", keep);
     child.on("error", () => {
       clearTimeout(timer);
       resolve({ command, exitCode: -1, output: "could not start" });

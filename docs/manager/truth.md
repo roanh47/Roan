@@ -69,7 +69,11 @@ Rules of this list:
   Host gate on credential injection and `/log`, origin scheme check,
   `/healthz` path leak removed, dist symlink confinement, loose
   control-token/identity modes tightened on adoption. Proof:
-  `src/daemon/control-http.test.ts`, `control-auth.test.ts`.
+  `src/daemon/control-http.test.ts`, `control-auth.test.ts`. Payload
+  bounds: control frames 16 MiB, early 413 body cutoffs on `/pair`,
+  `/instance/link`, `/webhook`, 64 peer connections, env snapshot
+  entry/total caps, MCP 4 MiB answers + no redirect + no token over
+  plaintext http off loopback, bounded hook output and pairing map.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

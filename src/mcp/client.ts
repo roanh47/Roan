@@ -15,6 +15,37 @@ import { mcpSurface, type McpPrompt, type McpResource } from "./resources.js";
 
 const PROTOCOL_VERSION = "2025-06-18";
 const CALL_TIMEOUT_MS = 20_000;
+/** One RPC answer may not buffer without bound in daemon memory. */
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Where a sign-in token may be sent. The server URL is synced config, so
+ * a token must never ride plaintext http to a non-loopback host, and a
+ * URL with embedded credentials is refused outright. Tokenless http
+ * stays allowed: local MCP servers are commonly plain http, and with
+ * no token there is no secret to leak (the config is the owner's).
+ */
+export function assertMcpUrl(raw: string, hasToken: boolean): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(`MCP server url is not a valid URL: ${raw}`);
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("MCP server url must not carry credentials");
+  }
+  const host = url.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  const loopback = host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
+  if (url.protocol === "https:") return url.toString();
+  if (url.protocol === "http:" && (!hasToken || loopback)) return url.toString();
+  if (url.protocol === "http:") {
+    throw new Error(
+      "refusing to send the MCP sign-in token over plain http to a non-loopback host; use https",
+    );
+  }
+  throw new Error(`MCP server url scheme ${url.protocol} is not supported`);
+}
 
 /** JSON-RPC body for one request; the id is per-connection. */
 function rpc(id: number, method: string, params?: unknown): string {
@@ -101,12 +132,18 @@ async function httpRpc(url: string, body: string, link: HttpLink): Promise<strin
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CALL_TIMEOUT_MS);
   try {
-    const response = await fetch(url, {
+    const response = await fetch(assertMcpUrl(url, link.token !== null && link.token.length > 0), {
       method: "POST",
       headers: mcpHeaders(link),
       body,
       signal: controller.signal,
+      // A redirect would re-POST the call (and, same-origin, the token)
+      // to a place the config never named.
+      redirect: "manual",
     });
+    if (response.status >= 300 && response.status < 400) {
+      throw new Error("the MCP server answered with a redirect, which is not followed");
+    }
     const opened = response.headers.get("mcp-session-id");
     if (opened !== null && opened.length > 0) link.session = opened;
     // A refused sign-in must read as that, not as "no answer".
@@ -117,7 +154,21 @@ async function httpRpc(url: string, body: string, link: HttpLink): Promise<strin
           : "the server refused the token; check it on Settings → Connections",
       );
     }
-    return await response.text();
+    if (response.body === null) return "";
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let seen = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      seen += value.byteLength;
+      if (seen > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("the MCP server answer is too large");
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks).toString("utf8");
   } finally {
     clearTimeout(timer);
   }
@@ -223,6 +274,11 @@ async function stdioSender(command: string): Promise<(body: string) => Promise<s
   let waiter: ((line: string) => void) | null = null;
   child.stdout.on("data", (chunk: Buffer) => {
     buffer += chunk.toString("utf8");
+    if (buffer.length > MAX_RESPONSE_BYTES) {
+      // A server that never ends its line may not grow this without bound.
+      buffer = "";
+      child.kill("SIGKILL");
+    }
     const newline = buffer.indexOf("\n");
     if (newline >= 0 && waiter !== null) {
       const line = buffer.slice(0, newline);
