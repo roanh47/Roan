@@ -526,6 +526,14 @@ cheap, else option 1. Not implemented; needs the owner's call.
   code, rate limit, foreign origin, log hygiene), web pairing +
   PairingCard tests. Unverified on a real tailnet browser/phone.
 
+- Gate on this branch: root typecheck + build + cli/sdk typecheck
+  clean, 1,351 unit tests, 140 source tests, 6 integration (1
+  skipped), web 202 tests + production build, ownership check clean
+  (596 files in scope). Net diff vs `muse-build` is roughly
+  -16,800 lines. Rust shell changes (single-instance gate) are
+  uncompiled here — no cargo toolchain on this machine — and the
+  release workflow changes are unproven until a real release run.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).

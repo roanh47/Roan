@@ -76,7 +76,7 @@ export function ConnectionBanner({ status, reason, onRetry, onPairCode }: Connec
           />
           <button
             type="button"
-            className="connbanner__retry"
+            className="connbanner__pair"
             disabled={code.trim().length === 0}
             onClick={() => onPairCode(code.trim())}
           >

@@ -11,11 +11,14 @@ import { fileURLToPath } from "node:url";
  * the wrong one and file bugs about a build we never tested.
  *
  * So this suite pins the whole chain, not just the final list:
- *   1. every build job uploads exactly one artifact, with an exact path;
+ *   1. every build job uploads one artifact: its installer plus, on
+ *      desktop, the signed updater artifact and signature, exact paths;
  *   2. the release job consumes exactly those four artifacts;
- *   3. the release publishes exactly four files, by exact name;
- *   4. the publish list contains no globs, so a new bundler output cannot
- *      silently join the release;
+ *   3. the release publishes the four installers plus the updater
+ *      feed (latest.json) and the signed artifacts it points at;
+ *   4. publishing globs only the pruned release directory, whose
+ *      allow-list step deleted everything else first, so a new
+ *      bundler output cannot silently join the release;
  *   5. the asset names all carry APP_VERSION, and that version agrees with
  *      tauri.conf.json and package.json — the three move together.
  *
@@ -203,10 +206,25 @@ const VERSION_EXPR = "${{ env.APP_VERSION }}";
 
 /** The four release files, keyed by the job that builds each one. */
 const EXPECTED = {
-  windows: { artifact: "windows-x64", file: `Roan-${VERSION_EXPR}-x64.msi` },
-  macos: { artifact: "macos-arm64", file: `Roan-${VERSION_EXPR}-arm64.dmg` },
-  linux: { artifact: "linux-x86_64", file: `Roan-${VERSION_EXPR}-x86_64.AppImage` },
-  android: { artifact: "android-apk", file: `Roan-${VERSION_EXPR}.apk` },
+  windows: {
+    artifact: "windows-x64",
+    file: `Roan-${VERSION_EXPR}-x64.msi`,
+    extra: [`Roan-${VERSION_EXPR}-x64.msi.sig`],
+  },
+  macos: {
+    artifact: "macos-arm64",
+    file: `Roan-${VERSION_EXPR}-arm64.dmg`,
+    extra: [
+      `Roan-${VERSION_EXPR}-arm64.app.tar.gz`,
+      `Roan-${VERSION_EXPR}-arm64.app.tar.gz.sig`,
+    ],
+  },
+  linux: {
+    artifact: "linux-x86_64",
+    file: `Roan-${VERSION_EXPR}-x86_64.AppImage`,
+    extra: [`Roan-${VERSION_EXPR}-x86_64.AppImage.sig`],
+  },
+  android: { artifact: "android-apk", file: `Roan-${VERSION_EXPR}.apk`, extra: [] },
 } as const;
 
 const EXPECTED_FILES = BUILD_JOBS.map((job) => EXPECTED[job].file);
@@ -248,18 +266,24 @@ test("the workflow has exactly the four build jobs and one release job", () => {
   );
 });
 
-test("each platform job uploads exactly one artifact with an exact, non-glob path", () => {
+test("each platform job uploads its installer and signed updater files, exact paths", () => {
   for (const jobName of BUILD_JOBS) {
     const uploads = uploadSteps(workflow.jobs[jobName]);
     assert.equal(uploads.length, 1, `${jobName} must upload exactly one artifact`);
 
     const upload = uploads[0]!;
     assert.equal(upload.with?.name, EXPECTED[jobName].artifact, `${jobName} artifact name`);
-    assert.equal(upload.with?.path, `out/${EXPECTED[jobName].file}`, `${jobName} artifact path`);
+    const paths = lines(upload.with?.path);
+    assert.deepEqual(
+      paths,
+      [EXPECTED[jobName].file, ...EXPECTED[jobName].extra].map((file) => `out/${file}`),
+      `${jobName} artifact paths`,
+    );
     assert.equal(upload.with?.["if-no-files-found"], "error", `${jobName} must fail when empty`);
 
-    const path = String(upload.with?.path);
-    assert.doesNotMatch(path, /[*?[\]]/, `${jobName} artifact path must not use globs`);
+    for (const path of paths) {
+      assert.doesNotMatch(path, /[*?[\]]/, `${jobName} artifact path must not use globs`);
+    }
   }
 });
 
@@ -287,26 +311,21 @@ test("the release job depends on all four builds and downloads them merged", () 
   assert.equal(download.with?.path, "release");
 });
 
-test("the published release lists exactly the four files and nothing else", () => {
+test("the published release is the pruned directory plus the generated feed", () => {
   const create = steps(workflow.jobs.release).find(
     (step) => typeof step.uses === "string" && step.uses.startsWith("softprops/action-gh-release@"),
   );
   assert.ok(create, "release must publish via softprops/action-gh-release");
-
   assert.equal(create.with?.fail_on_unmatched_files, true, "a missing file must fail the release");
-
-  const files = lines(create.with?.files);
-  assert.equal(files.length, 4, "exactly four files may be published");
-  assert.deepEqual(files, EXPECTED_FILES.map((file) => `release/${file}`));
-  assert.deepEqual(
-    [...files].sort(),
-    [...EXPECTED_FILES].sort().map((file) => `release/${file}`),
-    "no duplicates",
+  // The glob is over the pruned directory only: the cleanup step's
+  // allow-list (pinned below) is what decides the contents, and the
+  // feed is generated into that same directory before publishing.
+  assert.deepEqual(lines(create.with?.files), ["release/*"]);
+  const cleanup = steps(workflow.jobs.release).find(
+    (step) => typeof step.run === "string" && step.run.includes("make-latest-json"),
   );
-
-  for (const file of files) {
-    assert.doesNotMatch(file, /[*?[\]]/, `published paths must be exact names, not globs: ${file}`);
-  }
+  assert.ok(cleanup, "release must generate latest.json from the signed artifacts");
+  assert.match(String(cleanup.run), /make-latest-json\.mjs --version/);
 });
 
 test("a cleanup step strips anything that is not one of the four files", () => {
