@@ -203,6 +203,16 @@ Rules of this list:
   and idempotently, session totals commute/split, the status line
   parses back. Bug fixed: a negative token count priced as negative
   USD; bad counts now count as zero, as in `src/usage.ts`.
+  QR encoder (`web/src/qr.property.test.ts`, `web/src/qr-codewords.property.test.ts`): smallest fitting
+  version and exact version boundaries to 40-M (2331 bytes),
+  spec-placed finder/timing/dark module, format and version
+  information decoding as valid BCH at EC level M, determinism,
+  injectivity, padded data codewords decoding back to the payload,
+  and deinterleaved Reed-Solomon blocks with zero syndromes. No QR
+  bug found; a real phone camera scan remains unverified. Gate on
+  `r9-a`: typecheck (root + web), build, 1,790 unit (31 new property
+  tests, ~13,800 seeded cases), QR web suites, walking invites/cron,
+  ownership (812 files), docs check. Not pushed.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
