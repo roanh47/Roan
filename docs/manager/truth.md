@@ -182,7 +182,7 @@ Rules of this list:
 | T18 | auto-lint/auto-test after edits | none | later |
 | T19 | ignore-file support | `src/tools/glob.ts:13` hardcodes | build `.gitignore` honour |
 | T20 | read-only file sets | none | later |
-| T22 | default-ask posture on a fresh home | `src/chain/gates.ts:22` `ask:false`; no policy file written | decide: warn-and-open or ask-by-default |
+| T22 | default-ask posture on a fresh home | presets built round 4 (`src/tools/permission-mode.ts`): Ask / Accept-edits / Open over tool rules+guard, synced `permissionMode`, Settings → Permissions + titlebar indicator, dangerous shell asks in all modes; default stays Open (today's behaviour) | whether the fresh-home default should change from Open is still Roan's call |
 | T23 | per-project trust | none | later |
 | T24 | home-file write protection | `src/context/places.ts:29` prompt only | enforce in file tools |
 | T25 | relayed call re-checked on the executor | `src/daemon/relay.ts:81` raw | build (pairs with rule 5) |

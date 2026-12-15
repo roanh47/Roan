@@ -119,6 +119,7 @@ export async function startWalkingDaemon(
       computerGrants: options.computerGrants ?? {},
       voice: DEFAULT_VOICE_SETTINGS,
       toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
+      permissionMode: "open",
     },
     session: {
       identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },

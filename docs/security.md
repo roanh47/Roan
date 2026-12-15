@@ -297,9 +297,17 @@ the allowlist is not a path guard, and it does not consult `policy.ts`. Its
 `run_shell` line. Only the `deny` verdict acts: the call becomes an approval
 card that states the reason, the owner may still say yes (it is their machine),
 and that yes is recorded as `once` — never learned for `run_shell` as a whole.
+The permission preset (Settings → Permissions, synced `permissionMode`)
+layers over the per-tool rules: `open` (the default, today's behaviour),
+`accept-edits` (file edits free, everything else that changes something
+asks), and `ask` (edits ask too). Read-only tools never ask because of the
+mode, a learned allow still silences a tool, and an explicit ask rule still
+asks. No mode silences the guard's own reasons — a dangerous shell line
+asks in all three, by design; there is no bypass variant.
+
 With nobody answering, the call is refused after three minutes. The `ask` and
 `allow` verdicts are not used: an ordinary command runs as before, and whether
-`run_shell` asks at all is still the chain's `tool_rule`.
+`run_shell` asks at all is the chain's `tool_rule` plus the permission preset.
 
 **Relayed calls are covered too:** a `run_shell` that arrives from a peer as a
 `tool_req` is re-checked on the executor through the same guard (policy,

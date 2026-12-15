@@ -30,6 +30,7 @@ import { PlatformCard } from "../panels/PlatformCard.js";
 import { PairingCard } from "../panels/PairingCard.js";
 import { WebhookCard } from "../panels/WebhookCard.js";
 import { RestoreCard } from "../panels/RestoreCard.js";
+import { PermissionModeCard } from "../panels/PermissionModeCard.js";
 import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
@@ -162,6 +163,8 @@ export function SettingsView({
           <PlatformCard client={client} />
           <WebAccessCard client={client} />
         </>
+      ) : page === "permissions" ? (
+        <PermissionModeCard client={client} current={snapshot.permissionMode} />
       ) : page === "webhooks" ? (
         <WebhookCard client={client} />
       ) : page === "storage" ? (

@@ -60,6 +60,7 @@ test("two runners on one chain fire a due job once between them", async () => {
           sttApiKey: "",
         },
         toolRateLimit: { limit: 300, windowSeconds: 60, burst: 60 },
+        permissionMode: "open",
       },
       session: {
         identity: { nodeId, chainId: "chain-cron", token: "t", createdAt: new Date().toISOString() },

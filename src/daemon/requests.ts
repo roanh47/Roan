@@ -50,6 +50,7 @@ import { inboundWebhookStatus, removeInboundSecret, setInboundSecret } from "../
 import { restoreChainBackup } from "./restore.js";
 import { importSession, parseSessionImport } from "../chain/import-session.js";
 import { homedir } from "node:os";
+import { isPermissionMode } from "../tools/permission-mode.js";
 import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
 import { hashContent, scanWorkspace } from "../workspace/scan.js";
 import { randomUUID as uuid } from "node:crypto";
@@ -2119,6 +2120,22 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }).catch(() => undefined);
         }
         reply({ ok: true, effort: ctx.settings.effort });
+        return;
+      }
+      if (kind === "permission_mode") {
+        // The preset is a synced setting: saveShared publishes it, and the
+        // state frame carries it to every screen's indicator.
+        if (data["mode"] === undefined) {
+          reply({ ok: true, mode: ctx.settings.permissionMode });
+          return;
+        }
+        if (!isPermissionMode(data["mode"])) {
+          reply({ ok: false, error: "mode must be ask, accept-edits or open" });
+          return;
+        }
+        await saveShared({ permissionMode: data["mode"] });
+        ctx.control?.sendState();
+        reply({ ok: true, mode: ctx.settings.permissionMode });
         return;
       }
       if (kind === "plan_mode") {

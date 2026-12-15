@@ -120,6 +120,7 @@ export function createDaemonState(ctx: DaemonContext): {
       model: ctx.settings.model,
       provider: ctx.settings.provider,
       theme: ctx.settings.theme,
+      permissionMode: ctx.settings.permissionMode,
       onboarding: current === null,
       sessions:
         index === null

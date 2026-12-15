@@ -27,6 +27,7 @@ export type SettingsPage =
   | "plugins"
   | "devices"
   | "storage"
+  | "permissions"
   | "webhooks"
   | "about";
 
@@ -39,6 +40,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["commands", "Commands", "your own slash commands"],
   ["agent", "Agent", "tools, skills and MCP servers"],
   ["tools", "Tools & rules", "on or off, ask first, MCP servers"],
+  ["permissions", "Permissions", "ask, accept edits, or open"],
   ["hooks", "Hooks", "shell commands at turn moments; trust per device"],
   ["plugins", "Plugins", "what loaded on this device, and what failed"],
   ["workspace", "Workspace", "files shared across devices"],

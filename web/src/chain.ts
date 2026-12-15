@@ -84,6 +84,7 @@ export interface DaemonStateFrame {
     model?: string;
     provider?: string;
     theme?: "dark" | "light" | "system";
+    permissionMode?: "ask" | "accept-edits" | "open";
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
@@ -269,6 +270,8 @@ export interface ChainSnapshot {
   connectionIssue: "auth" | null;
   /** How the app looks: dark, light or system. */
   theme: "dark" | "light" | "system";
+  /** Permission preset over the tool rules; open is the default. */
+  permissionMode: "ask" | "accept-edits" | "open";
   /** The model this device answers with. */
   model?: string;
   /** The provider that model belongs to, as the daemon configured it. */
@@ -591,6 +594,10 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const provider = typeof data.provider === "string" ? data.provider : undefined;
     const theme =
       data.theme === "dark" || data.theme === "light" || data.theme === "system" ? data.theme : undefined;
+    const permissionMode =
+      data.permissionMode === "ask" || data.permissionMode === "accept-edits" || data.permissionMode === "open"
+        ? data.permissionMode
+        : undefined;
     const rawSync = data.sync;
     const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
     const syncPeers = Array.isArray(rawPeers)
@@ -662,6 +669,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(model !== undefined ? { model } : {}),
         ...(provider !== undefined ? { provider } : {}),
         ...(theme !== undefined ? { theme } : {}),
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
         activeSession,
       },
     };
@@ -862,6 +870,7 @@ export class ChainClient {
       queued: null,
       stream: null,
       theme: "system",
+      permissionMode: "open",
     };
   }
 
@@ -1256,6 +1265,7 @@ export class ChainClient {
         ...(frame.data.model !== undefined ? { model: frame.data.model } : {}),
         ...(frame.data.provider !== undefined ? { provider: frame.data.provider } : {}),
         ...(frame.data.theme !== undefined ? { theme: frame.data.theme } : {}),
+        ...(frame.data.permissionMode !== undefined ? { permissionMode: frame.data.permissionMode } : {}),
         // Follow the daemon's newest session only when this device has not
         // chosen one itself.
         ...(this.snapshot.activeSession === null && frame.data.activeSession

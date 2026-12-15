@@ -45,6 +45,7 @@ import { readFile as readFileAsync } from "node:fs/promises";
 import { runHooks, type HookConfig } from "../hooks/run.js";
 import { hooksStatus, loadTrustedHooks } from "../hooks/trust.js";
 import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
+import { gateAsk } from "../tools/permission-mode.js";
 import { createAuditLog, type AuditLog } from "../safety/audit-log.js";
 import { createLimiter, type Limiter } from "../safety/rate-limit.js";
 import { runMiniRoan } from "./mini.js";
@@ -420,10 +421,13 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         ...(policy === undefined ? {} : { policy }),
       });
     };
-    const askFor = (name: string): boolean => {
-      const rule = rules.get(name);
-      return rule !== undefined && rule.ask && !approved.has(name);
-    };
+    const askFor = (name: string): boolean =>
+      gateAsk({
+        mode: ctx.settings.permissionMode,
+        tool: name,
+        ruleAsk: rules.get(name)?.ask === true,
+        approved: approved.has(name),
+      });
     const gated = visible.map((tool) => guarded(tool, askFor(tool.name)));
     const relayNow = relayOptions();
     if (relayNow === null) return withToolSearch(gated, guarded);

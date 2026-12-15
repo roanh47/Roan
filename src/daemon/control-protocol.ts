@@ -82,6 +82,8 @@ export interface DaemonState {
   readonly provider?: string;
   /** How the app should look: dark, light or system. */
   readonly theme?: "dark" | "light" | "system";
+  /** Permission preset: ask / accept-edits / open (default). */
+  readonly permissionMode?: "ask" | "accept-edits" | "open";
   readonly sessions?: readonly {
     readonly id: string;
     readonly title: string;
