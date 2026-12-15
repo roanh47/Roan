@@ -63,8 +63,10 @@ switches to WAL with a short retry loop, and creates the table. `append` stores
 `data` as JSON text and validates the input: non-empty `chain`/`id`/`node`, known
 `type`, `v` of 1 or absent, `ts` a non-negative safe integer, a `chain` argument
 that matches the event's own, JSON-serialisable `data`. `read(chain, fromSeq,
-limit)` returns events from `fromSeq` upward, oldest first, default 1000 and
-capped at 10 000. `chains()` lists every chain with its count and head.
+limit)` returns events from `fromSeq` upward, oldest first, default 1000; the
+limit is honoured (paged internally), never silently capped — a capped read
+truncated every whole-chain fold at 10 000 events. `readAllEvents` pages the
+whole chain for callers that want everything. `chains()` lists every chain with its count and head.
 
 **`src/chain/schema.sql` and `src/chain/schema.ts`** — the same DDL as a file,
 readable by `sqlite3` and by reviewers, plus the typed access to it:

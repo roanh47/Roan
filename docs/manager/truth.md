@@ -470,3 +470,12 @@ owner decision (§1.7) in its title and skip reason.
   `src/sync/replicate.test.ts` (shuffled+duplicate batch, disconnect
   mid-sync then reconnect, corrupted variants, far-future flood) and
   `src/daemon/peer-store.test.ts` (real store refusal).
+- Large chains no longer truncate at 10_000 events. `EventStore.read`
+  honours its limit (paging internally) instead of silently capping —
+  every `read(chain, 1, 100_000)` fold (turn context, sessions, env,
+  roster) was folding only the first 10_000 — and `readAllEvents` pages
+  the whole chain for callers that want everything. The control greeting
+  sends the backlog in 1_000-event pages past 10_000 instead of stopping
+  there, and `state()` reads the chain once (cached by chain+head)
+  instead of six capped scans. Proof: `tests/store.test.ts` (10_500-event
+  read), `src/daemon/control-hello.test.ts` (10_500-event greeting).

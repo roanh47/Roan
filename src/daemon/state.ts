@@ -1,5 +1,6 @@
 import os from "node:os";
 import { readSessions } from "../chain/sessions.js";
+import { readAllEvents, type Event } from "../chain/store.js";
 import { nodesFromEvents } from "../chain/nodes.js";
 import { grantsFromEvents } from "../sync/device-control.js";
 import { Presence } from "../sync/presence.js";
@@ -81,20 +82,49 @@ export function createDaemonState(ctx: DaemonContext): {
     });
   };
 
+  /**
+   * The chain as last read, keyed by (chain, head). Events are immutable
+   * and append-only, so the same head is the same chain: a state frame
+   * that follows no append reuses the parse instead of re-reading and
+   * re-parsing every event. Before this, one state() read the chain six
+   * times (sessions x3, grants, sync test, nodes), each silently capped
+   * at 10_000 events — so past that, new sessions and nodes vanished from
+   * the app and every state frame cost six full scans.
+   */
+  let cached: { chain: string; head: number; events: Event[] } | null = null;
+  const chainEvents = (): Event[] => {
+    const current = ctx.session;
+    if (current === null) return [];
+    const chain = current.identity.chainId;
+    const head = current.store.head(chain);
+    if (cached !== null && cached.chain === chain && cached.head === head) return cached.events;
+    const events = readAllEvents(current.store, chain);
+    cached = { chain, head, events };
+    return events;
+  };
+
   const state = (): DaemonState => {
     const connected = peerList();
     const who = presenceNow();
     const current = ctx.session;
     const self = current?.identity.nodeId ?? null;
+    const events = chainEvents();
+    const index = current === null ? null : readSessions(events);
+    const head = current ? current.store.head(current.identity.chainId) : 0;
+    const roster = current === null ? [] : nodesFromEvents(events);
+    const report =
+      current === null
+        ? null
+        : testReport(events, current.identity.nodeId, roster.map((node) => node.node), peerLinks());
     return {
       model: ctx.settings.model,
       provider: ctx.settings.provider,
       theme: ctx.settings.theme,
       onboarding: current === null,
       sessions:
-        current === null
+        index === null
           ? []
-          : readSessions(current.store.read(current.identity.chainId, 1, 10_000)).sessions.map((s) => ({
+          : index.sessions.map((s) => ({
               id: s.id,
               title: s.title,
               messages: s.messages,
@@ -102,47 +132,38 @@ export function createDaemonState(ctx: DaemonContext): {
               ...(s.branchOf !== undefined ? { branchOf: s.branchOf } : {}),
             })),
       archivedSessions:
-        current === null
+        index === null
           ? []
-          : readSessions(current.store.read(current.identity.chainId, 1, 10_000)).archived.map((s) => ({
+          : index.archived.map((s) => ({
               id: s.id,
               title: s.title,
               messages: s.messages,
             })),
-      activeSession:
-        current === null ? null : (readSessions(current.store.read(current.identity.chainId, 1, 10_000)).active?.id ?? null),
+      activeSession: index?.active?.id ?? null,
       chain: current?.identity.chainId ?? null,
       node: self,
-      head: current ? current.store.head(current.identity.chainId) : 0,
+      head,
       peers: connected,
       sync:
         current === null
           ? undefined
           : {
               targetHead: ctx.syncTargetHead,
-              upToDate: ctx.syncTargetHead === null || current.store.head(current.identity.chainId) >= ctx.syncTargetHead,
+              upToDate: ctx.syncTargetHead === null || head >= ctx.syncTargetHead,
               peers: peerLinks(),
-              grants: [...grantsFromEvents(current.store.read(current.identity.chainId, 1, 100_000)).values()],
-              ...(() => {
-                const events = current.store.read(current.identity.chainId, 1, 100_000);
-                const roster = nodesFromEvents(events).map((node) => node.node);
-                const report = testReport(events, current.identity.nodeId, roster, peerLinks());
-                return report === null ? {} : { test: report };
-              })(),
+              grants: [...grantsFromEvents(events).values()],
+              ...(report === null ? {} : { test: report }),
             },
-      nodes:
-        current === null
-          ? []
-          : nodesFromEvents(current.store.read(current.identity.chainId, 1, 100_000)).map((n) => ({
-              node: n.node,
-              name: n.name,
-              host: n.host,
-              port: n.port,
-              // This machine is live by definition; a peer that is connected
-              // right now or spoke within the TTL is too. Nothing here makes
-              // the local node depend on hearing from someone else.
-              live: n.node === self || connected.includes(n.node) || (who?.isLive(n.node) ?? false),
-            })),
+      nodes: roster.map((n) => ({
+        node: n.node,
+        name: n.name,
+        host: n.host,
+        port: n.port,
+        // This machine is live by definition; a peer that is connected
+        // right now or spoke within the TTL is too. Nothing here makes
+        // the local node depend on hearing from someone else.
+        live: n.node === self || connected.includes(n.node) || (who?.isLive(n.node) ?? false),
+      })),
       invite: current === null ? null : joinCode(current.identity),
     };
   };
