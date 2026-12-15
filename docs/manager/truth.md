@@ -416,6 +416,25 @@ Options for the owner, in increasing order of machinery:
 Recommendation recorded for the owner: option 3 if branch plumbing is
 cheap, else option 1. Not implemented; needs the owner's call.
 
+### Round 3 batch C on `muse-r3-c` (2026-12-15, not yet merged)
+
+- Dead-code audit by import graph from the four production entries
+  (`src/daemon/main.ts`, `cli/roan.ts`, `sdk/client.ts`,
+  `web/src/main.tsx`): 331 of 663 TS files reachable; every unreachable
+  non-test module was wired, deleted, or kept frozen with a reason
+  below. Test-only infrastructure (`src/testing/` helpers other tests
+  import, `src/sync/memory-store.ts`, `src/sync/ws-transport.ts` as
+  integration doubles) stays, because tests are its caller.
+- Wired: the daemon pid lock (`src/daemon/singleton.ts`, previously
+  test-only) is taken in `main()` on `state/daemon.lock` before the
+  store opens; a second daemon on the same home refuses naming the
+  holder, a crashed daemon's lock is reclaimed. Chain verify/summary
+  (`src/chain/verify.ts`, `summary.ts`) now run in the `doctor` frame
+  and ride its reply text. `src/daemon/autostart.ts` deleted: only
+  `defaultEntry` had a caller (login item, which now computes it
+  itself); `ensureDaemon`/`stopDaemon` were dead because the shell
+  spawns the sidecar (S04 remainder closed).
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).

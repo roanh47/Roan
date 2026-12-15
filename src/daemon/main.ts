@@ -48,6 +48,7 @@ import { saveSettings } from "./settings-write.js";
 import { jobDoneFrame } from "./notify.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { loadOrCreateControlToken } from "./control-credential.js";
+import { DaemonLock } from "./singleton.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -106,6 +107,11 @@ async function main(): Promise<void> {
     );
   }
   await ensurePaths(paths);
+  // One daemon per home: a second copy (a deep link that started the app
+  // again, a stray dev daemon) must not open the same chain store. The lock
+  // names the holder; a stale one from a crashed daemon is reclaimed.
+  const daemonLock = DaemonLock.acquire(paths.state);
+  if (daemonLock.reclaimed) log("daemon: reclaimed the lock from a daemon that is gone");
   // This device's control credential, created on first start and kept in
   // secrets/: the app on this device presents it, nobody else can. The
   // shell may have created the file already to hand it to its webview.
@@ -287,6 +293,7 @@ async function main(): Promise<void> {
   // The process-wide way out: discovery and the peer links belong to this
   // daemon run, so the handler that stops them is registered with it.
   const shutdown = (): void => {
+    daemonLock.release();
     replication.stopDiscovery();
     void stopPeers()
       .catch(() => undefined)
@@ -305,6 +312,7 @@ async function main(): Promise<void> {
    */
   const stopDaemon = async (reason: string): Promise<void> => {
     log("daemon: stopping (" + reason + ")");
+    daemonLock.release();
     try {
       await ctx.control?.close();
     } catch {

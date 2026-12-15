@@ -16,9 +16,11 @@ today; section 6 lists what it does not do yet.
   before handing the event loop to Node;
 - `npm run dev` (`tsx src/daemon/main.ts`) on a dev machine.
 
-`src/daemon/autostart.ts` can start and stop a detached daemon after probing the
-control port, but nothing imports it: the sidecar and the systemd unit in
-`docs/app/webui.md` are the real startups.
+One daemon per home: `main()` takes the pid lock in `state/daemon.lock`
+(`src/daemon/singleton.ts`) before opening the store, so a second copy —
+a deep link that started the app again, a stray dev daemon — refuses with
+the holder named instead of opening the same chain. A stale lock from a
+crashed daemon is reclaimed.
 
 `main()` runs in this order (`main.ts`, `main()`):
 
@@ -326,7 +328,6 @@ so two awake devices fold the same last-run view and do not both fire).
 - The HTTP server exists now, but `webhooks` (`dispatch.ts`, `sign.ts`) and
   `connectors` (`github.ts`) are still only modules: no route reaches them, so
   both start nothing.
-- `autostart.ts` (probe, spawn, stop, pid file) is not imported by the app.
 - `tool_req` / `tool_res` events exist and `serveDelegation` answers them for
   `run_on_node`, but there is no forwarding hop: a tool call the target node
   cannot run is not relayed a second time.

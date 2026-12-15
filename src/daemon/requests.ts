@@ -18,6 +18,8 @@ import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
 import { readNodes } from "../chain/nodes.js";
+import { verifyStore } from "../chain/verify.js";
+import { formatSummary, summarize } from "../chain/summary.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
@@ -1541,7 +1543,39 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           workspace: paths.workspace,
           peers: peerList().length,
         });
-        reply({ ok: true, health, diagnostics, text: formatDiagnostics(diagnostics) });
+        // The chain checks itself on demand: integrity (gaps, duplicate
+        // ids, head mismatch) and the one-glance summary ride the same
+        // reply, so the About screen shows them without a second frame.
+        let chainCheck: { ok: boolean; count: number; head: number; problems: string[] } | null = null;
+        let summaryLines: string[] = [];
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          const report = verifyStore(current.store, current.identity.chainId);
+          chainCheck = {
+            ok: report.ok,
+            count: report.count,
+            head: report.head,
+            problems: report.problems.map((problem) => `${problem.code} at seq ${String(problem.seq)}`),
+          };
+          summaryLines = formatSummary(
+            summarize(current.store.read(current.identity.chainId, 1, 100_000)),
+          );
+        }
+        const checkLines =
+          chainCheck === null
+            ? ["chainCheck: no chain on this device yet"]
+            : [
+                `chainCheck: ${chainCheck.ok ? "ok" : "PROBLEMS"} (${String(chainCheck.count)} events, head ${String(chainCheck.head)})`,
+                ...chainCheck.problems.map((problem) => `chainProblem: ${problem}`),
+                ...summaryLines.map((line) => `chainSummary: ${line}`),
+              ];
+        reply({
+          ok: true,
+          health,
+          diagnostics,
+          chainCheck,
+          text: [formatDiagnostics(diagnostics), ...checkLines].join("\n"),
+        });
         return;
       }
       if (kind === "git_status" || kind === "git_commit") {
