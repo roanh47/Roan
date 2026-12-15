@@ -123,6 +123,7 @@ export async function startWalkingDaemon(
       voice: DEFAULT_VOICE_SETTINGS,
       toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
       permissionMode: "open",
+    keybindings: {},
     },
     session: {
       identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },

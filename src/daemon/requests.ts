@@ -62,6 +62,14 @@ import { restoreChainBackup } from "./restore.js";
 import { importSession, parseSessionImport } from "../chain/import-session.js";
 import { homedir } from "node:os";
 import { isPermissionMode } from "../tools/permission-mode.js";
+import {
+  canonicalChord,
+  isKeyAction,
+  KEY_ACTION_LABEL,
+  keybindingConflict,
+  parseKeybindings,
+  resolveKeybindings,
+} from "../keybindings.js";
 import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
 import { hashContent, scanWorkspace } from "../workspace/scan.js";
 import { randomUUID as uuid } from "node:crypto";
@@ -2289,6 +2297,63 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           fontSize: ctx.settings.fontSize,
           accent: ctx.settings.accent,
         });
+        return;
+      }
+      if (kind === "keybindings") {
+        // Synced keybinding overrides. No action: a question. With one:
+        // set that action's chord ("" unbinds, null resets it to the
+        // shipped key). A chord another action already holds is refused
+        // by name, never silently stolen. reset:true clears all.
+        if (data["action"] === undefined && data["reset"] !== true) {
+          reply({ ok: true, keybindings: ctx.settings.keybindings });
+          return;
+        }
+        let next = { ...ctx.settings.keybindings };
+        if (data["reset"] === true) {
+          next = {};
+        } else {
+          if (!isKeyAction(data["action"])) {
+            reply({ ok: false, error: "keybindings needs a known action" });
+            return;
+          }
+          const action = data["action"];
+          if (data["chord"] === null) {
+            delete next[action];
+          } else if (data["chord"] === "") {
+            next[action] = "";
+          } else {
+            const chord = canonicalChord(data["chord"]);
+            if (chord === null) {
+              reply({
+                ok: false,
+                error: "that chord cannot be a binding: it needs Ctrl/Cmd (or be ? for shortcuts), and Escape stays reserved",
+              });
+              return;
+            }
+            next[action] = chord;
+          }
+        }
+        const parsed = parseKeybindings(next);
+        const conflict = keybindingConflict(resolveKeybindings(parsed));
+        if (conflict !== null) {
+          reply({
+            ok: false,
+            error: `${conflict.chord} already does "${KEY_ACTION_LABEL[conflict.actions[0]]}"; unbind or move that first`,
+          });
+          return;
+        }
+        ctx.settings = await saveSettings(paths, { keybindings: parsed });
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        ctx.control?.sendState();
+        reply({ ok: true, keybindings: ctx.settings.keybindings });
         return;
       }
       if (kind === "effort") {

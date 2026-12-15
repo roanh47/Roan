@@ -248,7 +248,7 @@ Rules of this list:
 | S15/S16 | push/quiet hours | none | later |
 | S20 | OS deep-link scheme | built round 2 without a new crate: `plugins.deep-link` schemes in `src-tauri/tauri.conf.json`, argv capture + `take_deep_link` + macOS `RunEvent::Opened` in `src-tauri/src/`, Android VIEW/BROWSABLE filter in `scripts/android-daemon.sh` + inbox in `MainActivity.kt` | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; no single-instance, so a link clicked while running starts a second copy on Windows/Linux |
 | S26 | TUI | none | deliberate? terminal-first excluded |
-| S32 | configurable keybindings | fixed keys | later |
+| S32 | configurable keybindings | built round 5: synced `keybindings` overrides (`src/keybindings.ts` shared chord model; mod = Ctrl/Cmd, plain letters refused, Escape reserved, conflicts refused by name), `keybindings` frame + state frame, Settings → Keyboard capture/unbind/reset page, global keys + palette + Shortcuts sheet all read the bindings; proof `src/keybindings.test.ts` (6), `tests/walking-keybindings.test.ts`, `web/src/useGlobalKeys.test.tsx` (5) | composer Enter/Shift+Enter not rebindable; capture feel in the real shell unverified |
 | S37 | crash reporting | none | later |
 | S50 | conflict semantics | test skipped `tests/integration/sync-two-nodes.test.ts` | decision (phase 5) |
 | S53 | release channels | none | later |
@@ -867,3 +867,6 @@ Every new setting is synced (rule 9); no new dependency.
 - Relay partial mesh: chain-carried delegation when the target cannot
   be dialled directly, serve-once dedupe, result-scan race fixed.
   Proof: `src/daemon/relay.test.ts` (8 tests).
+- Configurable keybindings: synced overrides, Settings → Keyboard,
+  conflicts refused by name. Proof: `src/keybindings.test.ts` (6),
+  `tests/walking-keybindings.test.ts`, `useGlobalKeys.test.tsx` (5).

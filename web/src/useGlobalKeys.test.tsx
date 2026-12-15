@@ -19,7 +19,7 @@ let container: HTMLDivElement;
 let root: Root;
 let fired: string[];
 
-function Harness(): null {
+function Harness({ overrides = {} }: { overrides?: Record<string, string> } = {}): null {
   const record =
     (name: string): (() => void) =>
     () => {
@@ -38,7 +38,7 @@ function Harness(): null {
     onToggleSidebar: record("sidebar"),
     onFindInChat: record("find"),
   };
-  useGlobalKeys(handlers);
+  useGlobalKeys(handlers, overrides);
   return null;
 }
 
@@ -102,6 +102,16 @@ describe("useGlobalKeys", () => {
     key({ key: "R", ctrlKey: true, shiftKey: true }, input);
     expect(fired).toEqual(["stop", "regenerate"]);
     input.remove();
+  });
+
+  it("honours a rebound chord and an unbound action", async () => {
+    await act(async () => {
+      root.render(<Harness overrides={{ newChat: "mod+j", toggleSidebar: "" }} />);
+    });
+    key({ key: "n", ctrlKey: true });
+    key({ key: "j", ctrlKey: true });
+    key({ key: "b", ctrlKey: true });
+    expect(fired).toEqual(["new"]);
   });
 
   it("regenerate does not repeat while the key is held", () => {

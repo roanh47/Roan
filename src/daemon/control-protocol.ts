@@ -86,6 +86,8 @@ export interface DaemonState {
   readonly accent?: "green" | "blue" | "purple" | "orange" | "rose";
   /** Permission preset: ask / accept-edits / open (default). */
   readonly permissionMode?: "ask" | "accept-edits" | "open";
+  /** Keybinding overrides (action → chord); synced settings. */
+  readonly keybindings?: Readonly<Record<string, string>>;
   readonly sessions?: readonly {
     readonly id: string;
     readonly title: string;

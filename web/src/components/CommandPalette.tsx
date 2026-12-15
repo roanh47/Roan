@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cssVar, fonts, radii, space } from "../theme";
 import { useModalFocus } from "../useModalFocus.js";
+import { chordFromEvent, DEFAULT_KEYBINDINGS } from "../../../src/keybindings.js";
 
 export interface CommandAction {
   id: string;
@@ -18,6 +19,8 @@ export interface CommandPaletteProps {
   /** Invoked after every close (backdrop, Escape, or running an action). */
   onClose?: () => void;
   placeholder?: string;
+  /** The owner's palette chord (synced keybindings); "" means unbound. */
+  chord?: string;
 }
 
 const backdrop: CSSProperties = {
@@ -51,7 +54,7 @@ const noteStyle: CSSProperties = {
 const footerStyle: CSSProperties = { margin: 0, fontSize: "calc(11.5px * var(--font-scale))", color: cssVar("faint") };
 
 export function CommandPalette({
-  actions, onRun, onClose, placeholder = "Type a command…",
+  actions, onRun, onClose, placeholder = "Type a command…", chord = DEFAULT_KEYBINDINGS.palette,
 }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -71,7 +74,7 @@ export function CommandPalette({
   useEffect(() => {
     function onKeyDown(event: globalThis.KeyboardEvent): void {
       if (event.defaultPrevented) return;
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      if (chord.length > 0 && chordFromEvent(event) === chord) {
         event.preventDefault();
         if (!event.repeat) { if (open) close(); else setOpen(true); }
       } else if (event.key === "Escape" && open) {
@@ -80,7 +83,7 @@ export function CommandPalette({
     }
     window.addEventListener("keydown", onKeyDown);
     return (): void => { window.removeEventListener("keydown", onKeyDown); };
-  }, [open, onClose]);
+  }, [open, onClose, chord]);
 
   // Focus in, Tab trap, Escape and focus return are the shared modal
   // contract. Declared before the reopen effect so it captures the opener

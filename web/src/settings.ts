@@ -19,6 +19,7 @@ export type SettingsPage =
   | "workspace"
   | "git"
   | "appearance"
+  | "keyboard"
   | "notifications"
   | "doctor"
   | "import"
@@ -54,6 +55,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["workspace", "Workspace", "files shared across devices", "files folder shared documents"],
   ["git", "Git", "the workspace repository: changes, and a commit", "commit diff changes repository branch"],
   ["appearance", "Appearance", "theme, text size and accent colour", "dark light theme font size text size accent color colour appearance"],
+  ["keyboard", "Keyboard", "global keybindings, the same on every device", "keyboard shortcut keybinding rebind hotkey ctrl cmd keys"],
   ["notifications", "Notifications", "what may interrupt you, and quiet hours", "notify alert quiet hours do not disturb turn finished job ended question approval"],
   ["doctor", "Doctor", "what this device and the chain look like", "diagnostics health check chain integrity peers version"],
   ["import", "Import", "bring instructions over from other agents", "import instructions migrate other agent"],

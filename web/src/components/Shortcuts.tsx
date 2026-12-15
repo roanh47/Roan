@@ -1,6 +1,13 @@
 import { useRef } from "react";
 import { useModalFocus } from "../useModalFocus.js";
 import type { MouseEvent, ReactElement } from "react";
+import {
+  formatChord,
+  KEY_ACTIONS,
+  KEY_ACTION_LABEL,
+  resolveKeybindings,
+  type KeybindingOverrides,
+} from "../../../src/keybindings.js";
 
 export interface ShortcutRow {
   keys: readonly string[];
@@ -12,29 +19,26 @@ export interface ShortcutsProps {
   onClose: () => void;
   /** Overrides the built-in key list. */
   shortcuts?: readonly ShortcutRow[];
+  /** The owner's synced keybindings; the list shows what is actually bound. */
+  keybindings?: KeybindingOverrides;
 }
 
-const DEFAULT_SHORTCUTS: readonly ShortcutRow[] = [
-  { keys: ["Enter"], description: "Send message" },
-  { keys: ["Shift", "Enter"], description: "Insert newline" },
-  { keys: ["Ctrl/Cmd", "K"], description: "Open the command palette" },
-  { keys: ["Ctrl/Cmd", "N"], description: "Start a new chat" },
-  { keys: ["Ctrl/Cmd", "/"], description: "Focus the composer" },
-  { keys: ["Ctrl/Cmd", "."], description: "Stop the running turn" },
-  { keys: ["Ctrl/Cmd", "Shift", "R"], description: "Regenerate the last answer" },
-  { keys: ["Ctrl/Cmd", "Shift", "M"], description: "Open the model picker" },
-  { keys: ["Ctrl/Cmd", "B"], description: "Toggle the sidebar" },
-  { keys: ["Ctrl/Cmd", "F"], description: "Find in chats" },
-  { keys: ["Ctrl/Cmd", "Alt", "↓"], description: "Next chat" },
-  { keys: ["Ctrl/Cmd", "Alt", "↑"], description: "Previous chat" },
-  { keys: ["Ctrl/Cmd", ","], description: "Open settings" },
-  { keys: ["?"], description: "Show this help" },
-  { keys: ["Esc"], description: "Close overlay" },
-];
+function rowsFor(keybindings: KeybindingOverrides): ShortcutRow[] {
+  const resolved = resolveKeybindings(keybindings);
+  return [
+    { keys: ["Enter"], description: "Send message" },
+    { keys: ["Shift", "Enter"], description: "Insert newline" },
+    ...KEY_ACTIONS.filter((action) => resolved[action].length > 0).map((action) => ({
+      keys: formatChord(resolved[action]).split(" "),
+      description: KEY_ACTION_LABEL[action],
+    })),
+    { keys: ["Esc"], description: "Close overlay" },
+  ];
+}
 
-export function Shortcuts({ open, onClose, shortcuts }: ShortcutsProps): ReactElement | null {
+export function Shortcuts({ open, onClose, shortcuts, keybindings = {} }: ShortcutsProps): ReactElement | null {
   const panel = useRef<HTMLDivElement>(null);
-  const rows = shortcuts ?? DEFAULT_SHORTCUTS;
+  const rows = shortcuts ?? rowsFor(keybindings);
   useModalFocus(panel, open, onClose);
 
   if (!open) return null;

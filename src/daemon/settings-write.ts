@@ -29,6 +29,7 @@ import {
   type ModelRef,
 } from "./model-prefs.js";
 import { isPermissionMode, type PermissionMode } from "../tools/permission-mode.js";
+import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -59,6 +60,7 @@ const SETTINGS_KEYS = [
   "voice",
   "toolRateLimit",
   "permissionMode",
+  "keybindings",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -101,6 +103,8 @@ export interface SettingsPatch {
   /** The whole rate-limit object. */
   toolRateLimit?: ToolRateLimitSettings;
   permissionMode?: PermissionMode;
+  /** The whole override map; the caller merges one action at a time. */
+  keybindings?: KeybindingOverrides;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -203,6 +207,10 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "toolRateLimit") {
       patch.toolRateLimit = parseToolRateLimit(value);
+      continue;
+    }
+    if (key === "keybindings") {
+      patch.keybindings = parseKeybindings(value);
       continue;
     }
     if (key === "permissionMode") {

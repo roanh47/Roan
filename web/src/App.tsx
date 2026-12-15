@@ -39,6 +39,7 @@ import { useDeepLink } from "./useDeepLink.js";
 import { useShellTheme } from "./useShellTheme.js";
 import { useKeyboardInset } from "./useKeyboardInset.js";
 import { useGlobalKeys } from "./useGlobalKeys.js";
+import { resolveKeybindings } from "../../src/keybindings.js";
 import { parseDaemonUpdateCheck, type DaemonUpdateReply } from "./update.js";
 
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
@@ -568,7 +569,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       // The drawer may need a frame to exist before it can take focus.
       requestAnimationFrame(() => searchRef.current?.focus());
     },
-  });
+  }, snapshot.keybindings);
 
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
 
@@ -668,8 +669,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           </button>
         </div>
       ) : null}
-      <CommandPalette actions={paletteActions} onRun={runPalette} />
-      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <CommandPalette actions={paletteActions} onRun={runPalette} chord={resolveKeybindings(snapshot.keybindings).palette} />
+      <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} keybindings={snapshot.keybindings} />
 
       <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
         {view === "chat" ? (

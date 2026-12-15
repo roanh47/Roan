@@ -1,5 +1,8 @@
 import { isAccentSetting, isFontSizeSetting } from "./appearance.js";
 import type { AccentSetting, FontSizeSetting } from "./appearance.js";
+import { parseKeybindings, type KeybindingOverrides } from "../../src/keybindings.js";
+
+export type { KeybindingOverrides };
 
 export type { AccentSetting, FontSizeSetting };
 
@@ -92,6 +95,7 @@ export interface DaemonStateFrame {
     fontSize?: FontSizeSetting;
     accent?: AccentSetting;
     permissionMode?: "ask" | "accept-edits" | "open";
+    keybindings?: KeybindingOverrides;
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
@@ -282,6 +286,8 @@ export interface ChainSnapshot {
   accent: AccentSetting;
   /** Permission preset over the tool rules; open is the default. */
   permissionMode: "ask" | "accept-edits" | "open";
+  /** Keybinding overrides from synced settings; defaults fill the rest. */
+  keybindings: KeybindingOverrides;
   /** The model this device answers with. */
   model?: string;
   /** The provider that model belongs to, as the daemon configured it. */
@@ -610,6 +616,10 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       data.permissionMode === "ask" || data.permissionMode === "accept-edits" || data.permissionMode === "open"
         ? data.permissionMode
         : undefined;
+    const keybindings =
+      typeof data.keybindings === "object" && data.keybindings !== null
+        ? parseKeybindings(data.keybindings)
+        : undefined;
     const rawSync = data.sync;
     const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
     const syncPeers = Array.isArray(rawPeers)
@@ -684,6 +694,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(fontSize !== undefined ? { fontSize } : {}),
         ...(accent !== undefined ? { accent } : {}),
         ...(permissionMode !== undefined ? { permissionMode } : {}),
+        ...(keybindings !== undefined ? { keybindings } : {}),
         activeSession,
       },
     };
@@ -887,6 +898,7 @@ export class ChainClient {
       fontSize: "normal",
       accent: "green",
       permissionMode: "open",
+      keybindings: {},
     };
   }
 
@@ -1301,6 +1313,7 @@ export class ChainClient {
         ...(frame.data.fontSize !== undefined ? { fontSize: frame.data.fontSize } : {}),
         ...(frame.data.accent !== undefined ? { accent: frame.data.accent } : {}),
         ...(frame.data.permissionMode !== undefined ? { permissionMode: frame.data.permissionMode } : {}),
+        ...(frame.data.keybindings !== undefined ? { keybindings: frame.data.keybindings } : {}),
         // Follow the daemon's newest session only when this device has not
         // chosen one itself.
         ...(this.snapshot.activeSession === null && frame.data.activeSession

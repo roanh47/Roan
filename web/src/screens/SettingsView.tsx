@@ -11,6 +11,7 @@ import { GeneratePanel } from "../panels/GeneratePanel.js";
 import { WebhookPanel } from "../panels/WebhookPanel.js";
 import { GitPage } from "./GitPage.js";
 import { HooksPanel } from "../panels/HooksPanel.js";
+import { KeybindingsPanel } from "../panels/KeybindingsPanel.js";
 import { PluginsPanel } from "../panels/PluginsPanel.js";
 import { GoalsPanel } from "../panels/GoalsPanel.js";
 import { ImportPage } from "./ImportPage.js";
@@ -172,6 +173,8 @@ export function SettingsView({
         <CapabilitiesPanel client={client} />
       ) : page === "tools" ? (
         <ToolsPanel client={client} />
+      ) : page === "keyboard" ? (
+        <KeybindingsPanel client={client} />
       ) : page === "hooks" ? (
         <HooksPanel client={client} />
       ) : page === "plugins" ? (

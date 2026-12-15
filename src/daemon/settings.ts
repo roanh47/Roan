@@ -9,6 +9,7 @@ import {
   type VoiceSettings,
 } from "./voice-settings.js";
 import { parsePermissionMode, type PermissionMode } from "../tools/permission-mode.js";
+import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
 import {
   DEFAULT_NOTIFICATION_PREFS,
   parseNotificationPrefs,
@@ -26,7 +27,7 @@ import {
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode, KeybindingOverrides };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -153,6 +154,12 @@ export interface Settings {
    * setting; a dangerous shell line asks in all three.
    */
   readonly permissionMode: PermissionMode;
+  /**
+   * Keybinding overrides (action → chord, "" unbound); absent actions keep
+   * the shipped keys. Synced like every setting (rule 9): a rebind on the
+   * desktop is the same chord on the phone's keyboard. See keybindings.ts.
+   */
+  readonly keybindings: KeybindingOverrides;
 }
 
 const DEFAULTS: Settings = {
@@ -179,6 +186,7 @@ const DEFAULTS: Settings = {
   voice: DEFAULT_VOICE_SETTINGS,
   toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
   permissionMode: "open",
+  keybindings: {},
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -242,6 +250,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       voice: parseVoiceSettings(parsed["voice"]),
       toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
       permissionMode: parsePermissionMode(parsed["permissionMode"]),
+      keybindings: parseKeybindings(parsed["keybindings"]),
     };
   } catch {
     return DEFAULTS;
