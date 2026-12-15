@@ -194,7 +194,7 @@ Rules of this list:
 | C10 | mermaid diagrams | no code | later |
 | C11 | artifacts/canvas | no code | later |
 | M03 | cross-provider fallback | PROVEN | synced `fallbackProvider`+`fallbackModel` settings, picker in ModelRolesPanel, `resolvePick` against saved accounts, cost priced on the answering provider; `tests/turn-fallback.test.ts` (provider A fails, B answers; same-provider kept) | live second-provider account unverified |
-| M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | `src/daemon/auxiliary.ts:21` three slots; `ModelRolesPanel.tsx:185` typed id | build the picker first |
+| M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | built round 5 picker: shared `web/src/components/ModelPickField.tsx` (provider select + live `models_list` suggestions + typed id + Save/Clear) for fallback, role pins and all three aux slots; effort pills deduped into `EffortPicker.tsx` (sheet + roles page); proof `ModelPickField.dom.test.tsx` (3) + `ModelSheet.test.tsx` (8) | compaction/titles/web slot wiring and auto-vision remain as before; datalist feel on phone unverified |
 | M08 | model-generated titles | `src/chain/sessions.ts:83` string slice | decide: keep free or use aux model |
 | M09 | advisor/critic role | `src/providers/roles.ts:19` three roles | decide (feature) |
 | M11 | Google thought parts | `src/providers/google.ts:222` | map `thought` parts to reasoning |
@@ -858,3 +858,6 @@ Every new setting is synced (rule 9); no new dependency.
   settings page and the bar share one polling hook. Proof:
   `web/src/components/ControllingBar.dom.test.tsx` (3 tests). Real-device
   feel unverified.
+- Aux-model picker reuse: one `ModelPickField` for fallback/roles/helpers
+  (was seven repeated typed-id blocks), live model suggestions, shared
+  `EffortPicker`. Proof: `ModelPickField.dom.test.tsx` (3 tests).

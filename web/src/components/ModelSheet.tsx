@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useModalFocus } from "../useModalFocus.js";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { EffortPicker, isEffort, type Effort } from "./EffortPicker.js";
+
+export { EFFORTS, isEffort, type Effort } from "./EffortPicker.js";
 
 export interface LiveModel {
   id: string;
@@ -14,15 +17,6 @@ export interface ModelRef {
   model: string;
 }
 
-/** The levels the daemon accepts, in the order the picker shows them. */
-export const EFFORTS = ["low", "normal", "high"] as const;
-export type Effort = (typeof EFFORTS)[number];
-
-export function isEffort(value: unknown): value is Effort {
-  return value === "low" || value === "normal" || value === "high";
-}
-
-const EFFORT_LABEL: Record<Effort, string> = { low: "Low", normal: "Normal", high: "High" };
 
 export interface ModelSection {
   title: string | null;
@@ -294,31 +288,8 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
           </div>
         ) : (
           <div className="sheet__body">
-            <div
-              className="sheet__effort"
-              role="group"
-              aria-label="Thinking effort"
-              style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, fontSize: "calc(13px * var(--font-scale))" }}
-            >
-              <span style={{ color: "var(--faint)" }}>Thinking effort</span>
-              {EFFORTS.map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  aria-pressed={effort === level}
-                  onClick={() => pickEffort(level)}
-                  style={{
-                    padding: "5px 12px",
-                    border: "1px solid var(--line-soft)",
-                    borderRadius: 999,
-                    background: effort === level ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "transparent",
-                    color: effort === level ? "var(--accent)" : "inherit",
-                    cursor: "pointer",
-                  }}
-                >
-                  {EFFORT_LABEL[level]}
-                </button>
-              ))}
+            <div className="sheet__effort" style={{ marginBottom: 10 }}>
+              <EffortPicker effort={effort} onPick={pickEffort} labelled />
             </div>
             <input
               className="sheet__search"
