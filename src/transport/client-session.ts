@@ -202,7 +202,16 @@ export class PeerSession {
           return;
         }
 
-        if (options.onFrame !== undefined) options.onFrame(frame);
+        try {
+          options.onFrame(frame);
+        } catch (error) {
+          // A throwing consumer ends this link, not the daemon.
+          options.logger.log(
+            "error",
+            `frame handling failed for ${options.endpoint}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          violation("internal error handling frame", 1011);
+        }
       });
 
       socket.on("close", (code: number, reason: Buffer) => {
@@ -232,13 +241,31 @@ export class PeerSession {
       this.logger.log("warn", `send buffer to ${this.endpoint} is full; dropped ${frame.t} frame`);
       return false;
     }
-    this.socket.send(encodeFrame(frame));
+    try {
+      this.socket.send(encodeFrame(frame));
+    } catch (error) {
+      this.logger.log(
+        "warn",
+        `frame not sent to ${this.endpoint}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
     return true;
   }
 
   close(code = 1000, reason = ""): void {
     if (this.socket.readyState === WebSocket.CLOSED) return;
-    this.socket.close(code, reason.slice(0, 120));
+    // 123 bytes is the ws close-reason limit, not 120 characters.
+    const bytes = Buffer.from(reason, "utf8");
+    const safe =
+      bytes.length <= 120
+        ? reason
+        : `${bytes.subarray(0, 117).toString("utf8").replace(/\uFFFD+$/, "")}...`;
+    try {
+      this.socket.close(code, safe);
+    } catch {
+      this.socket.terminate();
+    }
   }
 }
 

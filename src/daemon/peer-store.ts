@@ -54,6 +54,11 @@ export class ChainNodeStore implements NodeStore {
     return events;
   }
 
+  /** Only the events of one type, parsed by SQLite's filter, not by scanning. */
+  eventsOfType(type: string): Event[] {
+    return this.store.readTypes(this.chain, [type as never]) as unknown as Event[];
+  }
+
   /**
    * Writes only on `head() + 1`. Same seq with the same id is a duplicate; same
    * seq with a different id means the chain diverged and the caller must be told

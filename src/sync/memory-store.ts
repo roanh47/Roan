@@ -35,7 +35,14 @@ export function createMemoryStore(options: MemoryStoreOptions): MemoryStore {
     }
     events.push(event);
     ids.add(event.id);
-    for (const listener of listeners) listener(event);
+    for (const listener of listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Same contract as the real store: a listener is a notification
+        // after the write, never part of it.
+      }
+    }
     return { status: "appended" };
   };
 
@@ -49,6 +56,7 @@ export function createMemoryStore(options: MemoryStoreOptions): MemoryStore {
       events.filter((event) => event.seq >= Math.max(0, from)),
     sinceBatch: (from: number, limit: number): Event[] =>
       events.filter((event) => event.seq >= Math.max(0, from)).slice(0, limit),
+    eventsOfType: (type: string): Event[] => events.filter((event) => event.type === type),
     append,
     appendBatch: (batch: readonly Event[]): AppendOutcome[] => batch.map((event) => append(event)),
     subscribe: (listener: (event: Event) => void): Unsubscribe => {

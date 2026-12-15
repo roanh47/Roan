@@ -11,10 +11,23 @@ import type {
 
 /** Events per `events`-frame; keeps frames manageable on a slow line. */
 const SEND_BATCH = 200;
+/**
+ * A catch-up frame also stays near this size however large its events are.
+ * Count alone was not a bound: 200 photo or tool-result events made one
+ * frame past the peer's payload cap, the receiver closed the link, and
+ * every reconnect re-sent the same undeliverable frame — sync wedged for
+ * ever on a chain that was merely big. One event larger than the budget
+ * still travels alone.
+ */
+const SEND_FRAME_BYTES = 1024 * 1024;
 /** How many ids received from peers we remember to dampen echoes. */
 const ECHO_MEMORY = 2048;
 /** Upper bound on events waiting for a missing seq. */
 const MAX_PENDING = 10_000;
+/** …and on their total size: 10,000 huge events are not a buffer, they are the chain. */
+const MAX_PENDING_BYTES = 64 * 1024 * 1024;
+/** Divergence reports kept; the first ones are the story, the rest is a flood. */
+const MAX_CONFLICT_REPORTS = 128;
 /** Events per incoming frame; our own sender batches 200, the transport caps at 1000. */
 const MAX_EVENTS_PER_FRAME = 1_000;
 
@@ -25,7 +38,8 @@ export type SyncErrorCode =
   | "chain-mismatch"
   | "version-mismatch"
   | "invalid-event"
-  | "store-hole";
+  | "store-hole"
+  | "store-error";
 
 export class SyncError extends Error {
   constructor(
@@ -174,9 +188,11 @@ export class ReplicationSession {
   private readonly pending = new Map<number, Event[]>();
   /** Ids in `pending`, so one event cannot wait twice under two seqs. */
   private readonly pendingIds = new Set<string>();
+  private pendingBytes = 0;
   /** Ids we received from this peer; prevents sending them back. */
   private readonly remoteIds = new Set<string>();
-  private readonly requested = new Set<string>();
+  /** The last catch-up request key sent; one peer, one outstanding ask. */
+  private requestedKey: string | undefined;
   private readonly conflictList: ConflictReport[] = [];
   /**
    * True once this peer's seq space diverged from ours: two writers picked
@@ -188,6 +204,8 @@ export class ReplicationSession {
   private mergeMode = false;
   /** The local chain is pushed whole once per session when a branch is found. */
   private branchPushed = false;
+  /** A merge-mode frame was refused; the whole chain is re-offered next time. */
+  private mergeDirty = false;
   private readonly unsubscribe: () => void;
   private closed = false;
 
@@ -213,6 +231,7 @@ export class ReplicationSession {
   private clearPending(): void {
     this.pending.clear();
     this.pendingIds.clear();
+    this.pendingBytes = 0;
   }
 
   /** Sends the first hello. Idempotent; calling it again is a new request. */
@@ -243,7 +262,12 @@ export class ReplicationSession {
       // uncaught throw out of the socket handler. The session fails, the
       // link closes, and a reconnect starts from the hello again.
       const reason = error instanceof Error ? error.message : String(error);
-      this.fail(new SyncError("invalid-event", `event from ${this.opts.transport.label} could not be stored: ${reason}`));
+      // A full disk is not the peer's corrupted event: name it as a store
+      // failure so the log points at this machine, not at the sender.
+      const code = /disk|no space|readonly|read-only|database or disk is full/i.test(reason)
+        ? "store-error"
+        : "invalid-event";
+      this.fail(new SyncError(code, `event from ${this.opts.transport.label} could not be stored: ${reason}`));
     }
   }
 
@@ -304,6 +328,16 @@ export class ReplicationSession {
       this.opts.logger.warn("ignored hello from ourselves", { peer: this.opts.transport.label });
       return;
     }
+    if (this.peerNode !== undefined && frame.node !== this.peerNode) {
+      // One link, one peer. A hello naming somebody else mid-link is
+      // impersonation or a confused client, not a new identity to adopt.
+      this.opts.logger.warn("ignored hello naming a different node on an established link", {
+        peer: this.opts.transport.label,
+        established: this.peerNode,
+        claimed: frame.node,
+      });
+      return;
+    }
 
     this.peerNode = frame.node;
     this.statusValue = "live";
@@ -319,8 +353,8 @@ export class ReplicationSession {
         localSeq: local,
       });
       this.lastSentSeq = Math.max(this.lastSentSeq, frame.haveSeq);
-      if (!this.requested.has(key)) {
-        this.requested.add(key);
+      if (this.requestedKey !== key) {
+        this.requestedKey = key;
         this.sendHello("catch-up");
       }
       return;
@@ -328,9 +362,14 @@ export class ReplicationSession {
 
     // Peer is behind or level: we send what it is missing. At equal seq that is
     // exactly one anchor event, so it can spot a deviating id on that seq.
+    // lastSentSeq advances only over frames the transport accepted: a
+    // dropped frame (full send buffer, closing socket) must be re-offered
+    // by the next hello or live event, not silently skipped for ever.
     this.lastSentSeq = Math.max(this.lastSentSeq, frame.haveSeq);
-    this.sendSince(frame.haveSeq);
-    this.lastSentSeq = Math.max(this.lastSentSeq, this.opts.store.head());
+    const sentThrough = this.sendSince(frame.haveSeq);
+    if (sentThrough !== null) {
+      this.lastSentSeq = Math.max(this.lastSentSeq, sentThrough);
+    }
   }
 
   /**
@@ -456,7 +495,8 @@ export class ReplicationSession {
 
   private buffer(event: Event): boolean {
     if (this.pendingIds.has(event.id)) return true;
-    if (this.pendingIds.size >= MAX_PENDING) {
+    const size = JSON.stringify(event).length;
+    if (this.pendingIds.size >= MAX_PENDING || this.pendingBytes + size > MAX_PENDING_BYTES) {
       // The seq-distance check alone does not bound this: a peer can name
       // one missing seq and then send siblings for it without end.
       this.fail(
@@ -470,6 +510,7 @@ export class ReplicationSession {
     const group = this.pending.get(event.seq) ?? [];
     group.push(event);
     this.pendingIds.add(event.id);
+    this.pendingBytes += size;
     // Siblings are placed in the one order every node computes; that sort
     // happens once, in flushPending, not on every arrival.
     this.pending.set(event.seq, group);
@@ -515,7 +556,10 @@ export class ReplicationSession {
       const group = this.pending.get(next);
       if (group === undefined) return;
       this.pending.delete(next);
-      for (const queued of group) this.pendingIds.delete(queued.id);
+      for (const queued of group) {
+        this.pendingIds.delete(queued.id);
+        this.pendingBytes = Math.max(0, this.pendingBytes - JSON.stringify(queued).length);
+      }
       group.sort(compareBranches);
       const first = group[0];
       if (first === undefined) continue;
@@ -540,8 +584,14 @@ export class ReplicationSession {
    */
   private safeSend(frame: Frame): boolean {
     try {
-      this.opts.transport.send(frame);
-      return true;
+      const sent = this.opts.transport.send(frame) !== false;
+      if (!sent) {
+        this.opts.logger.warn("frame not sent: the link to the peer refused it", {
+          peer: this.opts.transport.label,
+          t: frame.t,
+        });
+      }
+      return sent;
     } catch (error) {
       this.opts.logger.warn("frame not sent: the link to the peer is not writable", {
         peer: this.opts.transport.label,
@@ -568,37 +618,69 @@ export class ReplicationSession {
     });
   }
 
-  /** Sends everything from `from` (inclusive), in batches. */
-  private sendSince(from: number): void {
-    // Page through the store when it can: a catch-up of a long chain must
-    // not first materialise the whole chain to slice it into frames.
+  /**
+   * Sends everything from `from` (inclusive), in count- and byte-bounded
+   * batches. Returns the seq sent through, or null when a frame was
+   * refused by the transport — the caller must not advance its idea of
+   * what the peer has past a frame that never left.
+   */
+  private sendSince(from: number): number | null {
     const sinceBatch = this.opts.store.sinceBatch;
     let count = 0;
+    let sentThrough = Math.max(0, from) - 1;
+    let batch: Event[] = [];
+    let batchBytes = 0;
+    const flush = (): boolean => {
+      if (batch.length === 0) return true;
+      const frame: Frame = { t: "events", events: batch };
+      const last = batch[batch.length - 1];
+      batch = [];
+      batchBytes = 0;
+      if (!this.safeSend(frame)) return false;
+      if (last !== undefined) sentThrough = Math.max(sentThrough, last.seq);
+      return true;
+    };
+    const offer = (event: Event): boolean => {
+      const size = JSON.stringify(event).length;
+      if (
+        batch.length > 0 &&
+        (batch.length >= SEND_BATCH || batchBytes + size > SEND_FRAME_BYTES)
+      ) {
+        if (!flush()) return false;
+      }
+      batch.push(event);
+      batchBytes += size;
+      count += 1;
+      return true;
+    };
+    // Page through the store when it can: a catch-up of a long chain must
+    // not first materialise the whole chain to slice it into frames.
     if (sinceBatch !== undefined) {
       let cursor = Math.max(0, from);
       for (;;) {
         const page = sinceBatch.call(this.opts.store, cursor, SEND_BATCH);
         if (page.length === 0) break;
-        count += page.length;
-        if (!this.safeSend({ t: "events", events: page })) return;
+        for (const event of page) {
+          if (!offer(event)) return null;
+        }
         const last = page[page.length - 1];
         if (last === undefined || page.length < SEND_BATCH) break;
         cursor = last.seq + 1;
       }
     } else {
-      const events = this.opts.store.since(Math.max(0, from));
-      count = events.length;
-      for (let i = 0; i < events.length; i += SEND_BATCH) {
-        const batch: Frame = { t: "events", events: events.slice(i, i + SEND_BATCH) };
-        if (!this.safeSend(batch)) return;
+      for (const event of this.opts.store.since(Math.max(0, from))) {
+        if (!offer(event)) return null;
       }
     }
-    if (count === 0) return;
-    this.opts.logger.debug("events sent", {
-      from,
-      count,
-      peer: this.opts.transport.label,
-    });
+    if (!flush()) return null;
+    if (count > 0) {
+      this.opts.logger.debug("events sent", {
+        from,
+        count,
+        peer: this.opts.transport.label,
+      });
+    }
+    return sentThrough;
   }
 
   private onLocalEvent(event: Event): void {
@@ -610,8 +692,15 @@ export class ReplicationSession {
     }
 
     if (this.mergeMode) {
-      // The peer's seq space is its own; it rebases whatever we send.
-      this.safeSend({ t: "append", event });
+      // The peer's seq space is its own; it rebases whatever we send. A
+      // refused frame is not forgotten: the next local event re-offers
+      // the whole chain (the peer dedupes by id) instead of leaving a
+      // hole only a reconnect would heal.
+      if (this.mergeDirty) {
+        if (this.sendSince(0) !== null) this.mergeDirty = false;
+        return;
+      }
+      if (!this.safeSend({ t: "append", event })) this.mergeDirty = true;
       return;
     }
 
@@ -631,13 +720,19 @@ export class ReplicationSession {
         seq: event.seq,
         peerHas: this.lastSentSeq,
       });
-      this.sendSince(this.lastSentSeq);
-      this.lastSentSeq = Math.max(this.lastSentSeq, this.opts.store.head());
+      const sentThrough = this.sendSince(this.lastSentSeq);
+      if (sentThrough !== null) {
+        this.lastSentSeq = Math.max(this.lastSentSeq, sentThrough);
+      }
       return;
     }
 
-    this.lastSentSeq = event.seq;
-    this.safeSend({ t: "append", event });
+    // Advance only when the frame actually left. A refused frame leaves
+    // lastSentSeq behind, so the next live event sees the gap and the
+    // catch-up above re-offers everything the peer missed.
+    if (this.safeSend({ t: "append", event })) {
+      this.lastSentSeq = event.seq;
+    }
   }
 
   /**
@@ -676,7 +771,7 @@ export class ReplicationSession {
       remoteId,
     };
     if (this.conflictList.some((entry) => entry.remoteId === remoteId && entry.localId === localId)) return;
-    this.conflictList.push(report);
+    if (this.conflictList.length < MAX_CONFLICT_REPORTS) this.conflictList.push(report);
     this.pushLocalBranch();
     this.opts.logger.warn(
       `branch at seq ${seq}: local id ${localId}, remote id ${remoteId}; the remote branch rebases behind ours`,
@@ -696,8 +791,10 @@ export class ReplicationSession {
    */
   private pushLocalBranch(): void {
     if (this.branchPushed || this.closed) return;
-    this.branchPushed = true;
-    this.sendSince(0);
+    // Only a push that actually left counts; a refused one is retried at
+    // the next divergence instead of being marked done.
+    if (this.sendSince(0) !== null) this.branchPushed = true;
+    else this.mergeDirty = true;
   }
 
   private fail(error: SyncError): void {

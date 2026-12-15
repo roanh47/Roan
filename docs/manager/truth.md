@@ -126,6 +126,21 @@ Rules of this list:
   `src/chain/store-chaos.test.ts` (incl. a file-size-limit child proving
   the old file survives), `tests/store.test.ts`,
   `src/daemon/peer-store.test.ts`.
+- Round 6 batch B, replication/transport: catch-up frames are byte-batched
+  (~1 MiB, a single larger event travels alone) and the peer payload cap
+  is 16 MiB, so a chain with photo/tool-result/blob events no longer
+  wedges sync on an undeliverable frame; a frame the transport refuses
+  (full buffer, closing socket) no longer advances what the peer is
+  believed to have — the next live event or hello re-offers the gap, and
+  merge-mode drops re-offer the whole chain. Duplicate/replayed/
+  out-of-order events dedupe exactly once, a hello renaming the peer
+  mid-link is ignored, buffered-behind-a-gap events are bounded by bytes
+  (64 MiB) as well as count, conflict reports are capped, close reasons
+  are byte-truncated (ws throws past 123 bytes), a throwing frame
+  consumer ends its link not the daemon, and `device_req` floods run at
+  most four commands at once with grants read by type instead of parsing
+  the whole chain per request. Proof: `src/sync/replicate-chaos.test.ts`,
+  `src/transport/device-chaos.test.ts`.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

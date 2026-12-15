@@ -92,6 +92,12 @@ export interface NodeStore {
   appendBatch?(events: readonly Event[]): AppendOutcome[];
   /** Optional paged `since`: at most `limit` events with seq >= `from`. */
   sinceBatch?(from: number, limit: number): Event[];
+  /**
+   * Optional typed read: only events of one type, ascending. Folds that
+   * care about a few types (device grants) must not parse the whole chain
+   * per request.
+   */
+  eventsOfType?(type: string): Event[];
   /** Listens for local appends; returns a function to stop. */
   subscribe(listener: (event: Event) => void): Unsubscribe;
 }
@@ -124,7 +130,13 @@ export interface ConflictReport {
 export interface PeerTransport {
   /** Readable name for logs, for example "ws://host:1234". */
   readonly label: string;
-  send(frame: Frame): void;
+  /**
+   * False when the frame did not leave (full send buffer, closing
+   * socket): replication must not advance what it believes the peer has
+   * past a frame that was dropped. Void counts as sent, for transports
+   * that cannot know.
+   */
+  send(frame: Frame): boolean | void;
   close(reason?: string): void;
   onMessage(handler: (raw: string) => void): void;
   onClose(handler: (reason?: string) => void): void;
