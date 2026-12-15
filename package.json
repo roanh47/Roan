@@ -11,7 +11,7 @@
     "cli/README.md"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -32,15 +32,15 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "postject": "^1.0.0-alpha.6",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "license": "MIT",
   "dependencies": {
-    "ws": "^8.22.2"
+    "ws": "^8.23.2"
   }
 }

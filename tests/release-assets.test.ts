@@ -220,7 +220,7 @@ const EXPECTED = {
     ],
   },
   linux: {
-    artifact: "linux-x86_64",
+    artifact: "linux-x64",
     file: `Roan-${VERSION_EXPR}-x86_64.deb`,
     extra: [
       `Roan-${VERSION_EXPR}-x86_64.deb.sig`,
@@ -229,7 +229,7 @@ const EXPECTED = {
       `Roan-${VERSION_EXPR}-x86_64-pacman.tar.gz`,
     ],
   },
-  android: { artifact: "android-apk", file: `Roan-${VERSION_EXPR}.apk`, extra: [] },
+  android: { artifact: "android-arm64", file: `Roan-${VERSION_EXPR}-arm64.apk`, extra: [] },
 } as const;
 
 const EXPECTED_FILES = [

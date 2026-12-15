@@ -309,7 +309,9 @@ What each part proves, and what is still open, is in
 
 - The app itself: the desktop build carries its daemon as a sidecar and the
   Android build carries it in-process (libnode), so an installed Roan does not
-  ask you to install Node. Running from a checkout needs Node 22+.
+  ask you to install Node. Running from a checkout needs Node 24 or newer
+  (the runtime floor in `package.json` `engines`; the Android build embeds
+  libnode 24.20, which is what pins that floor). Building and CI use Node 26.
 - Tailscale, so the nodes can reach each other anywhere without a relay you operate.
   The app guides the setup itself (**Settings → Tailscale & school networks**:
   detection, a live checklist, per-system steps, and the fallbacks when a

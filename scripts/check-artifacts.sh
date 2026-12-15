@@ -48,7 +48,7 @@ expected=(
   "Roan-${version}-x86_64.deb"
   "Roan-${version}-x86_64.rpm"
   "Roan-${version}-x86_64-pacman.tar.gz"
-  "Roan-${version}.apk"
+  "Roan-${version}-arm64.apk"
   "latest.json"
 )
 

@@ -6,7 +6,7 @@ this CLI exists for scripts and recovery and offers nothing the app does
 not. One command, one socket: it speaks the control port through
 `sdk/client.ts` and nothing else.
 
-Needs Node >= 22 (the root `engines`). Install it from a checkout or a
+Needs Node >= 24 (the root `engines`). Install it from a checkout or a
 packed tarball (`npm pack` runs `prepare`, so the tarball carries the
 built `build/cli/`; there is no npm registry package):
 

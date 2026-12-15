@@ -93,7 +93,7 @@ means the update check silently stops finding it.
 | Windows x64 | `Roan-<version>-x64.msi` | name ends in `.msi` (or legacy `.exe`) and names `x64`/`amd64`/`x86_64`, not `arm64` |
 | macOS arm64 | `Roan-<version>-arm64.dmg` | name ends in `.dmg` and names `arm64`/`aarch64` |
 | macOS x64 | `Roan-<version>-x64.dmg` | name ends in `.dmg` and names `x64`, or `universal` (not built today) |
-| Android (universal) | `Roan-<version>.apk` | name ends in `.apk` and names no ABI |
+| Android (universal) | `Roan-<version>-arm64.apk` | name ends in `.apk` and names no ABI |
 | Android (split) | `Roan-<version>-arm64-v8a.apk`, `-x86_64.apk`, `-armeabi-v7a.apk`, `-x86.apk` | name ends in `.apk` and names the ABI for `process.arch`; preferred over the universal APK |
 
 Rules that matter when adding a build:

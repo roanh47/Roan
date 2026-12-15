@@ -32,7 +32,7 @@ describe("check-artifacts.sh", () => {
     "Roan-0.2.0-x86_64.deb",
     "Roan-0.2.0-x86_64.rpm",
     "Roan-0.2.0-x86_64-pacman.tar.gz",
-    "Roan-0.2.0.apk",
+    "Roan-0.2.0-arm64.apk",
     "latest.json",
   ];
 
@@ -47,7 +47,7 @@ describe("check-artifacts.sh", () => {
       "Roan-0.2.0-x64.exe",
       "Roan-0.2.0-arm64.dmg",
       "Roan-0.2.0-x86_64.deb",
-      "Roan-0.2.0.apk",
+      "Roan-0.2.0-arm64.apk",
     ]);
     assert.equal(status, 1, out);
     assert.match(out, /missing expected asset\(s\):\n  - Roan-0\.2\.0-x64\.msi\n(?:  - .*\n)*  - latest\.json/);

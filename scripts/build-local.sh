@@ -47,7 +47,7 @@ npx tauri android build --apk --debug --ci --split-per-abi 2>&1 | tail -20
 APK="$(find src-tauri/gen/android/app/build/outputs/apk -path '*arm64*' -name '*.apk' | head -n 1)"
 [ -n "$APK" ] || APK="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
 cp "$APK" "$OUT/Roan-${VERSION}-arm64.apk"
-[ -f "$APK.sig" ] && cp "$APK.sig" "$OUT/Roan-${VERSION}.apk.sig"
+[ -f "$APK.sig" ] && cp "$APK.sig" "$OUT/Roan-${VERSION}-arm64.apk.sig"
 
 echo
 echo "== done"

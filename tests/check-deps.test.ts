@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   checkDeps,
   licenseAllowed,
+  licenseException,
   lockfileProblems,
   manifestProblems,
 } from "../scripts/check-deps.mjs";
@@ -20,7 +21,9 @@ describe("check-deps: this tree", () => {
   it("passes on the real manifests and lockfiles", () => {
     const result = checkDeps(root);
     assert.deepEqual(result.problems, []);
-    assert.ok(result.summary.packages > 200);
+    // Vite 8 (rolldown + lightningcss) dropped ~50 transitive
+    // packages versus Vite 6; 192 locked across both trees today.
+    assert.ok(result.summary.packages > 150);
   });
 });
 
@@ -57,6 +60,15 @@ describe("check-deps: license allowlist", () => {
     ]) {
       assert.equal(licenseAllowed(bad), false, String(bad));
     }
+  });
+
+  it("the lightningcss MPL-2.0 exception is scoped to that package", () => {
+    // Vite 8's dev-only CSS minifier; MPL-2.0 stays refused in general.
+    assert.equal(licenseException("lightningcss", "MPL-2.0"), true);
+    assert.equal(licenseException("lightningcss-linux-x64-gnu", "MPL-2.0"), true);
+    assert.equal(licenseException("some-other-package", "MPL-2.0"), false);
+    assert.equal(licenseException("lightningcss", "GPL-3.0-only"), false);
+    assert.equal(licenseAllowed("MPL-2.0"), false);
   });
 
   it("an OR with one permissive side is a choice the project can make", () => {

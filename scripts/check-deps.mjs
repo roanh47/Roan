@@ -19,9 +19,10 @@
  *      frozen install; this proves the file it freezes from is whole
  *      and points only at the public registry.
  *   3. Every locked package declares a license, and the license
- *      expression is satisfied by the permissive allowlist below.
- *      Unknown, missing and copyleft licenses fail: a copyleft
- *      surprise arriving transitively is a decision, not a merge.
+ *      expression is satisfied by the permissive allowlist below (or
+ *      the one package-scoped exception under it). Unknown, missing
+ *      and copyleft licenses fail: a copyleft surprise arriving
+ *      transitively is a decision, not a merge.
  *   4. Install scripts are allowlisted by package name. A new package
  *      that runs code at install time fails until reviewed here.
  *
@@ -78,6 +79,22 @@ export const EXPECTED_DEPS = {
  * Anything else — GPL/LGPL/AGPL/MPL/EPL, "UNLICENSED", a custom
  * SEE LICENSE IN, or a name nobody here recognises — fails.
  */
+/**
+ * The one scoped exception: Vite 8 hard-depends on lightningcss (its
+ * CSS minifier, plus one optional binary package per platform), which
+ * is MPL-2.0. It is dev-only build tooling — nothing shipped links or
+ * bundles it, and MPL-2.0 is file-level copyleft, so using the tool
+ * does not copyleft Roan's own code or the CSS it minifies. The
+ * exception is by package name, not by license: MPL-2.0 anywhere else
+ * still fails, and lightningcss under any other license still fails.
+ */
+export function licenseException(name, license) {
+  return (
+    (name === "lightningcss" || name.startsWith("lightningcss-")) &&
+    license === "MPL-2.0"
+  );
+}
+
 export const ALLOWED_LICENSES = new Set([
   "MIT",
   "Apache-2.0",
@@ -227,7 +244,7 @@ export function lockfileProblems(where, pkg, lock) {
       );
     }
     const license = Array.isArray(entry.license) ? entry.license.join(" OR ") : entry.license;
-    if (!licenseAllowed(license)) {
+    if (!licenseAllowed(license) && !licenseException(name, license)) {
       problems.push(
         `${where}: ${path}@${entry.version ?? "?"} license ` +
           `${JSON.stringify(license ?? null)} is not on the permissive allowlist`,

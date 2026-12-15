@@ -19,10 +19,10 @@ usage() {
 preflight() {
   local ok=1
   if ! command -v node >/dev/null 2>&1; then
-    echo "smoke.sh: node not found; install Node 22.13 or newer" >&2
+    echo "smoke.sh: node not found; install Node 24 or newer" >&2
     ok=0
-  elif ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=13)?0:1)'; then
-    echo "smoke.sh: node $(node --version) is too old; Roan needs Node 22.13 or newer (node:sqlite)" >&2
+  elif ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>=24?0:1)'; then
+    echo "smoke.sh: node $(node --version) is too old; Roan needs Node 24 or newer (the engines floor)" >&2
     ok=0
   fi
   if [ ! -d "$ROOT/node_modules/typescript" ] || [ ! -d "$ROOT/node_modules/ws" ]; then

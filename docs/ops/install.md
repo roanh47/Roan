@@ -19,7 +19,7 @@ Packaging details are in `docs/ops/packaging.md`; the release flow is in
 | Debian/Ubuntu x86_64 | `Roan-<version>-x86_64.deb` | `sudo apt install ./<file>`; updater entry `linux-x86_64-deb`. |
 | Fedora/RHEL x86_64 | `Roan-<version>-x86_64.rpm` | `sudo dnf install ./<file>`; updater entry `linux-x86_64-rpm`. |
 | Arch x86_64 | `Roan-<version>-x86_64-pacman.tar.gz` | PKGBUILD/.SRCINFO AUR source; extract + `makepkg -si` builds the native `.pkg.tar.zst`. No updater entry — the Tauri updater cannot install this format. |
-| Android arm64 | `Roan-<version>.apk` | Sideload. Needs Android 7.0 (API 24) or later and "install unknown apps" for the file manager. The daemon runtime is arm64-only, so other ABIs carry no Node. |
+| Android arm64 | `Roan-<version>-arm64.apk` | Sideload. Needs Android 7.0 (API 24) or later and "install unknown apps" for the file manager. The daemon runtime is arm64-only, so other ABIs carry no Node. |
 
 Each artifact is the whole node, not just a window: the desktop builds carry
 the daemon as a sidecar the shell starts (and stops when the window closes;

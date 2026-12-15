@@ -31,7 +31,7 @@ export const INSTALLERS = [
   "Roan-${APP_VERSION}-x86_64.deb",
   "Roan-${APP_VERSION}-x86_64.rpm",
   "Roan-${APP_VERSION}-x86_64-pacman.tar.gz",
-  "Roan-${APP_VERSION}.apk",
+  "Roan-${APP_VERSION}-arm64.apk",
 ];
 
 function json(text, where) {
@@ -199,7 +199,11 @@ export function workflowProblems({ release, dry, ci }, scriptExists) {
   }
   if (!/tags:\s*\n\s*-\s*"v\*"/.test(release)) problems.push('release.yml must trigger on "v*" tags only');
   if (!dry.includes("workflow_dispatch:")) problems.push("release-dry.yml must be manual (workflow_dispatch)");
-  if (/secrets\./.test(dry)) problems.push("release-dry.yml reads signing secrets; dry runs must produce unsigned test artifacts without them");
+  // Dry runs sign the APK with the same pinned key as a release when the
+  // Android secrets exist (so it installs over the phone's Roan); desktop
+  // bundles stay unsigned and nothing is published.
+  if (/secrets\.TAURI/.test(dry)) problems.push("release-dry.yml reads Tauri signing secrets; desktop dry bundles must stay unsigned");
+  if (!dry.includes("signing/android-cert-sha256.txt")) problems.push("release-dry.yml must verify the APK cert against signing/android-cert-sha256.txt");
   if (!dry.includes("createUpdaterArtifacts") || !dry.includes("false")) problems.push("release-dry.yml must disable updater artifacts (createUpdaterArtifacts false) so desktop bundles build unsigned");
   if (!dry.includes("android build --apk --debug")) problems.push("release-dry.yml must build the debug-signed test APK (android build --apk --debug)");
   for (const secret of ["TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"]) {

@@ -13,7 +13,7 @@ so there is no separate runtime to install first.
 | Debian/Ubuntu x86_64 | `Roan-<version>-x86_64.deb` | `sudo apt install ./Roan-<version>-x86_64.deb` |
 | Fedora/RHEL x86_64 | `Roan-<version>-x86_64.rpm` | `sudo dnf install ./Roan-<version>-x86_64.rpm` |
 | Arch x86_64 | `Roan-<version>-x86_64-pacman.tar.gz` | The AUR package source (`PKGBUILD` + `.SRCINFO`): extract it and run `makepkg -si`, which builds and installs the native `.pkg.tar.zst`. Once `roan-bin` is on the AUR, your AUR helper does this for you. |
-| Android (arm64) | `Roan-<version>.apk` | Sideload it: open the file and allow "install unknown apps" for your file manager when Android asks. Needs Android 7.0 or later. There is no iOS build. |
+| Android (arm64) | `Roan-<version>-arm64.apk` | Sideload it: open the file and allow "install unknown apps" for your file manager when Android asks. Needs Android 7.0 or later. There is no iOS build. |
 
 Install on the laptop first and finish [first run](first-run.md) there;
 the phone joins afterwards ([pair your laptop and phone](pair-devices.md)).

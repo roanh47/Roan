@@ -32,7 +32,9 @@ update from AppImage.
 
 ## Four runners, four builds
 
-Each job checks out, sets up Node 22, Rust stable (plus `swatinem/rust-cache`),
+Each job checks out, sets up Node 26 (the build/CI Node; the runtime floor
+is Node >=24, pinned by the Android libnode 24.20 the APK embeds), Rust
+stable (plus `swatinem/rust-cache`),
 builds `web/dist/`, then runs one bundler command. Every job also proves the UI
 is bundled: `web/dist/index.html` must exist and `build.devUrl` must be unset.
 
@@ -41,7 +43,7 @@ is bundled: `web/dist/index.html` must exist and `build.devUrl` must be unset.
 | `windows` | `windows-latest` | `tauri build --config src-tauri/tauri.desktop.conf.json --bundles msi` | `Roan-<version>-x64.msi` |
 | `macos` | `macos-latest` | `tauri build --config … --target aarch64-apple-darwin --bundles dmg` | `Roan-<version>-arm64.dmg` |
 | `linux` | `ubuntu-22.04` | `tauri build --config … --bundles deb,rpm,pacman` (Tauri CLI 2.13+) | `Roan-<version>-x86_64.deb`, `Roan-<version>-x86_64.rpm`, `Roan-<version>-x86_64-pacman.tar.gz` |
-| `android` | `ubuntu-22.04` | `scripts/android-daemon.sh arm64-v8a`, then `tauri android build --apk --ci`, re-signed with the release key | `Roan-<version>.apk` |
+| `android` | `ubuntu-22.04` | `scripts/android-daemon.sh arm64-v8a`, then `tauri android build --apk --ci`, re-signed with the release key | `Roan-<version>-arm64.apk` |
 
 Each desktop job first builds the daemon as one executable
 (`scripts/build-sidecar.mjs`) so the shell has its sidecar; the Android job
@@ -161,7 +163,7 @@ and fails the job when the certificate does not match
 `signing/android-cert-sha256.txt`. The keystore itself must stay backed up
 off the build machine — losing it ends the update path under this package
 name. Verify any published APK with
-`apksigner verify --print-certs Roan-<version>.apk`.
+`apksigner verify --print-certs Roan-<version>-arm64.apk`.
 
 ### The Android signing key is permanent
 

@@ -15,9 +15,12 @@ npm --prefix web ci && npm --prefix web run build   # web/dist, the UI the daemo
 npm run check:release   # version copies, Tauri config, workflow/script references
 ```
 
-`package.json` says Node >=22, but `src/chain/store.ts` imports `node:sqlite`,
-unflagged only from Node 22.13; the `ExperimentalWarning: SQLite is an
-experimental feature` line on stderr is harmless.
+`package.json` says Node >=24: that is the runtime floor, pinned by the
+Android build's embedded libnode 24.20. Build and CI use Node 26, so develop
+on Node 26 where you can; anything >=24 runs the daemon. `src/chain/store.ts`
+imports `node:sqlite` (unflagged since Node 22.13); the
+`ExperimentalWarning: SQLite is an experimental feature` line on stderr is
+harmless.
 
 ## Start the daemon
 
@@ -28,7 +31,7 @@ npm run dev                  # tsx src/daemon/main.ts, no build
 node dist/daemon/main.js     # after npm run build
 ```
 
-`dev.sh` and `smoke.sh` check Node (>= 22.13, for `node:sqlite`) and the
+`dev.sh` and `smoke.sh` check Node (>= 24, the `engines` floor) and the
 installed dependencies first and name the fixing command (`npm ci`) when
 either is missing. `dev.sh` does not build the web UI; when `web/dist` is
 absent it says so, because `/` then answers 503 while the socket works.

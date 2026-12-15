@@ -124,7 +124,7 @@ bundle_cjs() {
     --bundle \
     --platform=node \
     --format=cjs \
-    --target=node22 \
+    --target=node24 \
     --log-level=warning \
     --define:import.meta.url='"file:///__roan_sidecar__/daemon.cjs"' \
     --external:bufferutil \

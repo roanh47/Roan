@@ -15,8 +15,9 @@ fix the command or this file in the same commit.
 
 ## Setup
 
-You need Node 22.13 or newer (`node:sqlite` is unflagged from there;
-`package.json` says `>=22`). Nothing else for the daemon, the web UI or
+You need Node 24 or newer (`package.json` `engines` says `>=24`, the runtime
+floor pinned by the Android libnode 24.20; build and CI use Node 26, so
+develop on Node 26 where you can). Nothing else for the daemon, the web UI or
 the tests: no account, no API key, no network in any test.
 
 ```bash

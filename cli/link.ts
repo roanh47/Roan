@@ -53,7 +53,7 @@ function runtimeSocket(url: string, protocols?: string[]): WebSocketLike {
   }).WebSocket;
   if (Ctor === undefined) {
     throw new ControlClientError(
-      "this runtime has no global WebSocket (Node 22 or newer ships one)",
+      "this runtime has no global WebSocket (Node 24 or newer ships one)",
       "connect_failed",
     );
   }

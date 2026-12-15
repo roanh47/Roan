@@ -17,7 +17,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  NODE_VERSION: "22"
+  NODE_VERSION: "26"
   APP_VERSION: "0.1.9"
 
 concurrency:
@@ -34,7 +34,7 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Require updater signing secrets
         shell: bash
@@ -42,7 +42,7 @@ jobs:
           test -n "${TAURI_SIGNING_PRIVATE_KEY:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
           test -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -104,7 +104,7 @@ jobs:
           rm -rf src-tauri/target/release/bundle
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
           path: |
@@ -124,7 +124,7 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Require updater signing secrets
         shell: bash
@@ -132,7 +132,7 @@ jobs:
           test -n "${TAURI_SIGNING_PRIVATE_KEY:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
           test -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -195,7 +195,7 @@ jobs:
           rm -rf src-tauri/target/aarch64-apple-darwin/release/bundle
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-arm64
           path: |
@@ -208,12 +208,17 @@ jobs:
   # ------------------------------------------------------------------ Linux --
   linux:
     name: Linux x86_64 (.deb, .rpm, pacman/AUR)
+    # Pinned to 22.04 on purpose: deb/rpm binaries inherit the build
+    # machine's glibc floor (22.04 = 2.35); building on 24.04 (2.39)
+    # would drop Ubuntu 22.04 and Debian 12 users. GitHub deprecated
+    # this image and ends support 2027-04-17, so before then this needs
+    # a decision: move up and raise the floor, or build in a container.
     runs-on: ubuntu-22.04
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Require updater signing secrets
         shell: bash
@@ -228,7 +233,7 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
             libgtk-3-dev patchelf file xdg-utils fakeroot rpm
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -286,9 +291,9 @@ jobs:
           rm -rf src-tauri/target/release/bundle
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux-x86_64
+          name: linux-x64
           path: |
             out/Roan-${{ env.APP_VERSION }}-x86_64.deb
             out/Roan-${{ env.APP_VERSION }}-x86_64.deb.sig
@@ -304,7 +309,7 @@ jobs:
   # against signing/android-cert-sha256.txt before it is published.
   android:
     name: Android (.apk)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -313,7 +318,7 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Require updater signing secrets
         shell: bash
@@ -327,13 +332,13 @@ jobs:
             test -n "${!name:-}" || { echo "::error::$name secret is not set; a real release requires the Android release key (use release-dry for a debug-signed test APK)"; exit 1; }
           done
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: "**/package-lock.json"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -429,9 +434,9 @@ jobs:
           apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i release | head -n 1 || true)"
           test -n "$apk" || { echo "::error::Gradle produced no release .apk"; exit 1; }
           "$BT/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/signing/aligned.apk"
-          "$BT/apksigner" sign             --ks "$RUNNER_TEMP/signing/release.jks"             --ks-key-alias "$ANDROID_KEY_ALIAS"             --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD"             --key-pass "pass:$ANDROID_KEY_PASSWORD"             --out "out/Roan-${APP_VERSION}.apk"             "$RUNNER_TEMP/signing/aligned.apk"
-          "$BT/apksigner" verify "out/Roan-${APP_VERSION}.apk"
-          got="$("$BT/apksigner" verify --print-certs "out/Roan-${APP_VERSION}.apk" | grep -i 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')"
+          "$BT/apksigner" sign             --ks "$RUNNER_TEMP/signing/release.jks"             --ks-key-alias "$ANDROID_KEY_ALIAS"             --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD"             --key-pass "pass:$ANDROID_KEY_PASSWORD"             --out "out/Roan-${APP_VERSION}-arm64.apk"             "$RUNNER_TEMP/signing/aligned.apk"
+          "$BT/apksigner" verify "out/Roan-${APP_VERSION}-arm64.apk"
+          got="$("$BT/apksigner" verify --print-certs "out/Roan-${APP_VERSION}-arm64.apk" | grep -i 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')"
           want="$(grep -v '^#' signing/android-cert-sha256.txt | tr -d '[:space:]')"
           echo "apk signing cert: $got"
           echo "pinned cert:      $want"
@@ -439,10 +444,10 @@ jobs:
           rm -rf src-tauri/gen/android/app/build/outputs
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: android-apk
-          path: out/Roan-${{ env.APP_VERSION }}.apk
+          name: android-arm64
+          path: out/Roan-${{ env.APP_VERSION }}-arm64.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -454,7 +459,7 @@ jobs:
     needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # All version copies, Tauri config and workflow/script references
       # agree before anything is published (scripts/check-release.mjs).
@@ -471,7 +476,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release
           merge-multiple: true
@@ -480,7 +485,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk"
+          expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}-arm64.apk"
           for f in *; do
             case " $expected " in
               *" $f "*) ;;
@@ -504,7 +509,7 @@ jobs:
         run: gh release delete "$GITHUB_REF_NAME" --yes --repo "$GITHUB_REPOSITORY" || true
 
       - name: Create release with the artifacts and updater feed
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: Roan ${{ github.ref_name }}

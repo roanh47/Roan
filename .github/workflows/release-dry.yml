@@ -14,7 +14,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  NODE_VERSION: "22"
+  NODE_VERSION: "26"
 
 concurrency:
   group: release-dry-${{ github.ref }}
@@ -26,14 +26,14 @@ jobs:
     name: Windows x64 (.msi)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read app version
         id: version
         shell: bash
         run: echo "value=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -90,7 +90,7 @@ jobs:
           if find out -name '*.exe' | grep -q .; then echo "::error::an .exe reached the Windows artifact; MSI only"; exit 1; fi
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
           path: out/Roan-*-x64.msi
@@ -102,13 +102,13 @@ jobs:
     name: macOS Apple Silicon (.dmg)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read app version
         id: version
         run: echo "value=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -161,7 +161,7 @@ jobs:
           cp "$dmg" "out/Roan-${APP_VERSION}-arm64.dmg"
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-arm64
           path: out/Roan-*-arm64.dmg
@@ -171,9 +171,14 @@ jobs:
   # ------------------------------------------------------------------ Linux --
   linux:
     name: Linux x86_64 (.deb, .rpm, pacman/AUR)
+    # Pinned to 22.04 on purpose: deb/rpm binaries inherit the build
+    # machine's glibc floor (22.04 = 2.35); building on 24.04 (2.39)
+    # would drop Ubuntu 22.04 and Debian 12 users. GitHub deprecated
+    # this image and ends support 2027-04-17, so before then this needs
+    # a decision: move up and raise the floor, or build in a container.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read app version
         id: version
@@ -186,7 +191,7 @@ jobs:
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
             libgtk-3-dev patchelf file xdg-utils fakeroot rpm
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -238,9 +243,9 @@ jobs:
           collect pacman '*.tar.gz' "Roan-${APP_VERSION}-x86_64-pacman.tar.gz"
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux-x86_64
+          name: linux-x64
           path: |
             out/Roan-*-x86_64.deb
             out/Roan-*-x86_64.rpm
@@ -251,21 +256,26 @@ jobs:
   # ---------------------------------------------------------------- Android --
   android:
     name: Android (.apk)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read app version
         id: version
         run: echo "value=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: "**/package-lock.json"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -347,30 +357,58 @@ jobs:
             > src-tauri/gen/android/app/roan-keep.pro
           cat src-tauri/gen/android/app/roan-keep.pro
 
-      # Debug build: Gradle signs it with the standard debug key, so it
-      # installs for testing without any repo signing secret. It will not
-      # install over a release-signed Roan; uninstall that first.
-      - name: Build debug APK (debug-signed, test only)
-        run: npx --yes @tauri-apps/cli@^2.13 android build --apk --debug --ci
+      # Same signing identity as a real release when the secrets exist:
+      # release build, signed with the pinned key, fingerprint verified
+      # against signing/android-cert-sha256.txt. Without secrets, fall
+      # back to a debug-signed test APK with a loud warning.
+      - name: Build APK (release-signed when secrets present)
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            npx --yes @tauri-apps/cli@^2.13 android build --apk --ci
+          else
+            echo "::warning::no Android signing secrets; building debug-signed test APK that will not install over a release-signed Roan"
+            npx --yes @tauri-apps/cli@^2.13 android build --apk --debug --ci
+          fi
 
-      - name: Collect the debug APK
+      - name: Collect and sign the APK
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          echo "::warning::dry-run APK is debug-signed for testing only; it will not install over a release-signed Roan"
-          mkdir -p out
+          mkdir -p out "$RUNNER_TEMP/signing"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)"
-          apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i debug | head -n 1 || true)"
-          test -n "$apk" || { echo "::error::Gradle produced no debug .apk"; exit 1; }
-          cp "$apk" "out/Roan-${APP_VERSION}.apk"
-          "$BT/apksigner" verify "out/Roan-${APP_VERSION}.apk"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
+            apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i release | head -n 1 || true)"
+            test -n "$apk" || { echo "::error::Gradle produced no release .apk"; exit 1; }
+            "$BT/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/signing/aligned.apk"
+            "$BT/apksigner" sign \
+              --ks "$RUNNER_TEMP/signing/release.jks" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" \
+              --key-pass "pass:$ANDROID_KEY_PASSWORD" \
+              --out "out/Roan-${APP_VERSION}-arm64.apk" \
+              "$RUNNER_TEMP/signing/aligned.apk"
+            "$BT/apksigner" verify "out/Roan-${APP_VERSION}-arm64.apk"
+            got="$("$BT/apksigner" verify --print-certs "out/Roan-${APP_VERSION}-arm64.apk" | grep -i 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')"
+            want="$(grep -v '^#' signing/android-cert-sha256.txt | tr -d '[:space:]')"
+            echo "apk signing cert: $got"
+            echo "pinned cert:      $want"
+            test "$got" = "$want" || { echo "::error::APK signed with a different key than signing/android-cert-sha256.txt"; exit 1; }
+          else
+            echo "::warning::dry-run APK is debug-signed for testing only"
+            apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i debug | head -n 1 || true)"
+            test -n "$apk" || { echo "::error::Gradle produced no debug .apk"; exit 1; }
+            cp "$apk" "out/Roan-${APP_VERSION}-arm64.apk"
+            "$BT/apksigner" verify "out/Roan-${APP_VERSION}-arm64.apk"
+          fi
           ls -l out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: android-apk
+          name: android-arm64
           path: out/Roan-*.apk
           if-no-files-found: error
           retention-days: 7
@@ -383,9 +421,9 @@ jobs:
     needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
@@ -394,7 +432,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.deb Roan-${version}-x86_64.rpm Roan-${version}-x86_64-pacman.tar.gz Roan-${version}.apk"
+          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.deb Roan-${version}-x86_64.rpm Roan-${version}-x86_64-pacman.tar.gz Roan-${version}-arm64.apk"
           echo "Downloaded:"
           ls -lR artifacts
           for f in $expected; do
