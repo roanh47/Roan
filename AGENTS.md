@@ -83,10 +83,11 @@ even if the tests pass.
    device to itself; syncing them would erase the distinction they exist to
    make) and `state/` (this device's copy of the chain, `state/chain.db`, plus
    per-device records such as the hooks-trust approval). Nothing the owner sets
-   or saves may live in either. Where the code still keeps owner state there —
-   connector tokens under `secrets/connectors/` are the known case — that is a
-   bug against this rule to fix, not a precedent to copy; no new key, token or
-   sign-in goes there.
+   or saves may live in either. Connector tokens used to live under
+   `secrets/connectors/`; they now live in the synced env (`github.json`,
+   `mcp/tokens/`, set on the Connections/Integrations screens), legacy files
+   are migrated at boot on a chain member and parked aside on join, and no
+   new key, token or sign-in goes in `secrets/`.
 10. **Joining adopts the chain.** When you join a chain, that chain's data becomes
    yours: its sessions, its env, its skills. Your device does not merge its local
    state into the chain and does not push it up. The only way local data becomes

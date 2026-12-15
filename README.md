@@ -26,7 +26,8 @@ the workspace panel, the CLI and the SDK — each wired through the
 daemon or the app, each with tests.
 
 Deep research, side questions, message queueing, computer use, image
-generation, webhooks, connectors and the git panel are wired through the
+generation, webhooks, connectors (with their tokens and config set on
+Settings screens, synced like everything else) and the git panel are wired through the
 daemon too, as are desktop notifications, `roan://` deep links, start-at-login,
 the per-device control credential, deferred tool schemas, the audit screen,
 the tool rate-limit knob, read-aloud/dictation, the hooks and plugins screens,
@@ -145,6 +146,10 @@ What is in it:
 ├── MEMORY.md            what it learned
 ├── cron.json            scheduled tasks
 ├── hooks.json           your hooks
+├── github.json          built-in GitHub tools token
+├── webhooks.json        outbound webhook address and secret
+├── generate.json        image generation providers and key
+├── web.json             web search/extract providers
 ├── memory/              memory notes
 ├── skills/              procedures that load only when relevant
 ├── mcp/                 connections and their sign-ins
