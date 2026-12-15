@@ -56,3 +56,36 @@ test("a mention addressed to another node is not read from this disk", async () 
     assert.deepEqual(own.expanded, ["note.txt"]);
   }, "roan-mention-");
 });
+
+test("an addressed mention is fetched from its node when a fetcher is wired", async () => {
+  await withTempDir(async (dir) => {
+    await writeFile(join(dir, "note.txt"), "local copy\n", "utf8");
+    const calls: [string, string][] = [];
+    const result = await expandFileMentions("read @pc:note.txt", {
+      roots: [dir],
+      node: "phone",
+      nodes: [{ node: "pc", name: "pc" }],
+      fetchRemote: async (node, path) => {
+        calls.push([node, path]);
+        return "from the pc\n";
+      },
+    });
+    assert.deepEqual(calls, [["pc", "note.txt"]]);
+    assert.deepEqual(result.expanded, ["pc:note.txt"]);
+    assert.match(result.prompt, /<file path="pc:note\.txt">\nfrom the pc\n\n<\/file>/);
+    assert.doesNotMatch(result.prompt, /local copy/);
+  }, "roan-mention-");
+});
+
+test("a failed remote fetch is noted with the reason, never invented", async () => {
+  const result = await expandFileMentions("read @pc:note.txt", {
+    roots: [],
+    node: "phone",
+    nodes: [{ node: "pc", name: "pc" }],
+    fetchRemote: async () => {
+      throw new Error("pc did not answer read_file within the wait");
+    },
+  });
+  assert.deepEqual(result.expanded, []);
+  assert.match(result.prompt, /could not be read on node pc \(pc did not answer/);
+});

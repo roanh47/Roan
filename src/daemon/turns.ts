@@ -13,7 +13,7 @@ import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { adoptEnvEvent } from "./env-sync.js";
 import { join, resolve } from "node:path";
-import { createRunOnNodeTool, type RelayOptions } from "./relay.js";
+import { callNode, createRunOnNodeTool, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
 import { conversationModel } from "../chain/session-model.js";
 import { modelForTurnRole, type Role } from "../providers/roles.js";
@@ -667,11 +667,21 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     const resolved = resolveMessage(text, eventsBefore);
     // An `@file` mention carries the file with it: expanded here, where the
     // turn runs and the workspace is, with `typed` keeping the owner's line.
+    const relay = relayOptions();
     const mentioned = await expandFileMentions(resolved.prompt, {
       roots: [paths.syncedWorkspace, paths.workspace],
       node: current.identity.nodeId,
       nodes: readNodes(eventsBefore),
       allowOutside: ctx.settings.access.fullDisk,
+      // An addressed mention is fetched from its own machine over the relay,
+      // with a short wait: a sleeping node notes the file instead of
+      // stalling the turn for the relay's full timeout.
+      ...(relay === null
+        ? {}
+        : {
+            fetchRemote: (node: string, path: string) =>
+              callNode({ ...relay, timeoutMs: 15_000 }, node, "read_file", { path }),
+          }),
     });
     const prompt = mentioned.prompt;
     const typed = resolved.typed ?? (prompt !== text ? text : undefined);

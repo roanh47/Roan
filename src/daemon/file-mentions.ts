@@ -10,7 +10,9 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
  *
  * A mention may be addressed: `@<node>:<path>` names the machine the path
  * belongs to (ground rule 5). A path on another node is never silently read
- * from this disk; the expansion says where it lives instead. Unaddressed
+ * from this disk; it is fetched from that node over the relay when a fetcher
+ * is wired, and the expansion says where it lives when it cannot be.
+ * Unaddressed
  * paths resolve in the synced workspace first (it is the same everywhere),
  * then this machine's own workspace.
  */
@@ -39,6 +41,11 @@ export interface MentionOptions {
   readonly nodes?: readonly { readonly node: string; readonly name: string }[];
   /** The owner's full-disk switch: absolute paths outside the roots allowed. */
   readonly allowOutside?: boolean;
+  /**
+   * Reads a file on another node (the relay's read_file). Absent means an
+   * addressed mention is only noted, never read from this disk.
+   */
+  readonly fetchRemote?: (node: string, path: string) => Promise<string>;
 }
 
 export interface MentionExpansion {
@@ -131,26 +138,44 @@ export async function expandFileMentions(
     prompt += text.slice(cursor, mention.index);
     cursor = mention.index + mention.raw.length;
     const address = addressed(mention.path, options);
-    if (address !== null && address.node !== options.node) {
-      prompt += `${mention.raw} [file on node ${address.node}: not read on this machine; use run_on_node to read it there]`;
-      continue;
-    }
     const path = address?.path ?? mention.path;
     if (budget <= 0) {
       prompt += `${mention.raw} [not inserted: the message already carries ${String(MENTION_TOTAL_CHARS)} characters of files]`;
       continue;
     }
-    const outcome = await readMention(path, options, budget);
+    let outcome: ReadOutcome;
+    if (address !== null && address.node !== options.node) {
+      if (options.fetchRemote === undefined) {
+        prompt += `${mention.raw} [file on node ${address.node}: not read on this machine; use run_on_node to read it there]`;
+        continue;
+      }
+      try {
+        const raw = await options.fetchRemote(address.node, path);
+        if (raw.includes("\0")) {
+          outcome = { ok: false, note: `a binary file on node ${address.node}, so its content was not inserted` };
+        } else {
+          const limit = Math.min(MENTION_FILE_CHARS, budget);
+          outcome = { ok: true, content: raw.slice(0, limit), truncated: raw.length > limit };
+        }
+      } catch (error) {
+        const why = error instanceof Error ? error.message : String(error);
+        outcome = { ok: false, note: `could not be read on node ${address.node} (${why}), so nothing was inserted` };
+      }
+    } else {
+      outcome = await readMention(path, options, budget);
+    }
     if (!outcome.ok) {
       prompt += `${mention.raw} [${outcome.note}]`;
       continue;
     }
     budget -= outcome.content.length;
-    expanded.push(path);
+    const label =
+      address !== null && address.node !== options.node ? `${address.node}:${path}` : path;
+    expanded.push(label);
     // The closing tag is escaped in the content so a file cannot end its
     // own block early and pose as the owner's words after it.
     const body = outcome.content.replaceAll("</file>", "<\\/file>");
-    prompt += `${mention.raw}\n\n<file path="${path}">\n${body}${outcome.truncated ? "\n…(truncated)" : ""}\n</file>`;
+    prompt += `${mention.raw}\n\n<file path="${label}">\n${body}${outcome.truncated ? "\n…(truncated)" : ""}\n</file>`;
   }
   prompt += text.slice(cursor);
   return { prompt, expanded };
