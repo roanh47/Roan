@@ -9,33 +9,34 @@ through the code and says where the code stops short.
 
 | Name | Where | What it is |
 | --- | --- | --- |
-| `AgentEvent` `turn_end` | `src/types.ts`, emitted in `src/agent.ts` | The core saying "the loop is done", carrying `steps`. Never leaves the process. |
-| chain event `turn_end` | `src/turn/lock.ts` (in `release`) | The lock being released, `data: { reason: "released" }`. This is the one that goes into the chain. |
+| `AgentEvent` `turn_end` | `src/types.ts`, emitted in `src/agent.ts` | The core saying "the loop is done", carrying `steps` and why it stopped (`completed`, `budget`, `interrupted`, `watchdog`, `empty`, `overflow`, `released`). |
+| chain event `turn_end` | `src/turn/lock.ts` (in `release`) | The lock being released. This is the one that goes into the chain, carrying the reason plus the turn's usage and cost when reported. |
 
-`src/daemon/turn-runner.ts` never forwards the core's `turn_end`: its `onEvent`
-switch handles `assistant_text`, `tool_start`, `tool_end` and `error`, and drops
-the rest, so the step count is lost.
+`src/daemon/turn-runner.ts` handles all six `AgentEvent` variants:
+`assistant_text` and `reasoning` stream live to windows and accumulate into
+`assistant` / `reasoning` chain events, `tool_start`/`tool_end` become
+`tool_call`/`tool_result`, `error` becomes an `error` event, and the core's
+`turn_end` reason rides on the chain `turn_end` that releases the lock.
 
 ## 2. From a typed message to `runTurn`
 
-1. **The app sends an `append` frame.** `src/daemon/control.ts` accepts a frame
-   `{ t: "append", event: { id?, type: "message", data: { text } } }` on the
-   local control socket. Anything whose `type` is not `"message"`, or whose text
-   is blank, is ignored. This socket never replicates.
-2. **The daemon stores the message.** `control.ts` appends the `message` event
-   with `node` taken from `DaemonState`, broadcasts it to every open window, and
-   only then calls `onMessage(text)`.
-3. **`main.ts` starts the turn.** `runMessage` in `src/daemon/main.ts` returns
-   immediately (`void runTurn(...)`). Nothing tracks the promise, so a second
-   `append` frame is not queued or rejected by the socket layer — it goes
-   straight into a second `runTurn`.
+1. **The app sends an `append` frame** on the credential-gated control socket:
+   `{ t: "append", event: { id?, data: { text, session?, image? } } }`. Only
+   the text (non-blank), session, image and echo id are read; the daemon
+   writes the event itself. This socket never replicates.
+2. **The daemon stores the message.** `runMessage` (`src/daemon/turns.ts`)
+   resolves the conversation, appends the `message` event with the client's
+   id as the echo id, broadcasts it to every open window, and starts the turn.
+3. **A second message mid-turn** does not start a second turn: it steers the
+   running turn or queues behind it (`queue` frames show the queue), and a
+   message for another conversation waits its turn. `cancel_turn` aborts the
+   running turn and any waiting question/approval.
 4. **`runTurn` takes the lock** (`src/daemon/turn-runner.ts`). The turn runs in
    the daemon process that received the text, on `paths.syncedWorkspace` as
    `cwd`. Nothing forwards it to another machine.
-5. **History is replayed.** `historyFromEvents(store.read(chain, 1, 10_000))`
-   (`src/daemon/history.ts`) turns `message`, `assistant` and `tool_result`
-   events into chat messages. Tool calls are not replayed, only their results, as
-   plain `tool` messages with synthetic `replay-<id>` ids.
+5. **History is replayed** for that conversation only (`sessionMessages`),
+   compacted past a threshold into a digest, with `@file`/`@node:path`
+   mentions expanded and slash commands resolved by the daemon.
 
 ## 3. The one-writer lock
 
@@ -100,30 +101,27 @@ clock, no I/O:
 - `throwIfCancelled()` throws `Error("operation cancelled: <reason>")` with the
   reason verbatim.
 
-**Where it is observed today: nowhere.** Nothing in `src/` or `web/src/`
-imports `CancelToken`; the only `cancel(` hits are stream-reader cancellations
-in `src/tools/http.ts`. The path that does exist is a plain `AbortSignal`:
-`Agent` accepts `signal` and passes it to `chat(...)` and to each
-`ToolContext`, and `src/providers/retry.ts` checks `signal.aborted` between
-attempts (throwing an `AbortError` rather than retrying). But
-`runTurn` never sets `signal`, the control protocol (`src/daemon/control-protocol.ts`)
-has no cancel request, and no UI affordance sends one. So a turn can only be
-stopped by stopping the daemon. See §6.
+**Where it is observed today:** `CancelToken` itself still has no caller —
+cancellation runs on a plain `AbortSignal`, end to end. The composer's Stop
+sends `cancel_turn`; the daemon aborts the turn's controller, which reaches
+the provider request, the retry loop, each `ToolContext`, and any waiting
+`ask_user`/approval, and the chain `turn_end` records `interrupted`. Stopping
+the daemon is no longer the only way to stop a turn.
 
 ## 5. Where errors become events
 
 The convention from `AGENTS.md`: throw an `Error` that says what failed; the
 caller turns it into an event; the core never prints. On the turn path:
 
-- **Provider/model failure.** `Agent.send` catches it, emits
-  `{ type: "error", message }`, then rethrows. `turn-runner`'s `onEvent` appends
-  that as an `error` event; the rethrow lands in `runTurn`'s `catch`, which
-  appends `{ type: "error", data: { message } }` again. A failed model call
-  therefore writes **two** `error` events with the same message.
+- **Provider/model failure.** Busy providers retry (`Retry-After` honoured),
+  a silent one trips the stall watchdog, an empty answer is retried once, and
+  a configured fallback model is tried once after a failure that produced
+  nothing. What still fails becomes an `error` event naming the reason.
 - **Tool failure is not an `error` event.** `agent.ts` catches a tool throw,
   sets `ok: false`, and returns the message as the tool's output. It reaches the
-  chain as a `tool_result` and goes back to the model; the turn continues. A tool
-  name the model invented becomes `ok: false` with `onbekende tool: <name>`.
+  chain as a `tool_result` and goes back to the model; the turn continues. A
+  tool name the model invented — or a deferred tool it has not loaded through
+  `tool_search` yet — is answered with that instruction instead of running.
 - **Lock failure while busy** becomes an `error` event as shown in §3.
 - **`acquire`/`release` throwing** (`append-conflict`, `bad-event`) is only
   partly covered: `acquire` runs *before* `runTurn`'s `try`, so a throw there
@@ -136,20 +134,12 @@ keeps its startup and fatal lines on `process.stderr` in `src/daemon/main.ts`.
 
 ## 6. Not built yet
 
-- **Cancellation end-to-end.** `CancelToken` has tests (`src/turn/cancel.test.ts`)
-  and no caller. No control frame cancels a turn, `runTurn` passes no `signal`,
-  and there is no `turn_end` with `reason: "cancelled"`.
+- **`CancelToken` as the mechanism.** Cancellation is live via `AbortSignal`
+  (above); the token module remains uncalled.
 - **Mid-flight expiry.** The TTL is only read inside `acquire` and `release`.
-  A turn that hangs past five minutes keeps running; nobody preempts it. The
-  reclaim only happens when the *next* turn tries to acquire.
-- **A queued second turn.** A busy chain produces an `error` event and returns.
-  Nothing retries or waits.
-- **Live `turn_start` for open windows.** `acquire` writes through the
-  `TurnStore` adapter in `turn-runner.ts`, which calls `store.append` directly
-  and not `onAppend`. The event is durable but not broadcast; a connected window
-  learns about it only from the backlog it gets on connect (`greet` in
-  `control.ts`) or by re-reading.
-- **The step count.** `turn_end`'s `steps` is emitted by the core and dropped
-  before it reaches the chain.
-- **A deadline on `chat`.** The turn imposes none; the only `AbortSignal.timeout`
-  in the tree is in `src/tools/http.ts`, for outbound HTTP tools.
+  A turn that hangs past five minutes keeps running (the stall watchdog covers
+  a silent provider, not a hung tool); the reclaim only happens when the
+  *next* turn tries to acquire.
+- **Conflict semantics.** Two nodes appending at the same `seq` while
+  partitioned can end in different order; the decision is the owner's
+  (`docs/manager/truth.md` §1.7) and its integration test is skipped.

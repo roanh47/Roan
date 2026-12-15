@@ -1,6 +1,6 @@
 # The chain
 
-One append-only log per session, stored in SQLite, replicated event by event.
+One append-only log per chain (conversations are sessions inside it), stored in SQLite at `state/chain.db`, replicated event by event.
 This page describes the shape of an event, what the store guarantees, and what
 each module around it does today.
 
@@ -29,9 +29,13 @@ From `src/sync/types.ts`. Every event is one immutable JSON object.
 
 `type` is a plain string in `src/sync/types.ts`, because sync must not care. The
 layers that do care narrow it: `src/protocol/types.ts` and `src/chain/store.ts`
-list the same values (conversation, turn, env, session, node, tools, memory,
-goals, device and `probe`) and the store rejects an append carrying anything
-else. A `probe` is the sync self-test: one writer writes `{ id, at, by }` and
+list the same 31 values (`message`, `assistant`, `tool_call`, `tool_result`,
+`error`, `turn_start`, `turn_end`, `env`, `session`, `session_title`,
+`checkpoint`, `workspace`, `node`, `node_remove`, `mcp_server`, `tool_rule`,
+`tool_approval`, `approval_request`, `blob`, `goal`, `goal_update`, `memory`,
+`plan_mode`, `session_model`, `todo`, `cron_job`, `command`, `reasoning`,
+`device_grant`, `device_result`, `probe`) and the store rejects an append
+carrying anything else. A `probe` is the sync self-test: one writer writes `{ id, at, by }` and
 every device confirms it through the head it reports on its next hello.
 
 ## The three guarantees
@@ -135,15 +139,15 @@ giving up with status `failed`. `progress()` reports status
   `hello` with the events the peer lacks, and `Backfiller` is a second
   implementation of that catch-up with no caller outside its own file, so
   catch-up today ships over the `replicate` path, not this one.
-- **Export, import, verify and compaction have no caller outside tests.** Nothing
-  in `src/daemon/` calls `exportChain`, `importChain`, `verifyStore` or
-  `planCompaction`, and there is no user-facing command for them. `gc.ts` only
-  plans: no code rewrites a chain, and the store offers no path to — folding a
-  payload would need an update the schema deliberately forbids.
+- **Import, verify and compaction have no caller outside tests.** Export is
+  served: the daemon's `export` request writes markdown/HTML and, for a whole
+  chain, JSONL through `exportChain`. Nothing calls `importChain`,
+  `verifyStore` or `planCompaction` outside tests. `gc.ts` only plans: no code
+  rewrites a chain, and the store offers no path to — folding a payload would
+  need an update the schema deliberately forbids.
 - **`exportChain` is not streaming.** It reads page by page but accumulates every
   serialised line in an array and writes the file once at the end.
 - **The event shape exists three times.** `src/sync/types.ts` (`type: string`),
-  `src/protocol/types.ts` (`readonly`, eight types, the declared source of truth)
-  and a copy inside `src/chain/store.ts`, whose comment still says it will
-  re-export from the protocol module "when that module lands". It has landed;
-  the copy is stale.
+  `src/protocol/types.ts` (`readonly`, the same 31 types, the declared source
+  of truth) and a copy inside `src/chain/store.ts`. The copies agree today;
+  keeping them in step is manual.

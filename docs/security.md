@@ -1,28 +1,27 @@
 # Security
 
-The rule is one line in `AGENTS.md`: secrets never travel — not in events, not in
-the session log, not in a commit, not in an error message. This page describes the
-machinery that exists to hold that line, file by file, and what each piece does
-not cover.
+The rule, precisely (AGENTS.md rules 7 and 9): the model/provider keys and
+connection sign-ins *do* travel in the chain, on purpose, so every device can
+answer; what never travels is the per-device mechanism in `secrets/` (identity,
+peer token, control credential), and no key or token ever goes in a commit, a
+log line or an error message. This page describes the machinery that holds
+those lines, file by file, and what each piece does not cover.
 
-One caveat changes how everything below reads: most of this machinery is written
-and tested but not on the path a turn takes. `src/tools/policy.ts` (its
-`decide()`) and `src/tools/secrets-scan.ts` have a test file and no caller that
-matters (the shell allowlist is the exception since the tool guard, section 7):
-`policy.ts` is imported only for its
-`isInsideWorkspace` path helper (by `tools/exec.ts`, `tools/move.ts` and
-`workspace/library.ts`, none of which is the `run_shell` the model gets), and
-`src/protocol/redact.ts` is imported only by `connectors/github.ts` and
-`daemon/logging.ts`, two modules nothing else calls. The sections say so where
-it matters, and section 8 lists it in one place. What actually keeps a key out of
-the chain today is the first section.
+Most of that machinery is now on the path a turn takes: every tool call passes
+the guard (`src/tools/guard.ts`) — policy `decide()`, dangerous-shell
+classification, pre-write secrets scan, approval rules, per-tool rate limit,
+dry-run previews, untrusted marking of web output, hooks, and a persisted
+audit log the owner can read in Settings → Audit. What is still not wired is
+named where it matters and collected in section 8: the registry built from a
+policy, redaction in front of chain appends, the tree-wide secrets scan,
+`run_elevated`, and the rotated file logger.
 
 ## 1. What travels, and what stays
 
 The env is the part of `~/.Roan` that goes into the chain: the root files
 (`AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `USER.md`, `MEMORY.md`, `config.json`,
 `cron.json`, `hooks.json`, `providers.json`, `policy.json`, `webhooks.json`,
-`generate.json`) plus everything under `memory/`, `skills/`, `mcp/` and
+`generate.json`, `github.json`) plus everything under `memory/`, `skills/`, `mcp/` and
 `imported/`. That list is
 `ENV_ROOT_FILES`/`ENV_ROOT_DIRS` in `src/env/types.ts`, and it is exhaustive: the
 comment there says `secrets/`, `workspace/` and `synced-workspace/` are never
@@ -90,9 +89,10 @@ includes file contents, so `read_file` on a key file puts that key in the chain 
 nothing upstream stopped the read. There is no redaction call on this path.
 
 **Session log.** The session log is the chain: append-only rows in
-`~/.Roan/workspace/chain.db` (`src/daemon/paths.ts`), written by
-`src/chain/store.ts`. There is no second text log today: nothing in `src/daemon/`
-writes one, and `.gitignore` ignores `*.log` in case one appears.
+`~/.Roan/state/chain.db` (`src/daemon/paths.ts`), written by
+`src/chain/store.ts`. Beside it, the audit log
+(`workspace/logs/audit.jsonl`, redacted, rotated) records tool decisions on
+this device, and `/log` serves the daemon's recent stderr from memory.
 
 **Error messages.** `src/providers/anthropic.ts` and `src/providers/google.ts`
 each keep a one-line `redact`/`scrub` that replaces the configured API key
@@ -103,9 +103,9 @@ chain, so the provider that does not scrub is the one whose error text can carry
 key-adjacent material.
 
 **Commits.** `.gitignore` covers `node_modules/`, `dist/`, `*.log` and `.env`.
-There is no pre-commit hook (`.git/hooks` holds no active hook) and no scanner in
-`scripts/` (only `scripts/gen-catalog.mjs`). Protecting a commit is a review
-discipline, not a mechanism.
+There is a `.githooks/pre-push` guard for `main`, but no pre-commit secret
+scanner. Protecting a commit from a pasted key is still a review discipline,
+not a mechanism.
 
 ## 3. The tool policy: allow, ask, deny
 
@@ -175,11 +175,12 @@ walked to depth 4 (`MAX_ARG_DEPTH`).
 **Does not cover:** the inspection is key-name based, so a path that arrives in
 another field is invisible — `run_shell`'s `command` and a tool's `content` are
 not among the keys, which means `run_shell` can `cat` a file the read tool would
-have refused. Nesting deeper than 4 is not walked. Only `*.pem` is caught by
-extension; a private key named `id_rsa` or a `.env` is not. And per section 3,
-`decide` has no caller: the check that would deny `secrets/` is not invoked by
-`agent.ts`, `turn-runner.ts` or `registry.ts`. Section 9 describes the one
-setting that relaxes the containment rule, and what it still refuses.
+have refused (the dangerous-shell classifier and the approval rule are the
+mitigations there, not a path guard). Nesting deeper than 4 is not walked.
+Only `*.pem` is caught by extension; a private key named `id_rsa` or a `.env`
+is not. `decide` itself is live: the guard calls it before every tool call of
+a turn and before every relayed call on the executor. Section 9 describes the
+one setting that relaxes the containment rule, and what it still refuses.
 
 ## 5. Redaction and the home directory
 
@@ -216,15 +217,14 @@ or a hex key in prose all pass through unchanged. `redactDeep` returns class
 instances, Maps and Dates by reference untouched, so strings inside them are not
 scrubbed. `collapseHome` only knows one home, and only whole occurrences.
 
-The larger gap is reach: `src/protocol/redact.ts` is imported by
-`src/connectors/github.ts` and `src/daemon/logging.ts` and nothing else, and
-neither of those is on the turn path — the connector has no route and the log
-writer has no caller. `src/protocol/index.ts` — the protocol's single import
-surface — does not re-export it. `src/daemon/diagnostics.ts` still carries a
-private copy of a few patterns plus its own `collapseHome`, with a comment saying
-`redact.ts` "does not exist yet"; that comment is now wrong, but the module has
-no caller either, so nothing is scrubbed through either path. Event payloads are
-never redacted.
+Reach is partial: `redact` is used by the audit store (every audit line is
+scrubbed before it is written), by `src/connectors/github.ts` (live as the
+`github_issues`/`github_file` tools) and by `src/daemon/logging.ts` (the
+rotated file logger, still uncalled). `src/daemon/diagnostics.ts` — live
+behind the `doctor`/`health` request — still carries a private copy of a few
+patterns plus its own `collapseHome`, with a stale comment saying `redact.ts`
+"does not exist yet". Event payloads are still never redacted: `redactDeep`
+does not sit in front of chain appends.
 
 ## 6. The secrets scanner
 
@@ -254,9 +254,10 @@ findings; hitting either sets `truncated`, so a clean result is only clean if
 **Does not cover:** it reads text only — a key inside an image, a PDF, a SQLite
 file or a `.zip` is not found. It only knows the nine rule shapes, so a generic
 high-entropy secret, a JWT or a bare hex key is missed (the same blind spot as
-section 5). Only `scanForSecrets`' own test calls it: there is no tool, no
-pre-commit step and no daemon call that runs it, so nothing scans a workspace
-before a turn or a commit today.
+section 5). The *content* scan is live: the guard runs `scanTextForSecrets`
+over what a write/edit call is about to put on disk and asks the owner first
+when it matches. The *tree* scan (`scanForSecrets`) still has no caller
+outside its test: nothing scans a whole workspace before a turn or a commit.
 
 ## 7. The shell command allowlist
 
@@ -301,8 +302,10 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 `allow` verdicts are not used: an ordinary command runs as before, and whether
 `run_shell` asks at all is still the chain's `tool_rule`.
 
-**Not covered by the guard:** a `run_shell` that arrives from a peer as a
-`tool_req` runs through the relay's own tool list, which is not wrapped.
+**Relayed calls are covered too:** a `run_shell` that arrives from a peer as a
+`tool_req` is re-checked on the executor through the same guard (policy,
+classifier, rate limit, audit) before it runs; the dangerous-line question is
+also asked on the asking node, where the owner is.
 
 ## 8. What holds, what is written but unwired, and what does not hold
 
@@ -310,48 +313,50 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 
 | Piece | File | Called by |
 | --- | --- | --- |
-| identity at `0600` | `src/daemon/identity.ts` | `createIdentity` in the daemon |
-| `secrets/` outside the env packer | `src/env/types.ts`, `src/env/pack.ts` | `packEnv` (live: `publishEnv` every 10 s) |
+| identity + control credential at `0600` | `src/daemon/identity.ts`, `control-credential.ts` | daemon boot; `/ws` requires the credential |
+| `secrets/`/`state/` outside the env packer | `src/env/types.ts`, `src/env/pack.ts` | `packEnv` (live: `publishEnv` on change) |
+| policy `decide()` + path rules | `src/tools/policy.ts` via `src/tools/guard.ts` | every tool call of a turn and every relayed call |
+| dangerous shell lines always ask | `src/tools/guard.ts` over `src/tools/shell-allowlist.ts` | `run_shell`, `process` start, relayed `run_shell` |
+| pre-write secrets scan asks first | `src/tools/secrets-scan.ts` via `guard-checks.ts` | write/edit calls in the guard |
+| untrusted marking of web/browser output | `src/safety/untrusted.ts` via `guard-checks.ts` | guard, on tool output |
+| dry-run preview on approval cards | `src/tools/dry-run.ts` via `guard-checks.ts` | guard, when asking |
+| per-tool rate limit (synced knob) | `src/safety/rate-limit.ts` | guard; Settings → Tools & rules |
+| audit log, persisted + viewable | `src/safety/audit-log.ts`, `src/daemon/audit-store.ts` | guard; `audit_list`; Settings → Audit |
+| hooks trust gate | `src/hooks/trust.ts` | synced `hooks.json` runs only after per-device approval of its exact hash; Settings → Hooks |
+| sandbox wrap (opt-in) | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell`; unsupported host refuses |
+| signed webhooks out | `src/webhooks/dispatch.ts`, `sign.ts` | the `send_webhook` tool (https-only, signed) |
+| GitHub connector | `src/connectors/github.ts` | `github_issues` / `github_file` tools |
+| device control between own nodes | `src/sync/device-control.ts`, `src/tools/device-tools.ts` | allowlisted read-only commands under a `device_grant` |
+| health + diagnostics | `src/daemon/health.ts`, `diagnostics.ts` | `doctor`/`health` request, About screen |
 | provider key scrub | `src/providers/{anthropic,google}.ts` | their own error paths |
-| path containment for the app's file routes | `src/workspace/library.ts` (`isInsideWorkspace`) + the prefix check in `main.ts` | `workspace_read` / `workspace_write` |
-| approval gate for tools with a `tool_rule` ask | `src/tools/guard.ts` + `askPermission` in `src/daemon/main.ts` | every turn's tool list |
-| dangerous shell lines always ask | `src/tools/guard.ts` over `src/tools/shell-allowlist.ts` (its `deny` rules) | every turn's `run_shell`; not the relay |
 
 **Written and tested, but no caller that a turn reaches:**
 
 | Piece | File | Called by |
 | --- | --- | --- |
-| `decide()` allow/ask/deny + path rules | `src/tools/policy.ts` | nothing calls `decide`; `exec.ts`, `move.ts` and `workspace/library.ts` import only `isInsideWorkspace` |
-| registry built from a policy | `src/tools/registry.ts` | nothing |
-| redaction, home collapse | `src/protocol/redact.ts` | `connectors/github.ts`, `daemon/logging.ts` — both unwired |
-| secrets scanner | `src/tools/secrets-scan.ts` | its own test |
-| sandbox | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell` call in the detected sandbox (bwrap/landlock/sandbox-exec); an unsupported host refuses the call with the reason instead of running free |
-| untrusted blocks, elevation, audit log | `src/safety/{untrusted,elevation,audit-log}.ts` | nothing |
-| signed webhooks out | `src/webhooks/dispatch.ts`, `src/webhooks/sign.ts` | the model's `send_webhook` tool (https-only, signed); no inbound HTTP trigger yet |
-| GitHub connector | `src/connectors/github.ts` | nothing — no route and no tool; the token is read from `secrets/` |
-| device control between own nodes | `src/sync/device-control.ts`, `src/tools/device-tools.ts` | one allowlisted read-only command (`uname -a`, `df -h`, `uptime`, `date`, `git status`) over a peer link; the target runs it only when its chain holds `device_grant {node: <self>, enabled: true}`, and answers with a `device_result` chain event. The Sync page has the lock toggle. |
-| health + diagnostics snapshot | `src/daemon/health.ts`, `src/daemon/diagnostics.ts` | nothing and no test |
+| registry built from a policy | `src/tools/registry.ts` | nothing (the guard is the live seam) |
+| redaction in front of chain appends | `src/protocol/redact.ts` (`redactDeep`) | audit lines and the GitHub connector only |
+| tree-wide secrets scan | `src/tools/secrets-scan.ts` (`scanForSecrets`) | its own test (the content scan is live) |
+| elevation (`run_elevated`) | `src/tools/elevated.ts`, `src/safety/elevation.ts`, `src/sudo/` | nothing registers the tool; section 10 is the design |
+| inbound webhook trigger | `src/webhooks/dispatch.ts` (`handleIncoming`) | no HTTP route calls it |
+| rotated file logger | `src/daemon/logging.ts`, `log-rotate.ts` | nothing; `/log` serves stderr from memory |
 
 **Keys in the chain are the design, not a leak** (section 1): the env carries the
 model key so a joining device can answer. What must stay out is `secrets/` (the
 node id and peer token) and the workspace. The docs that said "keys never enter
 the chain" describe the earlier design and are wrong for this one.
 
-So the guarantees that are actually enforced at runtime are narrow and worth
-stating plainly: `secrets/` is outside the set the env packer walks, the identity
-file is written `0600`, two of the provider adapters strip the configured key from
-their own error text, the app's workspace routes cannot leave the workspace, a
-tool whose rule says `ask` waits for an approval event, and
-every tool resolves its path against the workspace (`resolveInside` in
-`src/tools.ts`, which rejects `..` and absolute escapes for `read_file`,
-`write_file` and `list_dir`). The policy, the path deny list, the scrubber, the
-scanner and the sandbox are real, tested modules waiting for the calls that
-`docs/architecture.md` also notes are missing.
+So the guarantees enforced at runtime, plainly: `secrets/` and `state/` are
+outside the set the env packer walks; identity and control credential are
+`0600` and the control socket requires the credential; every tool call —
+local or relayed — passes policy, classifier, secrets scan, approval, rate
+limit and audit; synced hooks run only after per-device trust; and two of the
+provider adapters strip the configured key from their own error text.
 
-A turn that needs a key inside `secrets/` will still be able to read it through
-`run_shell`, and the result will be appended to the chain as a `tool_result`.
-Until `policy.decide` sits in front of the tool call and `redactDeep` sits in
-front of `append`, that is the honest description of this page.
+The honest remainder: a turn can still read a key inside `secrets/` through
+`run_shell` (the classifier judges command text, not paths), and the result
+will be appended to the chain as a `tool_result`, because event payloads are
+not redacted. `redactDeep` in front of `append` is the missing piece there.
 
 ## 9. Full-disk access (`access.fullDisk`)
 
@@ -419,20 +424,21 @@ devices in the fleet see it and an env import can carry it along. Decide it per
 fleet, knowing that.
 
 **Wiring note.** The setting is honoured wherever a policy is used:
-`policy.decide` and `pathAccessViolation`. The builtin tools in `src/tools.ts`
-(`read_file`, `write_file`, `list_dir`) currently resolve paths with their own
-`resolveInside` and do not call either, so they do not see the flag until that
-call is added — the same unwired status section 8 records for the rest of the
-policy. The daemon should build its policy with
-`defaultPolicy(workspace, { fullDisk: settings.access.fullDisk })`.
+`policy.decide` and `pathAccessViolation`, both live in the guard. The daemon
+builds its policy with the flag (`parsePolicy(..., { fullDisk })` at boot and
+on settings change) and the builtin file tools resolve through the same
+policy (`setFullDiskAccess`), so `read_file`/`write_file`/`list_dir` see it
+too. The trap list above still refuses with the flag on.
 
 ## 10. Passwordless elevation by rule, not by password
 
 `src/sudo/install.ts` implements the owner-side switch. The owner runs it once,
-as root; the agent never sees, stores or types a password. Afterwards the
-`run_elevated` tool (`src/tools/elevated.ts`) invokes `sudo -n` — the `-n` means
-"fail instead of prompting" — and only for a command line that is byte-for-byte
-in the installed allowlist.
+as root; the agent never sees, stores or types a password. The
+`run_elevated` tool (`src/tools/elevated.ts`) would invoke `sudo -n` — the `-n`
+means "fail instead of prompting" — only for a command line that is
+byte-for-byte in the installed allowlist. **It is not registered in a turn
+today**: this section is the implemented design awaiting an owner decision to
+ship it, not a live capability.
 
 ### sudoers (default, Linux)
 

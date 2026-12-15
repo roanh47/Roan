@@ -25,22 +25,33 @@ machine stay apart.
 
 ```
 ~/.Roan/
-├── config.json         baseUrl, model, provider, apiKey      ── travels
+├── config.json         settings incl. provider, model, key   ── travels
+├── providers.json      saved providers and their keys         ── travels
 ├── AGENTS.md           how the agent behaves                 ── travels
+├── IDENTITY.md         its name and voice                     ── travels
 ├── SOUL.md             tone and boundaries                   ── travels
 ├── USER.md             who you are                            ── travels
 ├── MEMORY.md           what it remembers                      ── travels
 ├── memory/             daily notes                            ── travels
 ├── skills/             procedures, loaded on demand            ── travels
-├── mcp/                MCP definitions                         ── travels
+├── mcp/                MCP definitions and sign-ins           ── travels
+├── imported/           conversations brought in               ── travels
 ├── cron.json           schedules                               ── travels
-├── hooks.json          shell hooks per turn                    ── travels
+├── hooks.json          shell hooks (trust is per device)      ── travels
+├── policy.json         the owner's tool policy                ── travels
+├── webhooks.json       outbound webhook config                ── travels
+├── generate.json       generation providers                   ── travels
+├── github.json         GitHub connector config                ── travels
 ├── secrets/
-│   └── identity.json   nodeId, chainId, token                 ── stays here
-├── workspace/
-│   ├── chain.db        every event of every chain             ── stays, but is rebuilt from peers
-│   └── parked/<ts>/    what an adoption moved aside            ── stays
-└── synced-workspace/   the turn's working directory            ── travels, per file
+│   ├── identity.json   nodeId, chainId, token                 ── stays here
+│   └── control-token   this device's control credential       ── stays here
+├── state/
+│   ├── chain.db        every event of every chain             ── stays, rebuilt from peers
+│   └── hooks-trust.json  which hooks.json this device approved ── stays here
+├── workspace/          this device only: where Roan builds
+│   ├── parked/<ts>/    what an adoption moved aside            ── stays
+│   └── logs/audit.jsonl  tool-decision audit log (rotated)     ── stays (a log)
+└── synced-workspace/   shared files; also the turn's cwd      ── travels, per file
 ```
 
 ## What travels, and how
@@ -72,10 +83,19 @@ a hard conflict: that link stops and says so. Nothing is picked for you.
 - **`secrets/identity.json`** — the node id and the peer token. The token is what
   proves a peer belongs to this chain; sending it along would hand anyone who
   reads the log the keys to the chain. A joining device gets its own.
-- **`workspace/chain.db`** — the local projection of the chain. It is rebuilt from
-  peers, so it never has to be copied.
+- **`secrets/control-token`** — the per-device credential the app presents to
+  its own daemon's control socket. Syncing it would let every device control
+  every other device's daemon, which is exactly what it exists to prevent.
+- **`state/chain.db`** — the local projection of the chain. It is rebuilt from
+  peers, so it never has to be copied. (`workspace/chain.db` is the pre-split
+  location; boot migrates it into `state/` once.)
+- **`state/hooks-trust.json`** — this device's approval of the exact synced
+  `hooks.json` content. Trust is per device on purpose: a synced hooks file
+  must not arrive pre-approved.
 - **`workspace/parked/`** — the record of what an adoption replaced. Local by
   definition.
+- **`workspace/logs/audit.jsonl`** — the tool-decision audit log: a log, not
+  state, so it stays on the device that made the decisions.
 
 The API key is **not** in this list: it lives in `config.json`, that file is part
 of the env, so the key travels. That is deliberate — a device that cannot call the
@@ -85,7 +105,7 @@ model cannot run a turn, and a node that cannot run a turn is a screen, not a pe
 
 | Port | Bound to | What |
 | --- | --- | --- |
-| `6769` | `127.0.0.1` | the one port: UI on `/`, control on `/ws`, peers on `/peer`, log on `/log` |
+| `6769` | `0.0.0.0` by default (`ROAN_HOST` narrows it) | the one port: UI on `/`, control on `/ws` (credential required), peers on `/peer` (chain token), log on `/log` (loopback or credential), `/healthz` |
 
 ## Keeping two instances apart on one machine
 

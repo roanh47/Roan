@@ -1,5 +1,17 @@
 # Plan: one Roan, many doors, no center
 
+> **Status note (2026-12-15):** this is the design document and its reasoning.
+> Where a decision below was later reversed, the text now says so inline and
+> names what shipped instead; the current status list is
+> `docs/manager/truth.md`, and the binding rules are `AGENTS.md`. The reversed
+> decisions are: keys *do* travel in the chain (rule 7), `synced-workspace`
+> travels as chain events (no Syncthing, no git-synced folder), secrets are
+> plain per-device files at `0600` (no age/keychain), the desktop daemon stops
+> when the window closes (Android keeps a foreground service; desktop has an
+> opt-in start-at-login), the phone does not borrow a model, and distribution
+> is Tauri installers plus an APK (no bun compile, no Docker image, no npm
+> package).
+
 ## What you asked for
 
 One agent that doesn't live in one place. Your phone, your PC and your server sit
@@ -31,9 +43,12 @@ Everything the agent is lives in the chain: conversations, skills, MCP definitio
 tool settings. Not per session, not per machine — one whole that is the same
 everywhere.
 
-Roan is a service, not a command you start and stop. It listens and sends all the
-time. Every app onto the chain — on your laptop, your server, your phone — shows the
-same thing; close the window and the rest keeps running.
+Roan is a service, not a command you start and stop. Every app onto the chain —
+on your laptop, your server, your phone — shows the same thing. As shipped, the
+desktop daemon is a sidecar the app starts and stops with the window (an opt-in
+start-at-login switch exists); on Android a foreground service keeps the node
+running with the app closed. A node that is off simply catches up when it
+returns — sync does not require every window to stay open.
 
 There is one interface, and it is an app you open: a real desktop application on
 Windows, macOS and Linux, and a real app on Android.
@@ -51,9 +66,10 @@ is useless. Not here.
 - **Both on?** You can continue the same conversation from either side, and the
   other sees it immediately.
 
-The price: the phone must be able to call a model. Either it has its own key and
-goes straight to the provider, or it borrows the model from a node that is online.
-That is a per-device setting, not an architectural choice.
+The price: the phone must be able to call a model. As shipped it does so
+itself: the provider, model and key travel in the chain's env (rule 7), so
+every device that joined can answer on its own. There is no borrow-a-model
+path from an online node.
 
 ---
 
@@ -66,8 +82,11 @@ So: a folder belongs to one node. The session knows which tools belong to which
 node and asks there. If that node is offline, that one tool is offline — not the
 session.
 
-The folder itself is synced with git, not with the agent. Git solves the merging;
-the agent only needs to know where it may commit and pull.
+A project folder is not merged by the agent. What *is* shared is
+`synced-workspace/`, whose files travel as chain events (content, with
+conflict copies) — no git sync and no file synchroniser. A folder outside
+that, on one disk, belongs to that node; the git panel reads and commits the
+local workspace repository, it does not sync folders between machines.
 
 ---
 
@@ -114,22 +133,23 @@ and a model, approving a shell command.
 
 After that the app remembers and opens straight into the conversation.
 
-**The daemon exists but you never launch it.** The app starts it on open and it keeps
-running when you close the window, because sync must not stop when the UI does. It is
-the same binary, not a server in the sense of a boss.
+**The daemon exists but you never launch it.** The app starts it on open. On
+desktop it stops when the window closes (start-at-login is an opt-in switch);
+on Android a foreground service keeps it running. It is not a server in the
+sense of a boss either way: a closed node catches up on return.
 
 **Desktop and phone app.** Both are built from the same UI code and bundle it inside
 the binary, so there is nothing to serve and nothing to open in a browser. The desktop
-app runs next to the local daemon and talks to it over a local socket; the phone app
-carries the agent loop itself, so it works on its own when the rest is offline. First
-launch pairs the device (code or QR), after that it is just an app.
+app starts its daemon as a sidecar and talks to it over a local socket; the phone app
+carries the daemon in-process (libnode), so it works on its own when the rest is offline.
+First launch creates or joins a chain with a code, after that it is just an app.
 
 **One UI, so nothing to keep in step.** Because both apps are built from the same
 frontend code, there is no second renderer to drift. What the machines share:
 
 - the protocol types (one file, imported by everyone)
 - the session state and the reducer
-- the command grammar (`/new`, `/sessions`, `/model`, `/chain`)
+- the command grammar (`/new`, `/sessions`, `/model`, and the owner's own commands; there is no `/chain`)
 
 ---
 
@@ -139,29 +159,27 @@ The agent is more than conversations and tools. What it knows — skills, MCP se
 prompts, tool settings — and what it uses to reach the outside — API keys — has to be
 right on every node. There is a split there you shouldn't ignore.
 
-**Everything that isn't secret travels in the chain.** Skills, MCP definitions and
-tool settings are text and travel as ordinary events, just like your conversations.
-They're the same everywhere, versioned, and reversible, without building a second
-sync mechanism.
+**Everything the owner sets travels in the chain — including the model key.**
+Skills, MCP definitions, tool settings, config, provider keys and sign-ins are
+the env: they travel as ordinary events, just like conversations. They are the
+same everywhere, versioned, and reversible, without a second sync mechanism.
+That reverses the original split in this plan ("a key doesn't belong in the
+chain"): a device that cannot call the model cannot run a turn, and a node
+that cannot run a turn is a screen, not a peer (AGENTS.md rule 7). The cost is
+stated plainly in `docs/security.md`: a chain copy is as sensitive as the
+provider key in it.
 
-**Secrets don't go in there.** A key doesn't belong in the chain and doesn't belong
-in the session log — that goes over the network and is readable everywhere, so even
-a key that ends up in an error message is one too many.
+What never travels is the syncing mechanism itself: `secrets/` holds this
+device's identity, the peer token and the per-device control credential, and
+`state/` holds this device's copy of the chain. Those are plain files
+(`identity.json` and `control-token` at `0600`); the age-encrypted store with
+an OS-keychain/Keystore key that this plan originally proposed was not built.
+There is no `roan secrets` command; what a device holds is shown in the app.
 
-Choose per service, not globally:
-
-- **Model key:** on every node. Otherwise your phone can't work on its own and it's a
-  remote after all.
-- **Services like Notion:** on one node, the others ask there. Same rule as with
-  tools: whoever has the key makes the call.
-- **MCP over stdio:** belongs to one node, because it's a process next to the binary.
-  **MCP over HTTP:** usable from any node as long as you have the token.
-
-Storage: an age-encrypted file in `~/.Roan/secrets/`, with the decryption key in the
-OS keychain (or the Android Keystore). On Linux, macOS and Windows 0600 would be
-enough, but encrypting costs nothing and makes Android safe, where the filesystem
-isn't a boundary. `roan secrets` shows only *what* is present per node, never the
-value.
+Choose per service still applies to *execution*, not to key storage: an MCP
+server over stdio is a process on one node, a tool addressed to a node runs
+there, and a service call made by a tool happens on the node running it. The
+credentials for it are already on that node, because they travelled.
 
 ---
 
@@ -175,10 +193,13 @@ identity: that's the agent itself, so it's identical everywhere. It doesn't go
 through a file synchroniser but through the chain, as ordinary events — the same
 mechanism as your conversations. One truth, no second system beside it.
 
-Two things never enter the chain:
+What never enters the chain as user state:
 
 - `workspace/` stays per machine: scratch work, caches, logs, running things.
-- `secrets/` stays per machine and is encrypted at rest.
+- anything outside `~/.Roan`.
+
+And the mechanism itself stays local: `secrets/` (identity, peer token,
+control credential) and `state/` (this device's `chain.db`).
 
 **The layout:**
 
@@ -192,10 +213,10 @@ Two things never enter the chain:
 ├── memory/              daily notes
 ├── skills/              procedures that load only when relevant
 ├── mcp/
-├── secrets/             per machine, encrypted
-├── workspace/           per machine — scratch work, caches, state
-└── synced-workspace/    identical everywhere — projects live here
-    └── projects/calculator/
+├── secrets/             per machine — identity, peer token, control credential
+├── state/               per machine — chain.db, this device's copy of the chain
+├── workspace/           per machine — scratch work, caches, logs
+└── synced-workspace/    identical everywhere — files travel as chain events
 ```
 
 Capital R everywhere — decided 2026-11-18, and the earlier lowercase argument
@@ -213,9 +234,9 @@ One rule keeps that folder small: **always true → `AGENTS.md`, sometimes true 
 skill.** There is no third category, so there is no `prompts/` folder.
 
 Why hidden rather than visible: it's the Unix convention (like `~/.ssh` and
-`~/.config`), it keeps your home folder clean, and the folder holds keys. The price
-is that on Android you don't easily reach it — it's a hidden folder in shared
-storage. For Syncthing that doesn't matter; you type the path once.
+`~/.config`), it keeps your home folder clean, and the folder holds keys. On
+Android it sits in the app's private storage, not shared storage, so other
+apps cannot read it.
 
 ### Why not its own user
 
@@ -242,18 +263,12 @@ sandbox) instead of a second user. Same paths, fewer rights.
 LINUX      /home/<user>/.Roan/
 MACOS      /Users/<user>/.Roan/
 WINDOWS    C:\Users\<user>\.Roan\
-ANDROID    /storage/emulated/0/.Roan/
+ANDROID    /data/data/dev.roan/files/.Roan/   (app-private storage)
 ```
 
-On Windows the variable is `%USERPROFILE%`; on Android `/storage/emulated/0` is what
-you see in a file manager as "Internal storage". Android has no home folder like the
-other three, so everything sits in shared storage — not in `Android/data/`, because
-synchronisation tools can't reliably reach that.
-
-One consequence: on Android the filesystem is not a boundary. Any app with storage
-access can look inside `~/.Roan/`, and therefore inside `secrets/`. That's why the
-latter is encrypted, with the key in app-private storage or the Keystore. On the
-other three systems 0600 is enough, but encrypting works everywhere.
+On Windows the variable is `%USERPROFILE%`. Android has no home folder like
+the other three, so the home lives inside the app's private storage; no
+synchronisation tool needs to reach it, because sync is the chain itself.
 
 ### Rules you have to follow, or it breaks
 
@@ -262,40 +277,33 @@ other three systems 0600 is enough, but encrypting works everywhere.
   the others.
 - **No `: * ? " < > |` in names, no `CON`, `NUL`, `AUX`.** Windows refuses them,
   Linux creates them happily, and then you can't open the file there.
-- **No symlinks in the workspace.** Android doesn't support them on shared storage,
-  and a synchroniser does nothing sensible with them.
+- **No symlinks in the synced workspace.** Files travel as content events; a
+  symlink has no content of its own to carry.
 - **No permissions that matter.** Android has no executable bit, so never make
   something runnable via `chmod`.
-- **No SQLite, no live databases in `synced-workspace`.** A file synchroniser copies
-  a database mid-write and then it's broken. Sessions travel through the chain, not
-  through the folder.
-- **No keys in `synced-workspace`.** They live in `~/.Roan/secrets/`, per machine.
+- **No SQLite, no live databases in `synced-workspace`.** Files travel as
+  whole-content events, so a database would be copied mid-write and arrive
+  broken. Sessions travel through the chain, not through the folder; the
+  chain database itself is `state/chain.db`, per device.
+- **No keys in `synced-workspace`.** Model/provider keys live in the env
+  (`config.json`, `providers.json`) and travel in the chain on purpose;
+  per-device credentials live in `secrets/` and never travel.
 
 ### What syncs the workspace
 
-For `synced-workspace`, **Syncthing** is the best choice, and that's not a guess:
+The chain does. `synced-workspace/` is scanned on a timer; a changed file
+becomes a `workspace` event carrying its content (large files as `blob`
+chunks), an arriving one is written to disk, a delete propagates only to a
+copy nobody touched since, and two nodes writing the same path both keep
+their version — the loser lands next to it as `<name>.conflict-<node>-<seq>`.
 
-- Peer-to-peer, no cloud and no account. Your machines talk directly, also outside
-  your network.
-- Continuous: no commits, no manual step.
-- `.stignore` in the root decides what stays behind.
-- On a simultaneous edit it writes a conflict copy instead of picking one.
-
-One thing you should know: the **official Android app was retired in December 2024**
-because Google made publishing impossible. The active successor is Syncthing-Fork
-(`researchxxl/syncthing-android`, still releasing; also on F-Droid as
-`com.github.catfriend1.syncthingfork` and in the Play Store). On Android it asks for
-access to all files — unavoidable for a synchronisation tool, and the reason Google
-blocked the official app.
-
-What I wouldn't use: **git** (text only, and you have to commit), **rclone** (needs a
-cloud), **iCloud** (doesn't exist on Android), **Resilio** (works, but closed source).
-
-### What it costs
-
-No code. Install Syncthing on three machines, share one folder, drop in a
-`.stignore`, and turn off battery optimisation so it syncs while your phone sits on
-the table. The chain handles the rest of the folder.
+This replaced the original Syncthing proposal in this plan (peer-to-peer, no
+cloud, conflict copies — the same virtues, but a second system to install,
+pair and keep alive on every device, including a phone where the official
+app was retired). One mechanism, already authenticated by the chain token,
+was worth more than a best-of-breed file synchroniser. Git was and is not
+the answer for this folder either: it is text-and-commit shaped, and the
+owner should not have to commit to move a file to their phone.
 
 ---
 
@@ -304,24 +312,27 @@ the table. The chain handles the rest of the folder.
 **F0 — done.** Core, tools, streaming.
 
 **F1 — the chain.** Start with a choice: new chain or join with a code. Numbered
-events with a sender, storage, catch-up protocol ("I have up to N"), and a daemon that
-keeps running when you close the window. `~/.Roan` travels in the same chain, except
-`workspace/` and `secrets/`. After this your phone and your PC are in the same chain
-and see the same conversation.
+events with a sender, storage, catch-up protocol ("I have up to N"), and a daemon
+the app starts. `~/.Roan` travels in the same chain, except `workspace/`,
+anything outside it, and the local mechanism (`secrets/`, `state/`). After this
+your phone and your PC are in the same chain and see the same conversation.
 
 **F2 — remote tools.** A tool call that can't run locally becomes a request to the
 node that does have it, with the result back in the same turn. An offline node means a
 clear error on that step, not on the session.
 
-**F3 — desktop app.** Tauri shell that bundles the UI, talks to the local daemon over
-a local socket, and pairs once per device. Opened from the dock or launcher, not a
-app window.
+**F3 — desktop app.** Tauri shell that bundles the UI, starts the daemon as a
+sidecar, talks to it over a local socket, and pairs once per device. Opened
+from the dock or launcher, not a browser window.
 
 **F4 — phone app with its own loop.** The Android app runs the agent itself. This is
 the phase where your phone becomes a real node instead of a window.
 
-**F5 — distribution.** `bun build --compile` for `.exe`, `.dmg`, Linux binary.
-`npm i -g` with a thin launcher package. Docker image for the server.
+**F5 — distribution.** As shipped: a Tauri release workflow publishing four
+files per version — Windows `.msi`, macOS arm64 `.dmg`, Linux `.AppImage`,
+Android `.apk` (v0.1.9 is the current published release). The bun-compile /
+`npm i -g` / Docker proposals in the original plan were not built; there is
+no npm package and no Docker image.
 
 ---
 
@@ -352,17 +363,17 @@ wins; if nothing is connected, the default applies (deny).
 
 ## What this costs
 
-F1 is the heaviest: a weekend, because registration, the catch-up protocol and
-storage have to be right. F2 another weekend — this is the part that actually
-matters, so it may take longer. F3 a weekend. F4 a day plus CI. F5 a day.
+The original estimate (a weekend per phase) is kept as history; all five
+phases exist in some form today, and what remains open is listed in
+`docs/manager/truth.md`, not estimated here.
 
 ---
 
 ## Open questions for you
 
-1. **Does the phone get its own model key, or borrow one from a node that's online?**
-   Its own key is simpler and faster; borrowing means your phone can do nothing when
-   everything else is off.
+1. ~~**Does the phone get its own model key, or borrow one from a node that's online?**~~
+   Answered: the key travels in the chain env, so the phone has it and calls
+   the provider itself. No borrow path exists.
 2. **What does a node need to know about the other?** Only "which tools do you have",
    or also "which projects are there" — the latter means announcing folder names.
 3. **When the only machine with the project is offline: hard fail on that step, or
@@ -370,6 +381,7 @@ matters, so it may take longer. F3 a weekend. F4 a day plus CI. F5 a day.
    hard is more predictable.
 4. **Approvals: a tap for every shell command, or only for writes outside the
    workspace?**
-5. **Which keys may live on your phone?** The model key must, otherwise it isn't
-   independent. But Notion, GitHub and your server access — do you want those there
-   too, or rather not?
+5. **Which keys may live on your phone?** Answered by rule 7/9 as shipped:
+   model/provider keys and connection sign-ins travel, so they live on every
+   device including the phone. Per-device credentials (identity, peer token,
+   control credential) never travel.

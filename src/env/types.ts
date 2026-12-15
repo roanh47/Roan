@@ -4,10 +4,11 @@
  * the owner's policy file and webhook/generation settings. It is the agent itself, so a
  * joining node adopts it as-is — no merge, no push.
  *
- * Everything else stays on the machine: `secrets/` (never travels),
- * `workspace/` (scratch, caches, logs) and `synced-workspace/` (synced by
- * Syncthing, not by the chain). Those paths are not "managed" and no function in
- * this folder will read, write or move them.
+ * Everything else is outside the env: `secrets/` and `state/` (the local
+ * mechanism, never travels), `workspace/` (scratch, caches, logs) and
+ * `synced-workspace/` (travels as workspace/blob chain events, not as env).
+ * Those paths are not "managed" and no function in this folder will read,
+ * write or move them.
  */
 
 import os from "node:os";

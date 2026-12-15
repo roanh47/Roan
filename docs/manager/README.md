@@ -2,8 +2,7 @@
 
 The owner changed the shape of the team on 2026-12-02: the manager owns
 integration, architecture and the release gate; three leads (Core, Tools, App)
-will own the paths in `docs/manager/ownership.md` (phase 4, written later) and
-run their own developers.
+own the paths in `docs/manager/ownership.md`.
 This file is the operating manual. It changes only through a reviewed merge.
 
 ## The line
@@ -46,8 +45,10 @@ that either exists or does not: a file, a test, a screenshot, a released asset.
 
 ## Current phase
 
-Phase 1 (own the line) is what this branch establishes. The truth list
-(`docs/manager/truth.md`) is phase 2, the split of `main.ts` and `App.tsx` is
-phase 3, the ownership map is phase 4, and the three decisions (rule 5,
-conflict semantics, join-adopts) are phase 5. Leads are hired only after all
-five gates pass.
+Phases 1–4 have landed: the reviewed-merge line, the truth list
+(`docs/manager/truth.md`), the split of `main.ts`/`App.tsx`, and the ownership
+map (`ownership.json` + generated `ownership.md`, checked by
+`npm run ownership`). Phase 5's decisions: join-adopts is implemented;
+rule 5 (per-call addressing) is partly implemented (`run_on_node`, addressed
+mentions); conflict semantics still await the owner's call
+(`docs/manager/truth.md` §1.7).

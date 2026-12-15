@@ -1,5 +1,12 @@
 # How you build an agent (and what Roan is missing from it)
 
+> **Dated snapshot:** the literature summary stands; the "For Roan" gap lines
+> describe Roan at writing time. The turn harness (budget, watchdog, reason),
+> context clearing/compaction and auxiliary models have since landed in part;
+> the test count quoted below is stale (1,744 unit at the 2026-12-15 gate).
+> Current status: `docs/manager/truth.md`.
+
+
 Read, not invented: Anthropic's *Building effective agents* (Dec 2024),
 *Effective context engineering for AI agents*, the Claude cookbook on
 compaction/tool-clearing/memory, and Oracle's analysis of the four context

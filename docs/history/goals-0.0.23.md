@@ -1,3 +1,7 @@
+> **History (superseded):** a dated record of its moment, kept because it
+> explains decisions. It is not current status; the single status list is
+> [docs/manager/truth.md](../manager/truth.md).
+
 # Goals for 0.0.23 — the complete clone in one day
 
 Every goal is paste-ready. You paste goal 1; at the end of that run the agent

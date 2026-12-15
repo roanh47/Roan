@@ -58,9 +58,14 @@ Environment=ROAN_HOST=tailscale
 # Environment=ROAN_HOST=lan
 ```
 
-That opens the page and `/peer` to the network. `/ws` stays loopback-only until
-`ROAN_ALLOW_REMOTE_CONTROL=1` — and the control socket has no token, so that
-flag is the whole security decision.
+The daemon binds every interface by default, so the page and `/peer` are
+already reachable from the tailnet; `ROAN_HOST=tailscale`/`lan` narrows the
+bind to that interface, `127.0.0.1` to loopback only. `/ws` requires the
+per-device control credential either way: a loopback page gets it injected, a
+tailnet browser must be given the token once (`?control=…`, stripped from the
+address, kept for the tab session), and non-tailnet remote control needs
+`ROAN_ALLOW_REMOTE_CONTROL=1` plus the credential. The Settings → Sync access
+switch can close everything but loopback.
 
 ## First run
 
@@ -72,8 +77,9 @@ The daemon starts without a chain and says so. The page shows one screen:
   Nothing local is pushed into it.
 
 The invite is built from the daemon's identity, so it stays visible after a
-reload and a restart. It carries this machine's host and the one port; with a
-loopback bind it is `null`, because there is nothing another machine can dial.
+reload and a restart (Settings → Sync). It carries every dialable host, the
+one port and the current head; with no dialable address it is `null`,
+because there is nothing another machine can dial.
 
 ## Configuration
 
@@ -88,8 +94,12 @@ loopback bind it is `null`, because there is nothing another machine can dial.
 }
 ```
 
-Anything OpenAI-compatible works: the daemon streams `POST {baseUrl}/chat/completions`.
-Missing fields fall back to `http://127.0.0.1:1234/v1` and `local-model` (LM Studio).
+Anything OpenAI-compatible works, and catalog providers route to their own
+adapter (Anthropic, Google, OpenAI-compatible). Provider and model are
+normally picked in the app from the live models.dev catalog; this file is
+what the app writes, and it travels in the env. Missing fields fall back to
+`http://127.0.0.1:1234/v1` and `local-model` (LM Studio); Ollama and vLLM
+presets ship too.
 
 ## Checks that mean something
 

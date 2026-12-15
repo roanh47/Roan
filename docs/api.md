@@ -10,8 +10,8 @@ Every shape below was read from the code, not designed here:
 - `src/daemon/control.ts` — the socket, the frames it routes, the greeting.
 - `src/daemon/control-protocol.ts` — the typed control frames (`state`,
   `create_chain`, `join_chain`, `peers`) and the join code.
-- `src/daemon/main.ts` — the `onRequest` handler: every other request kind and
-  its reply, plus `state()`.
+- `src/daemon/requests.ts` — the `onRequest` handler: every other request kind
+  and its reply; `src/daemon/state.ts` builds `state()`.
 - `sdk/client.ts` — the client half of the subset an embedder needs.
 
 Where the code has no answer, this document says so instead of inventing one.
@@ -22,7 +22,7 @@ Where the code has no answer, this document says so instead of inventing one.
 | --- | --- | --- |
 | URL | `ws://127.0.0.1:6769/ws` (`/` still works; both speak the same frames) | `control.ts`, `web/src/chain.ts` |
 | Port | `ROAN_PORT`, default `6769` (alias `ROAN_CONTROL_PORT`) | `main.ts`, `autostart.ts` |
-| Host | `ROAN_HOST`, default `127.0.0.1` (alias `ROAN_CONTROL_HOST`) | `main.ts` |
+| Host | `ROAN_HOST`, default `0.0.0.0` (alias `ROAN_CONTROL_HOST`); the UI dials loopback/tailnet on it | `context.ts` |
 | Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz` | `control-http.ts` |
 | Transport | plain WebSocket text frames, JSON only | `control.ts` |
 | Auth | per-device credential in `secrets/control-token`, presented as WebSocket subprotocol `["roan-control", token]` (or bearer header, or `?control=`); unauthenticated upgrades get 401, foreign browser origins 403; non-loopback callers are also refused unless tailnet or `ROAN_ALLOW_REMOTE_CONTROL=1` | `control.ts`, `control-credential.ts` |
@@ -69,12 +69,17 @@ every broadcast and every `sendState()`.
 | `t` | Shape | When |
 | --- | --- | --- |
 | `state` | `{ t, data: DaemonState }` | Greeting, an answered `state` request, and pushes after create/join, a provider pick, a node or session rename, an archive or a delete (§4.4) |
-| `chain` | `{ t, chain, node, invite? }` | Answer to `create_chain` / `join_chain`; `invite` only after a successful create |
-| `control_error` | `{ t, message }` | `create_chain` / `join_chain` threw |
+| `chain` | `{ t, chain, node, invite?, head?, targetHead? }` | Answer to `create_chain` / `join_chain`; `invite` after create (or a repeated create), `head`/`targetHead` after join |
+| `control_error` | `{ t, message }` | `create_chain` / `join_chain` / `node_remove` refused |
 | `reply` | `{ t, id, data }` | Answer to a request/reply kind; `id` echoes the request's `req` |
+| `stream` | `{ t, session, kind: "assistant" \| "reasoning", text }` | Live text/reasoning fragments during a turn |
+| `queue` | `{ t, session, items }` | Messages queued while a turn runs |
+| `ask_user` | question fields | The agent asks the owner; answered with the `user_answer` request |
+| `jobs_finished` | job fields | Background jobs ended |
+| `notify` | `{ t, kind, title, body, session? }` | OS notification for turn/job/approval/question; local only, never chained |
+| `new_session` | `{ t, session? }` | The conversation `new_session` just opened |
 
-`DaemonState`, from `state()` in `main.ts` (the interface in
-`control-protocol.ts` is the same, minus `ephemeral`):
+`DaemonState`, from `state()` in `state.ts` (typed in `control-protocol.ts`):
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -87,13 +92,14 @@ every broadcast and every `sendState()`.
 | `invite` | `string \| null` | The `v2` join code another device pastes in; `null` before a chain |
 | `model` | `string?` | Current model |
 | `provider` | `string?` | Current provider id |
-| `sessions` | `{ id, title, messages, ephemeral? }[]?` | Conversations in the order they started; deleted and finished ephemeral ones are left out |
+| `sync` | `{ targetHead, upToDate, test?, grants?, peers? }?` | Join progress, sync self-test, device grants, per-link peer detail |
+| `theme` | `"dark" \| "light" \| "system"?` | The synced appearance setting |
+| `sessions` | `{ id, title, messages, ephemeral?, branchOf? }[]?` | Conversations in the order they started; deleted and finished ephemeral ones are left out; `branchOf` marks an edit/rewind branch |
+| `archivedSessions` | `{ id, title, messages }[]?` | Archived conversations, hidden from the drawer |
 | `activeSession` | `string \| null?` | The conversation a bare `append` lands in |
 
 `nodes[].live` is true for the local node while its daemon runs, and for a peer
-that is connected or spoke recently. `sessions[].ephemeral` is written by
-`main.ts` even though `control-protocol.ts` does not declare it — an older typed
-client simply ignores it.
+that is connected or spoke recently.
 
 ## 4. Client → daemon frames
 
@@ -116,14 +122,16 @@ client simply ignores it.
 - `create_chain` is idempotent: with a chain already present it answers the
   existing `chain`, `node` and `invite` and writes nothing (`onCreate` in
   `main.ts`).
-- `join_chain` decodes the code (`decodeJoinCode`), writes a new identity, and
-  answers `{ t: "chain", chain, node }` with **no** `invite` (there is no
-  `invite` in a join reply, even on success).
+- `join_chain` decodes the code (`decodeJoinCode`), writes a new identity,
+  starts replication, dials every host in the code, and answers
+  `{ t: "chain", chain, node, head, targetHead? }` with **no** `invite`.
+  Repeating the same join is idempotent: the same node id answers again.
 - A bad code makes the promise reject, which surfaces as `control_error` with
   the decoder's message (`this is not a Roan invite code`, `invite code has no
   usable port`, …).
-- Neither handler refuses when a chain already exists; `join_chain` replaces the
-  local identity.
+- Joining a *different* chain while already on one is refused with
+  `control_error`: leave first (`leave_chain` archives the old identity and
+  database), then join. Nothing is silently overwritten.
 - After either answer, the server also runs `greet()` on that socket, so a
   `hello` / `state` / backlog follows.
 
@@ -152,19 +160,21 @@ These reach a dedicated handler and nothing is sent back:
 
 | `t` | Fields | Effect |
 | --- | --- | --- |
-| `new_session` | `title?` | Starts a conversation |
+| `new_session` | `title?`, `ephemeral?` | Starts a conversation; answers `{ t: "new_session", session }` |
+| `node_remove` | `node` | Appends a `node_remove` tombstone; refusal answers `control_error` |
 | `rename_session` | `session`, `title` | Appends `session_title`; ignored unless both are non-blank |
 | `rename_node` | `node`, `name` | Appends a `node` event for a known node |
 | `checkpoint` | `label?` | Appends `checkpoint` with `label ?? "checkpoint"` |
 | `rewind` | `seq` | Opens a new conversation from that seq; nothing is deleted |
 | `leave_chain` | — | Archives the identity and stops the daemon; this socket drops |
 
-Where a mutation changes what a window shows, `main.ts` calls `sendState()`
+Where a mutation changes what a window shows, the daemon calls `sendState()`
 afterwards, so a `state` frame may arrive without anyone asking.
 
 ### 4.5 One-shot requests
 
-Everything else is a request/reply kind handled by `onRequest` in `main.ts`:
+Everything else is a request/reply kind handled by `onRequest` in
+`requests.ts` (86 kinds):
 
 ```
 → { t: "<kind>", req: "<correlation id>", …request data }
@@ -193,8 +203,8 @@ Everything else is a request/reply kind handled by `onRequest` in `main.ts`:
 
 | Kind | Request data | Reply data |
 | --- | --- | --- |
-| `workspace_list` | — | `{ files: { path, bytes, hash }[] }`, sorted by path |
-| `workspace_read` | `path` | `{ path, content }` or `{ error: "outside the workspace" }` |
+| `workspace_list` | `root?` (`"workspace"` or synced, default synced) | `{ root, files: { path, bytes, kind, hash }[] }`, sorted by path |
+| `workspace_read` | `path` | `{ path, content, mime }` or `{ error }` |
 | `workspace_write` | `path`, `content` | `{ ok: true, hash }` or `{ error }`; also appends a `workspace` event |
 
 ### Cron
@@ -202,7 +212,7 @@ Everything else is a request/reply kind handled by `onRequest` in `main.ts`:
 | Kind | Request data | Reply data |
 | --- | --- | --- |
 | `cron_list` | — | `{ jobs }` — the parsed `cron.json`, shape owned by `src/cron` |
-| `cron_save` | `jobs: CronJob[]` | `{ ok: true }` |
+| `cron_save` | `jobs: CronJob[]` | `{ ok: true }`, or `{ ok: false, error }` when a job would be silently dropped (missing title/prompt, unreadable schedule) |
 
 ### Turns and conversations
 
@@ -233,8 +243,8 @@ Everything else is a request/reply kind handled by `onRequest` in `main.ts`:
 
 | Kind | Request data | Reply data |
 | --- | --- | --- |
-| `mcp_list` | — | `{ path, text, started: false }` — the raw `mcp.json` |
-| `mcp_save` | `text` (whole file) | `{ ok: true }` or `{ error: "that is not valid JSON" }` |
+| `mcp_list` | — | `{ path, text, started: false, servers, errors }` — `mcp.json` parsed and summarised |
+| `mcp_save` | `text` (whole file) | `{ ok: true }` or `{ error }` — validated before it is written |
 | `mcp_server_save` | `id`, `label?`, `transport?: "stdio" \| "http"`, `url?`, `command?`, `enabled?` | `{ ok: true, id }` or `{ ok: false, error }`; appends an `mcp_server` event |
 | `mcp_server_delete` | `id` | `{ ok: true, id }` or `{ ok: false, error }`; appends a removal event |
 | `tools_list` | — | `{ tools: { name, description }[] }` |
@@ -254,8 +264,7 @@ Everything else is a request/reply kind handled by `onRequest` in `main.ts`:
 | `import_discover` | `candidates: string[]` | `{ ok: true, files: { path, kind, bytes }[] }` or `{ ok: false, error: "no chain" }` |
 | `import_plan` | `candidates: string[]` | `{ ok: true, plan: { adds, conflicts } }` or `{ ok: false, error: "no chain" }` |
 
-Those two `import_*` kinds are the only ones with that prefix in `main.ts`
-today. There is no `import_apply`.
+| `import_apply` | `candidates: string[]` | applies the plan into `imported/` (env), or `{ ok: false, error }` |
 
 ### Plan mode and goals
 
@@ -271,6 +280,25 @@ A message that starts with `/name` and names a saved command is expanded by the
 daemon before the turn: the `message` event carries the prompt as `text` and
 the line as typed as `typed`. Any other slash line is sent unchanged.
 
+### The rest of the kinds
+
+Grouped by screen; reply shapes follow the same `{ ok, ... }` / `{ error }`
+convention as above and are read from `requests.ts` where a client needs them.
+
+| Area | Kinds |
+| --- | --- |
+| Turns | `side_question`, `queue_remove`, `user_answer`, `edit_branch`, `session_model_set` |
+| Safety | `audit_list`, `tool_rate_limit`, `hooks_status`, `hooks_trust`, `hooks_untrust`, `access` |
+| Models | `fallback_model`, `role_models`, `auxiliary` |
+| Connections | `connections_list`, `connection_sign_in`, `connection_token_set`, `connection_token_clear` |
+| Skills/memory | `skills_overview`, `skill_read`, `skill_save`, `skill_delete`, `memory_view`, `memory_edit` |
+| Jobs/minis | `jobs_list`, `job_stop`, `minis_list`, `mini_stop` |
+| Computer | `computer_state`, `computer_allow`, `computer_stop`, `device_grant` |
+| Git | `git_status` (files plus staged/unstaged diff, `diffError` when the diff fails), `git_commit` |
+| Platform | `platform_settings` (notifications, autostart), `theme_set`, `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
+| Updates/doctor | `update_check`, `update_download`, `doctor`, `health`, `net_probe`, `sync_test` |
+| Misc | `plugins_list`, `todo_set` |
+
 ## 6. What the code does not do
 
 Named so a client does not wait for them:
@@ -280,24 +308,26 @@ Named so a client does not wait for them:
   the generic request path and is answered
   `{ error: "unknown request: peers" }` — and only if the frame carries `req`.
   Peer ids come from `state.peers` instead.
-- **A client `hello` is not a request.** `control.ts` has no branch for it
-  either; without a `req` it gets no answer at all.
+- **A client `hello` does not drive catch-up.** A tokenless app hello is
+  answered with `hello` + `state`; the backlog is always the greeting's first
+  10,000 events, whatever `haveSeq` the client claims. A peer hello (with a
+  token) on `/ws` is refused — peers belong on `/peer`.
 - **No TLS, no per-client identity beyond the device credential.** The
   control token proves "this device's app", not which window; a same-user
   process can read the file, so it is not a boundary against the owner's
   own account (see `docs/security.md`).
 - **No acknowledgement of `append`.** Nothing comes back except the broadcast
   echo of the stored event.
-- **`new_session`, `rename_session`, `leave_chain`, `rename_node`, `checkpoint`
-  and `rewind` never reply**, not even on failure (a blank title, an unknown
-  node id or an unknown seq is dropped where it stands).
+- **`rename_session`, `leave_chain`, `rename_node`, `checkpoint` and `rewind`
+  never reply**, not even on failure (a blank title, an unknown node id or an
+  unknown seq is dropped where it stands). `new_session` and a refused
+  `node_remove` do answer (above).
 - **No `state` after `append`.** A message changes `head`; the daemon does not
   push a fresh `state` for it. Ask for `state` if you need the new head.
 - **The frames are not independently versioned.** Control frames carry no `v`;
   only the chain frames do (literal `1`).
-- **`docs/daemon.md` §2 is older than this file** where it says `peers` is always
-  `[]`, `append` requires `event.type`, or `sendState()` is never called; the
-  code above is current.
+- **The greeting backlog is capped.** A chain past 10,000 events greets with
+  the first 10,000; later events arrive as live `append` frames.
 
 ## 7. The SDK
 
@@ -309,7 +339,7 @@ a fake server.
 ```ts
 import { connect, ControlClientError } from "./sdk/client.js";
 
-const client = connect("ws://127.0.0.1:6769/ws");
+const client = connect("ws://127.0.0.1:6769/ws", { controlToken });
 const state = await client.state();              // DaemonState
 await client.send("hello", state.activeSession ?? undefined);
 await client.append({ id: "mine", data: { text: "with image", image: { mime: "image/png", data } } });
@@ -320,7 +350,7 @@ client.close();
 
 | Member | Behaviour |
 | --- | --- |
-| `connect(url, options?)` | Returns at once; the first call waits for the handshake. `options`: `timeoutMs` (default 15 000), `socket(url)`, `newId()` |
+| `connect(url, options?)` | Returns at once; the first call waits for the handshake. `options`: `controlToken` (the device credential from `secrets/control-token`; without it the daemon refuses the upgrade), `timeoutMs` (default 15 000), `socket(url)`, `newId()` |
 | `state()` | Sends `{ t: "state" }`, resolves with `DaemonState` |
 | `append(event)` | Writes `{ t: "append", event }`; resolves with the event id once written, not when the daemon stored it |
 | `send(text, session?)` | `append` with `{ text, session? }` |

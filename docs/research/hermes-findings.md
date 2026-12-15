@@ -1,5 +1,12 @@
 # What Hermes' source code does and Roan does not
 
+> **Dated snapshot:** the Hermes side was read from its source at writing time;
+> the "Roan: …" gap lines describe Roan then, not now. Several gaps have since
+> closed (iteration budget/grace call, overflow handling, empty-response retry,
+> stall watchdog, reasoning events, background process tool, auxiliary/role
+> models, fallback). Current status: `docs/manager/truth.md`.
+
+
 Read in `/home/roan/.hermes/hermes-agent`, not from memory. Per point: what
 Hermes does (with the module), what Roan has, and what is therefore missing.
 

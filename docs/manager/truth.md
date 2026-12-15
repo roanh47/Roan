@@ -389,6 +389,49 @@ evidence until this branch merges and is re-audited:
   (`src/daemon/relay.test.ts`): B serves A's read, A's own files are not
   readable through B, self/non-delegable calls refuse (T67).
 
+### Round 3 batch B on `muse-r3-b` (2026-12-15, stale-docs sweep)
+
+- Every claim in `README.md`, `PLAN.md`, `AGENTS.md` and `docs/**` was checked
+  against the code on `muse-build` (faf1426), including the §1.5 table: all of
+  its rows are now fixed in the documents themselves (versions 0.1.9
+  everywhere, `state/chain.db`, 31 chain event types, 6 `AgentEvent`
+  variants, MSI not NSIS, signed APK, published v0.1.9, wired
+  research/side/queue/computer/generation/webhooks/git, env publishing,
+  export serving, invite/join dialling and parking, GUI rail/panels). The
+  §1.5 table above is kept as the audit record; it no longer describes the
+  documents.
+- AGENTS.md rule 5 now states the requirement and the current addressing
+  reality (`run_on_node` + addressed mentions; ordinary calls still local)
+  without weakening the rule; rule 9 now distinguishes user state (exactly
+  `workspace/` + outside `~/.Roan` unsynced) from the local mechanism
+  (`secrets/`, `state/`), and names connector tokens in `secrets/` as a bug
+  against the rule, not a precedent.
+- Beyond §1.5, the sweep corrected the round-1/2 surface wherever docs still
+  described it as unwired or absent: notifications, deep links, autostart
+  login item, control credential, deferred schemas, audit screen/log, rate
+  knob, TTS/dictation, hooks/plugins screens and trust gate, diff view,
+  edit-and-branch, conversation tree, safety wiring (policy, secrets scan,
+  untrusted, dry-run, relay re-check), providers (factory routing, retry/
+  Retry-After, fallback, role pins, presets, image/thought mapping, cost on
+  `turn_end`), the 86 control request kinds, push frames, join refusal/
+  idempotence, and the Android foreground service/share/deep-link paths.
+  `docs/app/gui.md` and `docs/ops/invite-flow.md` were rewritten; the five
+  history files without banners got them; research pages got dated-snapshot
+  banners; `docs/manager/ownership.md` was regenerated (695 files: core 213,
+  tools 276, app 206).
+- Counts recounted on this branch, matching the round-2 gate: typecheck and
+  build clean, 1,744 unit, 152 source, 6 integration + 1 skipped, 195 web
+  (27 files), ownership check clean, status script runs. Two code comments
+  corrected as doc-driven fixes, no behaviour change: the Syncthing comment
+  in `src/env/types.ts` and the stale redact comment in
+  `src/daemon/diagnostics.ts`.
+- Still unverifiable from the repo alone: native notification/deep-link/
+  autostart delivery and real Windows/macOS/Android behaviour, live provider
+  acceptance of deferred-schema stubs, the live models.dev provider count,
+  vendor claims in the dated research snapshots, and release-asset existence
+  beyond this file's own record (the status script could not query GitHub
+  unauthenticated). Documents now say so where they touch those claims.
+
 ### 1.7 Decision needed: conflict semantics (S50)
 
 When two nodes append at the same seq while partitioned, today both events

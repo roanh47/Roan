@@ -221,7 +221,7 @@ GEM=Gemini.
 | Custom assistant store | GPTs + GPT Store (GPT, retiring), Gems → replaced by skills (GEM) | WON'T — one agent; Gemini itself replaced this with skills |
 | Deep research mode | deep research (GPT, GEM, CLD) | SOON — module only: bounded plan→search→extract→report with a citation guard (`src/research/`, 3 test files); no tool registered |
 | Connectors (Gmail, Drive, Slack…) | connected apps (GPT, GEM), connectors (CLD, CX, CL) | SOON — module only: read-only GitHub issues and files (`src/connectors/github.ts`, token from `secrets/`) + tests; no route and no tool |
-| Inter-agent protocols (A2A/Reef) | A2A channel, Reef (OCW), cross-session messaging (CC), agent send (OCW) | WON'T — the reasoning, what covers the same need and what an adapter would have to do are in [`docs/a2a.md`](a2a.md) |
+| Inter-agent protocols (A2A/Reef) | A2A channel, Reef (OCW), cross-session messaging (CC), agent send (OCW) | WON'T — the reasoning, what covers the same need and what an adapter would have to do are in [`docs/a2a.md`](../a2a.md) |
 | Device control between own nodes | node devices & computer use (OCW), device assistance (GEM) | SOON — module only: `src/sync/device-control.ts` (request/grant/result shapes) with 16 tests; no `device_req` frame and no transport handler |
 | Consumer verticals (shopping, wallet, health, law, study, CarPlay, office suites, Sites) | shopping/wallet/finances/health/law/flashcards/CarPlay/office integrations/Sites (GPT), purchases (GEM), smart home (GEM), Google Docs (CLD) | WON'T — personal integrations happen through tools, not product features |
 | Ambient room events | ambient room events (OCW) | WON'T — no channels |

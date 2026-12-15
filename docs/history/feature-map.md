@@ -1,3 +1,7 @@
+> **History (superseded):** a dated record of its moment, kept because it
+> explains decisions. It is not current status; the single status list is
+> [docs/manager/truth.md](../manager/truth.md).
+
 # Feature map — where things live in the code
 
 Every feature, every baseline gap and every round from `TODO.md` and

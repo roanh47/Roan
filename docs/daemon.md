@@ -16,9 +16,13 @@ today; section 6 lists what it does not do yet.
   before handing the event loop to Node;
 - `npm run dev` (`tsx src/daemon/main.ts`) on a dev machine.
 
-`src/daemon/autostart.ts` can start and stop a detached daemon after probing the
-control port, but nothing imports it: the sidecar and the systemd unit in
-`docs/app/webui.md` are the real startups.
+Start-at-login is a synced setting (`autostart`, default off) applied by
+`src/daemon/login-item.ts` — an XDG `.desktop` entry, a LaunchAgent, or the
+Windows Run key, pointing at the app executable the shell passes as
+`ROAN_APP_EXE`; it is applied at boot, on toggle, and when the setting lands
+from another device. (`src/daemon/autostart.ts`, a detached-daemon
+probe/spawn/stop helper, still has no importer; the shell spawns the sidecar
+itself.) A systemd unit (`docs/app/webui.md`) remains the server startup.
 
 `main()` runs in this order (`main.ts`, `main()`):
 
@@ -47,8 +51,9 @@ control port, but nothing imports it: the sidecar and the systemd unit in
 10. `startEnvLoop()`, `startWorkspaceLoop()`, `startCron()` (only with a
     session) — the three timers that keep this copy equal to the chain.
 11. `startControlServer({ port, host, ... })` — one HTTP server on one port
-    (`127.0.0.1` by default) that serves `web/dist`, upgrades `/ws` to the
-    control socket and carries `/peer` for sync.
+    (bound to every interface by default, `ROAN_HOST` narrows it) that serves
+    `web/dist`, upgrades `/ws` to the control socket (per-device credential
+    required) and carries `/peer` for sync (chain token required).
 12. Peer sync is mounted on that same server (`/peer`), then one line to
     stderr: `roan daemon: waiting for a chain (port N, http://host:N)` or
     `roan daemon: chain …, node …, port N (http://host:N)`.
@@ -64,61 +69,67 @@ webui proxy process, no log server, no second peer port.
 | --- | --- | --- |
 | `ROAN_PORT` | `6769` | the one port (alias: `ROAN_CONTROL_PORT`) |
 
-The shell never sets the port or the host. `RoanNode.kt` (Android), the Tauri
-sidecar (desktop) and the systemd unit (server) pass only what they alone know:
-`ROAN_HOME`, `ROAN_LOG_PATH`, `ROAN_SHELL`. Port, bind address and
-the control gate are the daemon's defaults, identical on every platform —
-overriding them per platform is how the phone ended up listening on loopback
-while its own invite named the tailnet address.
 | `ROAN_HOST` | `0.0.0.0` | bind address — every interface, so loopback and the tailnet both work (alias: `ROAN_CONTROL_HOST`); `lan`/`tailscale` resolve to an interface |
 | `ROAN_WEB_DIST` | `web/dist` next to the package root | where the built UI lives |
-| `ROAN_ALLOW_REMOTE_CONTROL` | unset | `1` lets a non-loopback caller open `/ws` (the tailnet may already). The app's own switch wins: with access closed, only loopback gets in |
+| `ROAN_ALLOW_REMOTE_CONTROL` | unset | `1` lets a non-loopback caller open `/ws` (the tailnet may already, with the credential). The app's own switch wins: with access closed, only loopback gets in |
 | `ROAN_PEER_ADVERTISE` | unset | comma-separated hosts to put in the invite instead of the derived ones |
-
-**Access outside the app** is a switch in Settings → Sync. It is a setting
-(`deviceOnly` in `config.json`), so it is synced and holds on every device.
-Open (the default), a device and the tailnet may load the UI and open `/ws`.
-Closed, only loopback may; `/healthz` and `/peer` stay reachable so sync keeps
-working (`src/daemon/device-access.ts`, the `access` request). It does not yet
-tell the app's own window from a browser on the same device: both are loopback.
-
-**What is synced:** everything in `~/.Roan` except `workspace/`. Settings,
-keys, connection sign-ins (`mcp/tokens/`), computer use permissions
-(`computerGrants` in `config.json`), skills, memory, commands. See rule 9 in
-`AGENTS.md`.
 | `ROAN_DISCOVERY` | on | `off` disables the Tailscale scan |
 | `ROAN_HOME` | `~/.Roan` | state root |
 | `ROAN_SHELL` | unset | `android` changes shutdown behaviour (section 4) |
+| `ROAN_APP_EXE` | unset | set by the desktop shell; the executable the login item points at |
+| `ROAN_SANDBOX` | unset | `1` wraps every `run_shell` in the detected OS sandbox, or refuses |
 
-`ROAN_PEER_BIND` is gone as a listen switch: peering uses the one bind. A
-`lan`/`tailscale` value in `ROAN_HOST` is resolved through the same code, and
-`ROAN_PEER_ADVERTISE` still overrides what an invite carries.
+The shell never sets the port or the host. `RoanNode.kt` (Android), the Tauri
+sidecar (desktop) and the systemd unit (server) pass only what they alone know:
+`ROAN_HOME`, `ROAN_LOG_PATH`, `ROAN_SHELL` (and `ROAN_APP_EXE` on desktop).
+Port, bind address and the control gate are the daemon's defaults, identical
+on every platform — overriding them per platform is how the phone ended up
+listening on loopback while its own invite named the tailnet address. Android
+additionally passes its tailnet address as `ROAN_PEER_ADVERTISE`, because
+Node's interface list cannot see the VPN tunnel.
+
+**Access outside the app** is a switch in Settings → Sync. It is a setting
+(`deviceOnly` in `config.json`), so it is synced and holds on every device.
+Open (the default), a device and the tailnet may load the UI and open `/ws`
+(with the control credential). Closed, only loopback may; `/healthz` and
+`/peer` stay reachable so sync keeps working (`src/daemon/device-access.ts`,
+the `access` request). The credential is what tells the app's own window from
+a browser on the same device: both are loopback, only one holds the token.
+
+**What is synced:** everything in `~/.Roan` except `workspace/` and anything
+outside it — settings, keys, connection sign-ins, computer-use permissions
+(`computerGrants` in `config.json`), skills, memory, commands. `secrets/` and
+`state/` are the local mechanism, not user state. See rule 9 in `AGENTS.md`.
 
 ### What one port costs
 
-Loopback stays the default, so by default nothing off this machine can reach
-the daemon — including peers. Sync needs a wider bind
-(`ROAN_HOST=tailscale` or `lan`), and then:
+Every interface is the default bind, so peers can reach `/peer` and the
+tailnet can load the UI without configuration; `ROAN_HOST=127.0.0.1` narrows
+it to loopback (and then sync has nothing to dial). The gates on that port:
 
-- `/peer` still requires the chain token in the upgrade (`Authorization: Bearer
-  …` or `?token=`) and the chain id in the hello, exactly as before;
-- `/ws` refuses every non-loopback caller with `403` unless
-  `ROAN_ALLOW_REMOTE_CONTROL=1`. The control socket has no token of its own —
-  that is the missing piece, and it is not pretended otherwise;
+- `/peer` requires the chain token in the upgrade and the chain id in the
+  hello;
+- `/ws` requires the per-device control credential (`secrets/control-token`,
+  presented as a WebSocket subprotocol, bearer header or `?control=`):
+  unauthenticated upgrades get `401`, a foreign browser Origin gets `403`
+  even with the token, and non-loopback callers are refused unless they are
+  on the tailnet or `ROAN_ALLOW_REMOTE_CONTROL=1` (and the access switch is
+  open). A tailnet browser is served the page without the token and must be
+  given it once;
+- `/log` is loopback-or-credential;
 - the static UI is public to whoever can reach the port. It is a bundle, not
   data: the chain only moves over `/ws`, which is gated.
 
-When the bind is loopback the invite is `null`: there is no address another
-machine can dial, and a code without one fails at the first handshake.
-`ROAN_PEER_ADVERTISE` is the way to say "I am at this address anyway" (a proxy,
-a port forward, or two daemons on one machine).
+When no dialable address exists the invite is `null`: a code without one
+fails at the first handshake. `ROAN_PEER_ADVERTISE` is the way to say "I am at
+this address anyway" (a proxy, a port forward, or two daemons on one machine).
 
-On the other side, `web/src/App.tsx` derives the socket from
-`window.location` when the page came over http(s), so the served UI dials
-`ws://<same host>/ws` by itself; `window.__ROAN__.socket` still wins. The native
-shells (Tauri desktop, Android) load the bundle from their own origin and fall
-back to a hardcoded loopback URL — that literal must be the new port, or the
-shell must inject `window.__ROAN__`.
+On the other side, the web UI derives the socket from `window.location` when
+the page came over http(s), so the served UI dials `ws://<same host>/ws` by
+itself. The native shells (Tauri desktop, Android) load the bundle from their
+own origin, dial loopback, and inject the control credential into the webview
+(`window.__ROAN__.controlToken`); a loopback page served by the daemon gets it
+injected the same way.
 
 ## 2. The control protocol
 
@@ -147,26 +158,49 @@ checked, and the daemon writes the `message` event itself — with
 `data.session` resolved here and the client's id reused, so the app's pending
 bubble clears on the echo instead of showing the message twice.
 
-The request kinds (`main.ts`, `onRequest`):
+The request kinds (`src/daemon/requests.ts`, 86 of them):
 
-`workspace_list`, `workspace_read`, `workspace_write`, `cron_list`,
-`cron_save`, `regenerate`, `cancel_turn`, `skills_list`, `tools_list`,
-`mcp_list`, `mcp_save`, `mcp_server_save`, `mcp_server_delete`, `tools_state`,
-`tool_rule`, `tool_approve`, `tool_approval_reset`, `providers_list`,
-`provider_save`, `provider_remove`, `provider_pick`, `models_list`,
-`models_search`, `settings_save`, `model_set`, `checkpoints_list`, `export`,
-`storage_window`, `take_shared`, `import_discover`, `import_plan`, `steer`,
-`session_archive`, `session_delete`, `access`, `skill_approve`, `skill_reject`,
-`command_save`, `command_remove`, `goal`,
-`goal_update`, `effort`, `plan_mode`. Anything else is answered `{ error: "unknown request: <kind>" }`.
+`access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`,
+`command_remove`, `command_save`, `computer_allow`, `computer_state`,
+`computer_stop`, `connection_sign_in`, `connection_token_clear`,
+`connection_token_set`, `connections_list`, `cron_list`, `cron_save`,
+`device_grant`, `doctor`, `edit_branch`, `effort`, `export`, `fallback_model`,
+`git_commit`, `git_status`, `goal`, `goal_update`, `health`, `hooks_status`,
+`hooks_trust`, `hooks_untrust`, `import_apply`, `import_discover`,
+`import_plan`, `job_stop`, `jobs_list`, `mcp_list`, `mcp_save`,
+`mcp_server_delete`, `mcp_server_save`, `memory_edit`, `memory_view`,
+`mini_stop`, `minis_list`, `model_set`, `models_list`, `models_search`,
+`net_probe`, `plan_mode`, `platform_settings` (notifications + autostart),
+`plugins_list`, `provider_pick`, `provider_remove`, `provider_save`,
+`providers_list`, `queue_remove`, `regenerate`, `role_models`,
+`session_archive`, `session_delete`, `session_model_set`, `settings_save`,
+`side_question`, `skill_approve`, `skill_delete`, `skill_read`,
+`skill_reject`, `skill_save`, `skills_list`, `skills_overview`, `steer`,
+`storage_window`, `stt_transcribe`, `sync_test`, `take_deep_link`,
+`take_shared`, `theme_set`, `todo_set`, `tool_approval_reset`, `tool_approve`,
+`tool_rate_limit`, `tool_rule`, `tools_list`, `tools_state`, `tts_speak`,
+`update_check`, `update_download`, `user_answer`, `voice_settings`,
+`workspace_list`, `workspace_read`, `workspace_write`. Anything else is
+answered `{ error: "unknown request: <kind>" }`. `docs/api.md` documents the
+shapes.
 
-Daemon → client, three plain replies:
+Daemon → client, the plain replies and pushes:
 
 ```
 { t: "state", data: { onboarding, chain, node, head, peers, nodes, invite,
-                      model, provider, sessions, activeSession } }
-{ t: "chain", chain, node, invite? }        // invite only after create_chain
+                      sync?, model, provider, theme, sessions,
+                      archivedSessions, activeSession } }
+{ t: "chain", chain, node, invite?, head?, targetHead? }
 { t: "control_error", message }
+{ t: "reply", id, data }                    // answer to a request kind
+{ t: "stream", session, kind, text }        // live assistant/reasoning text
+{ t: "queue", session, items }              // messages queued mid-turn
+{ t: "ask_user", ... }                      // the agent asks the owner
+{ t: "jobs_finished", ... }                 // background jobs ended
+{ t: "notify", kind, title, body, session? } // OS notification (turn/job/
+                                             // approval/question); local only,
+                                             // never a chain event
+{ t: "new_session", session? }
 ```
 
 `peers` is `peerList()` from `peers.ts`: the node ids linked right now, inbound
@@ -195,8 +229,8 @@ through an adapter that calls `onAppend`). Events a peer appends are broadcast
 the same way by the replication watcher, and a `session` / `session_title` event
 from anywhere also triggers a fresh `state`.
 
-The socket has no authentication: any local process that can open the port can
-send these frames, including `append`.
+The socket requires the per-device control credential (section 1): an
+unauthenticated upgrade is refused `401` before any frame is read.
 
 ## 3. Where state lives
 
@@ -211,14 +245,17 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 | `syncedWorkspace` | `~/.Roan/synced-workspace` | `ensurePaths`; the turn's `cwd` |
 | `state` | `~/.Roan/state` | `ensurePaths`, `migrateStateSplit` |
 | `database` | `~/.Roan/state/chain.db` | `EventStore` — one SQLite file, every chain |
-| `configFile` | `~/.Roan/config.json` | `loadSettings` reads `baseUrl`, `model`, `apiKey`, `provider`, `effort`, `engine`; `saveSettings` writes it |
+| `configFile` | `~/.Roan/config.json` | `loadSettings` reads provider/model/key, `effort`, `access.fullDisk`, `fallbackModel`, `auxiliary`, `roleModels`, `deviceOnly`, `theme`, `computerGrants`, `notifications`, `autostart`, `voice`, `toolRateLimit`; `saveSettings` writes it |
 | `identityFile` | `~/.Roan/secrets/identity.json` | `saveIdentity`, mode `0600` |
 
 Other files in the home, written by the handler that needs them:
-`cron.json` (`cron_save`; also part of the env), `hooks.json` (read at every
-turn), `mcp.json` (`mcp_save`), `providers.json` (`provider_save`/`_remove`/
-`_pick`), `plugins/<id>/plugin.json`, `exports/` (`export`), and
-`shared-inbox.txt` next to the home (`take_shared`, the Android share slot).
+`cron.json`, `hooks.json`, `policy.json`, `webhooks.json`, `generate.json`,
+`github.json` (all part of the env), `mcp.json` (`mcp_save`; parsed and
+validated on list/save), `providers.json`, `plugins/<id>/plugin.json`,
+`exports/` (`export`), `updates/` (`update_download`),
+`secrets/control-token`, `state/hooks-trust.json`,
+`workspace/logs/audit.jsonl`, and the Android one-slot inboxes next to the
+home (`take_shared`, `take_deep_link`).
 
 `loadSettings` returns `DEFAULTS` when the file is missing or not JSON, and
 falls back per field when a value is not a string. `loadIdentity` returns
@@ -233,8 +270,9 @@ replayed. `runTurn` prefers `sessionMessages(events, session)` when a session
 is known, so a turn only sees its own conversation.
 
 `log-rotate.ts` stores nothing. `parsePolicy` and `planRotation` are pure;
-`logging.ts` wraps them into a scrubbed, rotated `roan.log`, but nothing imports
-`logging.ts` — the daemon writes to stderr only.
+`logging.ts` wraps them into a scrubbed, rotated `roan.log`, but nothing
+imports `logging.ts` — the daemon writes to stderr and keeps a bounded ring
+in memory for `/log`. The audit log is the one persisted log (above).
 
 ## 4. One turn end to end
 
@@ -258,11 +296,14 @@ is known, so a turn only sees its own conversation.
    digest attached to the prompt (`compactMessages`), and gates the tool list:
    in plan mode only `planModeTools` are offered, the rest are answered with a
    refusal sentence (`planModeForbidden` / `planModeRefusal`).
-7. `new Agent({ provider, tools, systemPrompt, cwd, history, effort, signal,
-   onBeforeRequest })` drives `model → tool → model`. Its events become chain
-   events: `tool_start` → `tool_call` `{ name, args }`, `tool_end` →
-   `tool_result` `{ name, ok, output }`, `error` → `error` `{ message }`.
-   Assistant text is accumulated, not streamed to the chain.
+7. `new Agent({ provider, fallback, tools, systemPrompt, cwd, history, effort,
+   signal, onBeforeRequest })` drives `model → tool → model`, retrying busy
+   providers (`Retry-After` honoured) and aborting a silent one. Its events
+   become chain events: `tool_start` → `tool_call`, `tool_end` → `tool_result`,
+   `error` → `error`, accumulated `reasoning` → `reasoning`. Assistant text is
+   accumulated into one `assistant` event, and streamed live to windows as
+   `stream` frames meanwhile. Past 20 tools, schemas are deferred behind
+   `tool_search`.
 8. A steer arriving mid-turn is only injected after a round's tool results and
    before the next request (`onBeforeRequest`), never on top of the live
    question. It is recorded as a `message` event flagged `steer`, so it stays in
@@ -272,11 +313,14 @@ is known, so a turn only sees its own conversation.
 10. `finally` calls `release()`, which appends `turn_end` — through the same
     adapter, so the turn's `usage` (tokens and cost, when the provider reported
     them) rides on that event and the app can print a line under the answer.
-11. Back in `runMessage`: `activeTurn`/`activeSteer` are cleared, the line
-    `notify:turn-done` goes to stderr (the Android service tails it), the
-    `turn_end` hooks run, and `distilMemories` writes at most three durable
-    facts as `memory` events plus a folded `MEMORY.md`. A failed distil is
-    logged and never breaks the turn.
+11. Back in `runMessage`: `activeTurn`/`activeSteer` are cleared, a `notify`
+    frame goes to connected windows (desktop notification; the synced
+    `notifications` setting gates it) and the line `notify:turn-done` goes to
+    stderr (the Android service tails it), the `turn_end` hooks run — only if
+    this device trusted the exact `hooks.json` — and `distilMemories` writes
+    at most three durable facts as `memory` events plus a folded `MEMORY.md`.
+    A failed distil is logged and never breaks the turn. Stopping a turn
+    (`cancel_turn`) aborts the loop and any waiting question/approval.
 
 Shutdown: `SIGINT`/`SIGTERM` stop discovery and the peer links and exit.
 `stopDaemon("left the chain")` closes the control server and peers; on
@@ -308,27 +352,22 @@ so two awake devices fold the same last-run view and do not both fire).
 
 ## 6. Not built yet
 
-- The control socket has no authentication of its own. It is refused for
-  non-loopback callers, but any local process can open it, and
-  `ROAN_ALLOW_REMOTE_CONTROL=1` opens it to the network with no token on the
-  frame.
 - There is no handler for the `peers` request type (`control-protocol.ts`
   declares it); the live list rides on `state` instead. A `{ t: "peers" }` frame
   is answered `unknown request: peers`.
-- The client's `hello` / `haveSeq` is ignored; catch-up is always the first
-  `10_000` events.
-- `health.ts` and `diagnostics.ts` exist and have no caller: there is no
-  `health` or `diagnostics` request kind, and both modules are untested, so the
-  daemon cannot report its own state beyond `state`.
-- `logging.ts` (scrubbed, rotated `roan.log`) and `log-rotate.ts` are still not
-  called by the daemon. `/log` serves the last 64 KB of what it wrote to stderr,
-  kept in memory; there is no file and no log port.
-- The HTTP server exists now, but `webhooks` (`dispatch.ts`, `sign.ts`) and
-  `connectors` (`github.ts`) are still only modules: no route reaches them, so
-  both start nothing.
-- `autostart.ts` (probe, spawn, stop, pid file) is not imported by the app.
-- `tool_req` / `tool_res` events exist and `serveDelegation` answers them for
-  `run_on_node`, but there is no forwarding hop: a tool call the target node
-  cannot run is not relayed a second time.
-- `onJoin` writes the chain id and token from the code; it does not park an
-  existing identity aside before overwriting it (`AGENTS.md` rule 10).
+- The client's `hello` / `haveSeq` does not drive catch-up; the greeting is
+  always the first `10_000` events. (A tokenless app hello is answered with
+  `hello` + `state`; a peer hello on `/ws` is refused — peers use `/peer`.)
+- `logging.ts` (scrubbed, rotated `roan.log`) is still not called by the
+  daemon. `/log` serves the last 64 KB of stderr, kept in memory.
+- Inbound webhooks: `handleIncoming` exists, no HTTP route calls it. Outbound
+  (`send_webhook`) and the GitHub connector tools are live.
+- `autostart.ts` (probe, spawn, stop, pid file) is not imported; start-at-login
+  is `login-item.ts`. The desktop daemon still stops when the window closes —
+  there is no supervisor keeping it alive (Android has the foreground service).
+- `tool_req` / `tool_res` are served for `run_on_node`, but there is no second
+  forwarding hop, and ordinary tool calls are not yet addressed per call
+  (AGENTS.md rule 5's open half).
+- Conflict semantics for two nodes appending at the same `seq` while
+  partitioned are undecided; the integration test for it is skipped
+  (`docs/manager/truth.md` §1.7).
