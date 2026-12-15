@@ -400,13 +400,18 @@ async function main(): Promise<void> {
     // the env loop's first adopt, so a migrated token never overwrites a
     // newer chain copy; joining parks them aside instead (rule 10).
     const current = ctx.session;
+    // Only fold the chain for connection ids when there is something to
+    // migrate; the common boot has no legacy files and paid a full parse.
+    const connectionIds = (await hasLegacyConnectors(paths.home))
+      ? new Set(
+          mcpServersFromEvents(
+            current.store.readTypes(current.identity.chainId, ["mcp_server"]),
+          ).map((server) => server.id),
+        )
+      : new Set<string>();
     await migrateLegacyConnectors({
       home: paths.home,
-      connectionIds: new Set(
-        mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000)).map(
-          (server) => server.id,
-        ),
-      ),
+      connectionIds,
       publish: async () => {
         await publishEnv({
           store: current.store,

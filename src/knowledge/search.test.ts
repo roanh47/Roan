@@ -275,3 +275,24 @@ test("searching a chain with no events is empty, not an error", () => {
     store.close();
   }
 });
+
+test("the store index updates incrementally and keeps the newest window", () => {
+  const store = EventStore.open(":memory:");
+  try {
+    store.append("c", { id: "a", node: "n", type: "memory", data: { text: "alpha fact" } });
+    assert.equal(searchStoreMemories(store, "c", "alpha").length, 1);
+    // Appended after the first query: found without a rebuild being asked for.
+    store.append("c", { id: "b", node: "n", type: "message", data: { text: "beta arrives" } });
+    assert.deepEqual(
+      searchStoreMemories(store, "c", "beta").map((hit) => hit.source.seq),
+      [2],
+    );
+    assert.equal(searchStoreMemories(store, "c", "alpha").length, 1);
+    // A different chain in the same store has its own index.
+    store.append("other", { id: "x", node: "n", type: "memory", data: { text: "gamma only here" } });
+    assert.deepEqual(searchStoreMemories(store, "c", "gamma"), []);
+    assert.equal(searchStoreMemories(store, "other", "gamma").length, 1);
+  } finally {
+    store.close();
+  }
+});

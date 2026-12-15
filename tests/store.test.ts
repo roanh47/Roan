@@ -157,3 +157,59 @@ test("a chain past 10_000 events reads whole: the limit is honoured, not capped"
   assert.equal(all[total - 1]?.seq, total);
   store.close();
 });
+
+test("appendBatch writes one transaction: dedupe, notify once per written event", (t) => {
+  const store = EventStore.open(":memory:");
+  t.after(() => store.close());
+  const seen: string[] = [];
+  store.onAppend((event) => seen.push(event.id));
+  const stored = store.appendBatch("c", [
+    { id: "a", node: "n", type: "message", data: { text: "one" } },
+    { id: "b", node: "n", type: "assistant", data: { text: "two" } },
+    { id: "a", node: "n", type: "message", data: { text: "dupe" } },
+  ]);
+  assert.deepEqual(stored.map((event) => event.seq), [1, 2, 1]);
+  assert.deepEqual(seen, ["a", "b"]);
+  assert.equal(store.head("c"), 2);
+  // A bad event late in the batch writes nothing at all.
+  assert.throws(() =>
+    store.appendBatch("c", [
+      { id: "d", node: "n", type: "message", data: null },
+      { id: "e", node: "n", type: "nonsense" as unknown as "message", data: null },
+    ]),
+  );
+  assert.equal(store.head("c"), 2);
+  assert.equal(store.hasEvent("c", "d"), false);
+});
+
+test("readTypes, readContaining, hasEvent and idAt avoid whole-chain parses", (t) => {
+  const store = EventStore.open(":memory:");
+  t.after(() => store.close());
+  store.appendBatch("c", [
+    { id: "1", node: "n", type: "node", data: { node: "a" } },
+    { id: "2", node: "n", type: "message", data: { text: "hello needle" } },
+    { id: "3", node: "n", type: "node_remove", data: { node: "a" } },
+    { id: "4", node: "n", type: "message", data: { text: "other" } },
+  ]);
+  assert.deepEqual(
+    store.readTypes("c", ["node", "node_remove"]).map((event) => event.seq),
+    [1, 3],
+  );
+  assert.deepEqual(
+    store.readTypes("c", ["message"], { order: "desc", limit: 1 }).map((event) => event.seq),
+    [4],
+  );
+  assert.deepEqual(
+    store.readTypes("c", ["message"], { afterSeq: 2 }).map((event) => event.seq),
+    [4],
+  );
+  assert.deepEqual(store.readTypes("c", []), []);
+  assert.deepEqual(
+    store.readContaining("c", "needle", 1, 10).map((event) => event.seq),
+    [2],
+  );
+  assert.equal(store.hasEvent("c", "3"), true);
+  assert.equal(store.hasEvent("c", "missing"), false);
+  assert.equal(store.idAt("c", 3), "3");
+  assert.equal(store.idAt("c", 99), undefined);
+});

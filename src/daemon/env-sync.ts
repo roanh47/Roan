@@ -43,13 +43,12 @@ function readSnapshot(event: Event): EnvSnapshot | null {
 
 /** The newest env snapshot in the chain, or null when nobody has published one. */
 export function latestEnv(store: EventStore, chain: string): EnvSnapshot | null {
-  const head = store.head(chain);
-  if (head === 0) return null;
-  const tail = store.read(chain, Math.max(1, head - 199), 200);
-  for (let i = tail.length - 1; i >= 0; i -= 1) {
-    const event = tail[i];
-    if (event === undefined || event.type !== CHAIN_EVENT) continue;
-    const snapshot = readSnapshot(event);
+  // Newest env events only, however far back they sit: the old tail-200
+  // window missed a snapshot buried under a long turn, and then this
+  // device republished (or never adopted) instead of seeing it.
+  const newest = store.readTypes(chain, [CHAIN_EVENT], { order: "desc", limit: 20 });
+  for (const event of newest) {
+    const snapshot = readSnapshot(event as Event);
     if (snapshot !== null) return snapshot;
   }
   return null;
@@ -149,8 +148,10 @@ export function createEnvSync(ctx: DaemonContext): EnvSync {
     }
     const data = { node: current.identity.nodeId, name: os.hostname(), host, port: PORT };
     const id = `node-${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
-    const events = current.store.read(chain, 1, 100_000);
-    const announced = events.some((event) => event.id === id);
+    const announced = current.store.hasEvent(chain, id);
+    const events = announced
+      ? current.store.readTypes(chain, ["node", "node_remove"])
+      : [];
     // A restart must not fill the chain with the same announcement again, but a
     // removal must not outlive a live device either: when this node is
     // tombstoned the same fact is written once more under a fresh event id, and

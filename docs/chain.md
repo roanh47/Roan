@@ -71,6 +71,13 @@ limit)` returns events from `fromSeq` upward, oldest first, default 1000; the
 limit is honoured (paged internally), never silently capped — a capped read
 truncated every whole-chain fold at 10 000 events. `readAllEvents` pages the
 whole chain for callers that want everything. `chains()` lists every chain with its count and head.
+`appendBatch` writes a run in one transaction (replication catch-up frames);
+`readTypes` returns only the named event types so folds for roster, workspace,
+MCP servers and env do not JSON-parse the whole chain at boot;
+`readContaining` returns candidate rows whose stored JSON contains a needle,
+which chain search verifies in JS; `hasEvent`/`idAt` answer without parsing
+the payload. `tests/perf-bench.ts` measures startup, catch-up sync and search
+on a synthetic large chain.
 
 **`src/chain/schema.sql` and `src/chain/schema.ts`** — the same DDL as a file,
 readable by `sqlite3` and by reviewers, plus the typed access to it:

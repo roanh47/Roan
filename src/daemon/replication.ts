@@ -1,7 +1,6 @@
 import type { Presence } from "../sync/presence.js";
 import type { Logger } from "../sync/types.js";
 import { nodesFromEvents } from "../chain/nodes.js";
-import { readAllEvents } from "../chain/store.js";
 import type { Event } from "../protocol/types.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import { startDiscovery } from "./discovery.js";
@@ -62,7 +61,7 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
     const current = ctx.session;
     let roster;
     try {
-      roster = nodesFromEvents(readAllEvents(current.store, current.identity.chainId));
+      roster = nodesFromEvents(current.store.readTypes(current.identity.chainId, ["node", "node_remove"]));
     } catch {
       return;
     }

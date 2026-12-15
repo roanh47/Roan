@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChainEvent, SessionSummary } from "./chain.js";
-import { countOccurrences, jumpWindowSize, makeSnippet, searchSessions, targetRowIndex } from "./search.js";
+import { countOccurrences, jumpWindowSize, makeSnippet, searchSessions, SessionSearchIndex, targetRowIndex } from "./search.js";
 
 const event = (seq: number, type: string, data: unknown): ChainEvent =>
   ({ v: 1, chain: "c", seq, id: `e${String(seq)}`, node: "n", ts: seq, type, data }) as ChainEvent;
@@ -79,5 +79,38 @@ describe("jump targeting", () => {
     expect(jumpWindowSize(500, 10, 200)).toBe(493);
     expect(jumpWindowSize(500, 490, 200)).toBe(200);
     expect(jumpWindowSize(500, -1, 200)).toBe(200);
+  });
+});
+
+describe("incremental index", () => {
+  it("agrees with the one-shot search, phrases included", () => {
+    const index = new SessionSearchIndex();
+    index.update(events);
+    for (const query of ["disk", "disk filled", "sda1", "storage", "absent", "disk disk"]) {
+      expect(index.search(sessions, archived, query)).toEqual(
+        searchSessions(events, sessions, archived, query),
+      );
+    }
+  });
+
+  it("indexes only appended events and rebuilds on a different prefix", () => {
+    const index = new SessionSearchIndex();
+    index.update(events.slice(0, 2));
+    expect(index.search(sessions, archived, "sda1")).toEqual([]);
+    index.update(events);
+    expect(index.search(sessions, archived, "sda1")[0]?.sessionId).toBe("old");
+    const replaced = [event(1, "message", { text: "fresh start", session: "a" })];
+    index.update(replaced);
+    expect(index.search(sessions, archived, "disk").map((hit) => hit.sessionId)).toEqual(["b"]);
+    expect(index.search(sessions, archived, "fresh")[0]?.targetSeq).toBe(1);
+  });
+
+  it("counts a partial word inside tokens exactly", () => {
+    const index = new SessionSearchIndex();
+    index.update(events);
+    // "dis" occurs in disk x (1 title? no) — compare against the scan.
+    expect(index.search(sessions, archived, "dis")).toEqual(
+      searchSessions(events, sessions, archived, "dis"),
+    );
   });
 });

@@ -95,7 +95,7 @@ export function createWorkspaceSync(ctx: DaemonContext): WorkspaceSync {
 
   const applyChainWorkspace = async (root: string): Promise<void> => {
     if (ctx.session === null) return;
-    const events = ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000);
+    const events = ctx.session.store.readTypes(ctx.session.identity.chainId, ["blob", "workspace"]);
     const slate = new BlobSlate();
     for (const event of events) {
       if (event.type === "blob") slate.add(event);
@@ -106,40 +106,43 @@ export function createWorkspaceSync(ctx: DaemonContext): WorkspaceSync {
     }
   };
 
-  /** What the chain already says each file is, so a first scan does not repeat it. */
-  const chainWorkspaceIndex = (): Map<string, FileEntry> => {
-    const index = new Map<string, FileEntry>();
-    for (const [path, entry] of chainBlobIndex()) index.set(path, entry);
-    if (ctx.session === null) return index;
-    for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
-      if (event.type !== "workspace") continue;
+  /**
+   * What the chain already says each file is, so a first scan does not
+   * repeat it — and the blob-only view of the same fold. One typed read
+   * for both: this used to parse the whole chain three times at boot.
+   */
+  const chainWorkspaceIndexes = (): {
+    files: Map<string, FileEntry>;
+    blobs: Map<string, FileEntry>;
+  } => {
+    const files = new Map<string, FileEntry>();
+    const blobs = new Map<string, FileEntry>();
+    if (ctx.session === null) return { files, blobs };
+    const events = ctx.session.store.readTypes(ctx.session.identity.chainId, ["workspace"]);
+    for (const event of events) {
       const data = event.data as { op?: unknown; path?: unknown; hash?: unknown; blobHash?: unknown };
       if (typeof data.path !== "string") continue;
-      if (data.op === "delete") index.delete(data.path);
-      else if (typeof data.hash === "string") index.set(data.path, { path: data.path, hash: data.hash, bytes: 0 });
-      else if (typeof data.blobHash === "string") index.set(data.path, { path: data.path, hash: data.blobHash, bytes: 0 });
+      if (data.op === "delete") {
+        files.delete(data.path);
+        blobs.delete(data.path);
+      } else if (typeof data.hash === "string") {
+        files.set(data.path, { path: data.path, hash: data.hash, bytes: 0 });
+      } else if (typeof data.blobHash === "string") {
+        const entry = { path: data.path, hash: data.blobHash, bytes: 0 };
+        files.set(data.path, entry);
+        blobs.set(data.path, entry);
+      }
     }
-    return index;
-  };
-
-  /** What the chain already says each blob file is, keyed the same way. */
-  const chainBlobIndex = (): Map<string, FileEntry> => {
-    const index = new Map<string, FileEntry>();
-    if (ctx.session === null) return index;
-    for (const event of ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)) {
-      if (event.type !== "workspace") continue;
-      const data = event.data as { op?: unknown; path?: unknown; blobHash?: unknown };
-      if (typeof data.path !== "string") continue;
-      if (data.op === "delete") index.delete(data.path);
-      else if (typeof data.blobHash === "string") index.set(data.path, { path: data.path, hash: data.blobHash, bytes: 0 });
-    }
-    return index;
+    return { files, blobs };
   };
 
   const startWorkspaceLoop = async (): Promise<void> => {
     if (ctx.session === null) return;
-    if (workspaceKnown === null) workspaceKnown = chainWorkspaceIndex();
-    if (blobKnown.size === 0) blobKnown = chainBlobIndex();
+    if (workspaceKnown === null || blobKnown.size === 0) {
+      const indexes = chainWorkspaceIndexes();
+      if (workspaceKnown === null) workspaceKnown = indexes.files;
+      if (blobKnown.size === 0) blobKnown = indexes.blobs;
+    }
     await publishWorkspace().catch((error: unknown) => ctx.log("workspace: " + String(error)));
     if (workspaceTimer !== null) return;
     workspaceTimer = setInterval(() => {
