@@ -5,9 +5,10 @@ import type { ChainClient } from "../chain.js";
  * Which model does which job.
  *
  * The model in the header answers the conversation. This page holds the rest:
- * how hard it thinks, what a turn retries on when a request fails, and the
- * helper models — one that looks at images, one for background work, one for
- * Mini Roans. An empty helper means the main model does that job.
+ * how hard it thinks, what a turn retries on when a request fails, the model
+ * pinned to each turn role (planner, executor, side), and the helper models
+ * — one that looks at images, one for background work, one for Mini Roans.
+ * An empty pin or helper means the main model does that job.
  */
 
 type Effort = "low" | "normal" | "high";
@@ -42,6 +43,24 @@ const HELPERS: readonly { slot: string; label: string; hint: string }[] = [
   },
 ];
 
+const ROLES: readonly { role: string; label: string; hint: string }[] = [
+  {
+    role: "planner",
+    label: "Planner",
+    hint: "Answers turns in plan mode. Empty means the conversation's model plans too.",
+  },
+  {
+    role: "executor",
+    label: "Executor",
+    hint: "Answers ordinary turns. A model picked for one conversation still wins there.",
+  },
+  {
+    role: "side",
+    label: "Side",
+    hint: "Answers side questions. Empty means the background model, else the main model.",
+  },
+];
+
 function readHelper(value: unknown): Helper {
   if (typeof value !== "object" || value === null) return { provider: "", model: "" };
   const record = value as Record<string, unknown>;
@@ -55,18 +74,21 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
   const [effort, setEffort] = useState<Effort | null>(null);
   const [fallback, setFallback] = useState("");
   const [helpers, setHelpers] = useState<Record<string, Helper>>({});
+  const [pins, setPins] = useState<Record<string, string>>({});
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [status, setStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [effortAnswer, fallbackAnswer, helperAnswer, providerAnswer] = await Promise.all([
-        client.request<{ effort?: string }>("effort"),
-        client.request<{ model?: string }>("fallback_model"),
-        client.request<{ auxiliary?: Record<string, unknown> }>("auxiliary"),
-        client.request<{ accounts?: Account[] }>("providers_list"),
-      ]);
+      const [effortAnswer, fallbackAnswer, helperAnswer, providerAnswer, roleAnswer] =
+        await Promise.all([
+          client.request<{ effort?: string }>("effort"),
+          client.request<{ model?: string }>("fallback_model"),
+          client.request<{ auxiliary?: Record<string, unknown> }>("auxiliary"),
+          client.request<{ accounts?: Account[] }>("providers_list"),
+          client.request<{ roleModels?: Record<string, unknown> }>("role_models"),
+        ]);
       if (!alive) return;
       const level = effortAnswer.effort;
       if (level === "low" || level === "normal" || level === "high") setEffort(level);
@@ -74,6 +96,12 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       const loaded: Record<string, Helper> = {};
       for (const { slot } of HELPERS) loaded[slot] = readHelper(helperAnswer.auxiliary?.[slot]);
       setHelpers(loaded);
+      const loadedPins: Record<string, string> = {};
+      for (const { role } of ROLES) {
+        const pin = roleAnswer.roleModels?.[role];
+        loadedPins[role] = typeof pin === "string" ? pin : "";
+      }
+      setPins(loadedPins);
       setAccounts(providerAnswer.accounts ?? []);
     })().catch(() => {
       if (alive) setStatus("could not load the model settings");
@@ -111,6 +139,22 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       .then((answer) => {
         if (answer.ok === true) setHelpers((current) => ({ ...current, [slot]: helper }));
         report(answer, helper.model.trim().length > 0 ? `${label} model saved` : `${label} model cleared`);
+      })
+      .catch(() => setStatus("that did not save"));
+  }
+
+  function savePin(role: string, label: string, model: string): void {
+    void client
+      .request<{ ok?: boolean; error?: string; roleModels?: Record<string, unknown> }>(
+        "role_models",
+        { role, model },
+      )
+      .then((answer) => {
+        if (answer.ok === true) {
+          const saved = answer.roleModels?.[role];
+          setPins((current) => ({ ...current, [role]: typeof saved === "string" ? saved : "" }));
+        }
+        report(answer, model.trim().length > 0 ? `${label} model saved` : `${label} model cleared`);
       })
       .catch(() => setStatus("that did not save"));
   }
@@ -162,6 +206,35 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
           </button>
         </div>
       </div>
+
+      {ROLES.map(({ role, label, hint }) => {
+        const pin = pins[role] ?? "";
+        return (
+          <div key={role} className="panel__form">
+            <span className="panel__path">{label} model</span>
+            <span className="panel__sub">{hint}</span>
+            <input
+              className="panel__input"
+              aria-label={`${label} model id`}
+              placeholder="Model id on the same provider; empty means inherit"
+              value={pin}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(event) =>
+                setPins((current) => ({ ...current, [role]: event.target.value }))
+              }
+            />
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="panel__primary" onClick={() => savePin(role, label, pin)}>
+                Save
+              </button>
+              <button type="button" className="panel__secondary" onClick={() => savePin(role, label, "")}>
+                Clear
+              </button>
+            </div>
+          </div>
+        );
+      })}
 
       {HELPERS.map(({ slot, label, hint }) => {
         const helper = helpers[slot] ?? { provider: "", model: "" };

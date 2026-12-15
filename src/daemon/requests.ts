@@ -50,6 +50,7 @@ import { skillUsage, skillVerdict } from "../skills/usage.js";
 import { isConnectionId, loadConnectionToken, removeConnectionToken, saveConnectionSignIn, saveConnectionToken } from "./connection-tokens.js";
 import { authorizeUrl, createPkce, createState, discover, exchangeCode, refreshToken, registerClient, type OAuthClient, type OAuthEndpoints } from "../mcp/oauth.js";
 import { isAuxSlot, withAuxModel } from "./auxiliary.js";
+import { isRole, withRoleModel } from "../providers/roles.js";
 import { McpRuntime } from "./mcp-runtime.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
@@ -1656,6 +1657,33 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }).catch(() => undefined);
         }
         reply({ ok: true, auxiliary: ctx.settings.auxiliary });
+        return;
+      }
+      if (kind === "role_models") {
+        // A model pin per turn role (planner, executor, side) on the provider
+        // in use. Without a role it is a question; an empty model clears the
+        // pin and the role inherits again.
+        if (data["role"] === undefined) {
+          reply({ ok: true, roleModels: ctx.settings.roleModels });
+          return;
+        }
+        if (!isRole(data["role"]) || typeof data["model"] !== "string") {
+          reply({ ok: false, error: "role_models needs a role (planner, executor or side) and a model" });
+          return;
+        }
+        ctx.settings = await saveSettings(paths, {
+          roleModels: withRoleModel(ctx.settings.roleModels, data["role"], data["model"]),
+        });
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          void publishEnv({
+            store: current.store,
+            chain: current.identity.chainId,
+            node: current.identity.nodeId,
+            home: paths.home,
+          }).catch(() => undefined);
+        }
+        reply({ ok: true, roleModels: ctx.settings.roleModels });
         return;
       }
       if (kind === "fallback_model") {

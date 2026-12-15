@@ -15,7 +15,9 @@ import { adoptEnvEvent } from "./env-sync.js";
 import { join, resolve } from "node:path";
 import { createRunOnNodeTool, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
-import { modelForSession } from "../chain/session-model.js";
+import { conversationModel } from "../chain/session-model.js";
+import { modelForTurnRole, type Role } from "../providers/roles.js";
+import { isSideSession } from "../side/side-question.js";
 import { ChainTodoList } from "../chain/todo-list.js";
 import { openSession } from "./session-open.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
@@ -702,9 +704,30 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       }
     }
     // A conversation may answer with its own model; the chain is the truth,
-    // so the choice is folded here, not held in this process.
+    // so the choice is folded here, not held in this process. A role pin
+    // (planner in plan mode, side for a side question, executor otherwise)
+    // resolves against it in providers/roles.ts.
     const conversationEvents = current.store.read(current.identity.chainId, 1, 100_000);
-    const turnModel = modelForSession(conversationEvents, sessionId, ctx.settings.model);
+    const planning = planModeEnabled(conversationEvents, sessionId);
+    const turnRole: Role =
+      sideOf !== undefined || isSideSession(sessionId)
+        ? "side"
+        : planning
+          ? "planner"
+          : "executor";
+    const background = ctx.settings.auxiliary.background;
+    const turnModel =
+      modelForTurnRole(turnRole, {
+        model: ctx.settings.model,
+        roles: ctx.settings.roleModels,
+        sessionModel: conversationModel(conversationEvents, sessionId),
+        // The cheap background model is the side default, but only when it
+        // lives on the provider in use: a model id means nothing elsewhere.
+        ...(background !== null &&
+        (background.provider === "" || background.provider === ctx.settings.provider)
+          ? { sideModel: background.model }
+          : {}),
+      }) ?? ctx.settings.model;
     await runTurn(
       {
         ...(turnImage !== undefined ? { image: turnImage } : {}),
@@ -752,7 +775,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         cwd: paths.syncedWorkspace,
         systemPrompt,
         tools: toolsForTurn(hooks, { ROAN_CHAIN: current.identity.chainId, ROAN_SESSION: sessionId }),
-        planMode: planModeEnabled(current.store.read(current.identity.chainId, 1, 100_000), sessionId),
+        planMode: planning,
         steer: inbox,
         session: sessionId,
         onAppend: (event) => {
