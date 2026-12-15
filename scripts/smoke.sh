@@ -1,9 +1,60 @@
 #!/usr/bin/env bash
 # End-to-end smoke test: build, stub model, daemon on a temp home, create a
 # chain, send a message, assert the chain grew. No real API key, no network.
+#
+#   scripts/smoke.sh            run it (KEEP=1 keeps the temp dir)
+#   scripts/smoke.sh --dry-run  check prerequisites and print what would
+#                               run, without building or starting anything
+#   scripts/smoke.sh --help     this text
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+usage() {
+  sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+# Same prerequisites as dev.sh, checked first so a fresh checkout fails
+# with the fixing command instead of a missing-tsc stack.
+preflight() {
+  local ok=1
+  if ! command -v node >/dev/null 2>&1; then
+    echo "smoke.sh: node not found; install Node 22.13 or newer" >&2
+    ok=0
+  elif ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=13)?0:1)'; then
+    echo "smoke.sh: node $(node --version) is too old; Roan needs Node 22.13 or newer (node:sqlite)" >&2
+    ok=0
+  fi
+  if [ ! -d "$ROOT/node_modules/typescript" ] || [ ! -d "$ROOT/node_modules/ws" ]; then
+    echo "smoke.sh: dependencies not installed; run: npm ci" >&2
+    ok=0
+  fi
+  [ "$ok" = 1 ]
+}
+
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  --dry-run)
+    preflight
+    echo "smoke.sh dry run: node $(node --version), dependencies present"
+    echo "would run: npm run build, a stub model on loopback, the daemon on a"
+    echo "throwaway ROAN_HOME, create a chain over the authenticated control"
+    echo "socket, send one message, and assert the chain grew. No network,"
+    echo "no real API key, nothing outside the temp dir is touched."
+    exit 0
+    ;;
+  "")
+    ;;
+  *)
+    echo "smoke.sh: unknown argument $1 (try --help)" >&2
+    exit 2
+    ;;
+esac
+
+preflight
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/roan-smoke.XXXXXX")"
 DAEMON_PID=""
 STUB_PID=""
@@ -43,6 +94,7 @@ echo "==> stub model server"
 MODEL_PORT="$(free_port)"
 CONTROL_PORT="$(free_port)"
 HITS="$TMP/model-hits"
+: >"$HITS"
 
 cat >"$TMP/stub-model.cjs" <<'NODE'
 const http = require("node:http");
@@ -103,14 +155,21 @@ wait_for_port "$CONTROL_PORT" || {
 
 echo "==> create chain, send message, check the chain"
 cat >"$TMP/client.cjs" <<'NODE'
+const fs = require("node:fs");
 const WebSocket = require("ws");
 
 const port = Number(process.argv[2]);
+// The control socket requires the per-device credential the daemon wrote
+// into the temp home on first start, presented as a subprotocol exactly
+// as the app, CLI and SDK present it. Without it the upgrade is refused
+// 401 and this smoke proves nothing.
+const controlToken = fs.readFileSync(process.argv[3], "utf8").trim();
 const queue = [];
 const waiters = [];
 let failure = null;
+let finished = false;
 
-const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, ["roan-control", controlToken]);
 
 function feed(message) {
   queue.push(message);
@@ -154,6 +213,18 @@ ws.on("message", (raw) => {
 });
 ws.on("error", (err) => {
   failure = err;
+  if (!finished) {
+    // A refused upgrade must fail the smoke loudly, not let the process
+    // drain its handles and exit 0 with no result.
+    console.error(`smoke failed: websocket error: ${err.message}`);
+    process.exit(1);
+  }
+});
+ws.on("close", () => {
+  if (!finished) {
+    console.error("smoke failed: websocket closed before the chain check finished");
+    process.exit(1);
+  }
 });
 
 ws.on("open", async () => {
@@ -195,13 +266,25 @@ ws.on("open", async () => {
     }
 
     ws.send(JSON.stringify({ t: "state" }));
-    const after = await next((m) => m.t === "state" && m.data.chain === created.chain, "final state");
+    const after = await next(
+      (m) => m.t === "state" && m.data.chain === created.chain && m.data.head >= assistant.event.seq,
+      "final state past the answer",
+    );
     const afterHead = after.data.head;
 
     if (!(afterHead > before)) throw new Error(`chain did not grow: ${before} -> ${afterHead}`);
     if (afterHead < 4) throw new Error(`expected at least 4 events, got ${afterHead}`);
-    if (message.event.seq !== before + 1) {
-      throw new Error(`message seq ${message.event.seq}, expected ${before + 1}`);
+    // Not before + 1: creating the conversation and naming it append
+    // session/title events between the greeting head and the message.
+    // What must hold is order: the message lands after the head the
+    // greeting reported, and the answer after the message.
+    if (!(message.event.seq > before)) {
+      throw new Error(`message seq ${message.event.seq}, expected past head ${before}`);
+    }
+    if (!(assistant.event.seq > message.event.seq)) {
+      throw new Error(
+        `assistant seq ${assistant.event.seq}, expected past message ${message.event.seq}`,
+      );
     }
 
     console.log(
@@ -213,9 +296,11 @@ ws.on("open", async () => {
         assistant: text,
       }),
     );
+    finished = true;
     ws.close();
     setTimeout(() => process.exit(0), 50);
   } catch (err) {
+    finished = true;
     console.error(`smoke failed: ${err instanceof Error ? err.message : String(err)}`);
     ws.close();
     setTimeout(() => process.exit(1), 50);
@@ -224,12 +309,18 @@ ws.on("open", async () => {
 
 setTimeout(() => {
   if (failure) console.error(`websocket error: ${failure.message}`);
+  console.error("smoke failed: timed out after 30s");
   process.exit(1);
 }, 30000).unref();
 NODE
 
-RESULT="$(NODE_PATH="$ROOT/node_modules" node "$TMP/client.cjs" "$CONTROL_PORT")"
+RESULT="$(NODE_PATH="$ROOT/node_modules" node "$TMP/client.cjs" "$CONTROL_PORT" "$HOME_DIR/secrets/control-token")"
 echo "$RESULT"
+if [ -z "$RESULT" ]; then
+  echo "smoke client produced no result"
+  cat "$TMP/daemon.log" >&2
+  exit 1
+fi
 
 HITS_COUNT="$(wc -l <"$HITS" | tr -d ' ')"
 if [ "$HITS_COUNT" -lt 1 ]; then

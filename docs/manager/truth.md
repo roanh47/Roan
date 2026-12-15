@@ -288,6 +288,60 @@ Rules of this list:
   typecheck, build, 1,782 unit, ownership, check:docs, scan:secrets
   clean. Not pushed. Unverified: real devices/tailnet/school network,
   real webhook sender, real OS deep links, real signed release.
+- Round 9 batch F on `r9-f` (2026-12-15, developer experience; not yet
+  merged): test-speed pass, measured on the shared build machine
+  (absolute times move with load; the removed waits do not).
+  `Turns.turnsInFlight()` counts turn pipelines plus pending queue
+  handovers, so the walking harness's `waitIdle` is event-driven
+  instead of 250 ms of continuous idle at 81 call sites (~20 s of
+  aggregate waiting); the owed-`turn_end` target is rebased at send
+  time so a side-question/cron/webhook ending cannot satisfy a message
+  still in flight (caught by `walking-routes` during the change).
+  Discovery takes `firstDelayMs` (default 3 s unchanged); its test
+  passes 0 and dropped from 3,219 ms to 215 ms in the same run. Web
+  vitest runs `isolate: false` (environment setup was ~65% of the
+  suite; 78 files/427 tests still pass, including a shuffled run,
+  which exposed and fixed one order-dependent literal in
+  `transcript.test.ts`). Suite walls in that session, before → after:
+  unit 61 s → 39 s (1,759), source 124 s → 32 s (230), web 172 s →
+  16 s (427). No test was skipped or weakened. Rules recorded in
+  `docs/ops/testing.md`.
+- Round 9 batch F, dev scripts exercised (2026-12-15): `smoke.sh` was
+  broken — its client predated the control credential, the refused
+  upgrade exited 0 silently, and its exact-seq assertion predated
+  session/title events; it now presents the temp home's
+  `secrets/control-token`, fails loudly on a refused/closed socket,
+  and asserts order and growth (chain 3 → 10, stub called). 
+  `proof-three-branches.cjs` was broken three ways — `ROAN_HOST=lan`
+  resolving to a non-existent interface, no control credential, and
+  one invite reused for two joiners after invites became one-time —
+  and exercising it found a product bug: `main.ts` never wired
+  `onCheckpoint`, so the app's checkpoint frame was silently dropped
+  by the real daemon (the walking harness wired it, which is why tests
+  passed); fixed, proof passes (three daemons, mirror order kept).
+  `dev.sh`/`smoke.sh` gained `--help`/`--dry-run` and a prerequisite
+  check naming `npm ci`; `dev.sh` warns when `web/dist` is unbuilt
+  instead of printing a UI URL that answers 503.
+  `gen-catalog`/`make-latest-json`/`changelog` gained `--help`
+  (changelog previously generated to stdout). Safe-mode exercised:
+  status, ownership, check:docs/deps/release, scan-secrets
+  (tracked), bundle-daemon to a temp outfile, webui shim with no
+  daemon (clean refusal), and the `--help`/usage paths above. Not
+  exercised: signing/Android/AppImage/release scripts (keys, SDK,
+  artifacts, network) beyond `--help`.
+- Round 9 batch F, CONTRIBUTING verified (2026-12-15): no
+  `CONTRIBUTING.md` existed; created from AGENTS.md/README/manager
+  reality and linked from README. Every command in it was run in the
+  `r9-f` worktree: both `npm ci` installs, typecheck, build, unit
+  (1,759), source (230), integration (14 + 1 skipped S50), web test
+  (427) and build, ownership, check:docs/deps/release, scan:secrets,
+  perf:budget (15/15), status, single-file forms for all three
+  suites, dev/smoke/proof scripts, and changelog generation to a
+  temp file. Every named path exists; check:docs now verifies 74
+  relative links in 61 files including the new one. Caveat: this
+  sandbox's git wrapper strips `core.hooksPath` from config, so that
+  one setup line is verified as a command, not as a persisted
+  setting here.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

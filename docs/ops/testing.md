@@ -1,11 +1,12 @@
 # How this is tested
 
-Four suites, all off the network and key-free (counts at the 2026-12-15
-round-2 gate, recounted since): 1,744 unit tests (`node --test` over compiled
-`dist/`), 152 source/walking tests (`npx tsx --test tests/*.test.ts`, real
-socket + stub model), 6 integration tests plus 1 skipped
-(`tests/integration/`, conflict semantics), and 195 web tests in 27 files
-(`npm --prefix web test`, vitest). Helpers under `src/testing/` — a scripted
+Four suites, all off the network and key-free: unit tests (`node --test`
+over compiled `dist/`), source/walking tests (`npx tsx --test
+tests/*.test.ts`, real socket + stub model), integration tests
+(`tests/integration/`, 1 skipped: conflict semantics), and web tests
+(`npm --prefix web test`, vitest). Current counts live in
+`docs/manager/truth.md` ("Where the line is"); they move every round, so
+this page does not repeat them. Helpers under `src/testing/` — a scripted
 provider, a chain fixture builder, a two-node harness — keep tests in one
 process.
 
@@ -120,7 +121,7 @@ sleeps: a loopback socket on one machine, not a two-machine test.
 
 - **Real network flakiness.** Retry, backoff and timeout paths never meet a slow or
   disappearing peer: loopback never shows a lossy link or a half-open socket.
-- **The native shells.** `web/` has 195 tests, but nothing asserts the Tauri
+- **The native shells.** The web suite is large, but nothing asserts the Tauri
   shell opens a window; the Rust shell (notifications, deep links, autostart
   hand-off) is uncompiled on the build machine and unverified on real
   Windows/macOS/Linux.
@@ -134,3 +135,30 @@ sleeps: a loopback socket on one machine, not a two-machine test.
   and the Windows/macOS installers have never been launched on real machines.
 - **Conflict semantics.** The partitioned-append integration test is skipped
   pending the owner's decision (`docs/manager/truth.md` §1.7).
+
+## Keeping the suites fast
+
+Three rules, each learned from a measured slowdown (round 9, batch F):
+
+- **Wait on a signal, not a sleep.** The walking harness's `waitIdle` used
+  to require 250 ms of continuous idle because nothing said when a turn
+  pipeline had really finished; at 81 call sites that was ~20 s of pure
+  waiting. `Turns.turnsInFlight()` (`src/daemon/turns.ts`) now counts
+  running pipelines plus a queued message's pending handover, rising
+  synchronously on `runMessage` entry, and the harness adds an owed
+  `turn_end` target rebased at send time for frames still in flight to
+  the daemon. A new fixed sleep in a test needs the same justification:
+  what signal is missing, and why can it not be exposed?
+- **Production delays are options, not test sleeps.** Discovery's first
+  round waits 3 s so the peer server is listening; the test's server
+  already listens, so it passes `firstDelayMs: 0`
+  (`src/daemon/discovery.ts`) instead of sleeping through the delay.
+  The default is unchanged.
+- **Web workers are reused.** `web/vite.config.ts` sets vitest
+  `isolate: false`: one fresh worker and jsdom per file made environment
+  setup ~65% of the web suite. The trade is shared module/global state
+  between files in a worker, so tests clean up what they stub
+  (`vi.unstubAllGlobals()`, unmounting roots) and must not assume they
+  run first in their file. `npx vitest run --isolate` in `web/` restores
+  one worker per file when a failure smells like cross-file leakage;
+  `--sequence.shuffle` is the check that order does not matter.

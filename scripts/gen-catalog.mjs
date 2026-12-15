@@ -169,6 +169,13 @@ function render(catalog) {
 }
 
 async function main() {
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    process.stdout.write(
+      "Usage: node scripts/gen-catalog.mjs [--url <url>] [--out <path>]\n" +
+        "Fetches the models.dev catalog and regenerates src/providers/catalog.ts.\n",
+    );
+    return;
+  }
   const { url, out } = parseArgs(process.argv.slice(2));
   process.stderr.write(`fetching ${url}\n`);
   const res = await fetch(url, {

@@ -305,6 +305,12 @@ What each part proves, and what is still open, is in
   school network blocks it); Tailscale stays a separate app with its own account.
 - Nothing else: `synced-workspace` files travel as chain events between nodes.
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) is the developer path: setup, the
+gate every change runs, and how to run a checkout. [AGENTS.md](AGENTS.md)
+is the rulebook behind it.
+
 ## License
 
 MIT.

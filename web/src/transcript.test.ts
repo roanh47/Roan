@@ -12,9 +12,13 @@ function ev(type: ChainEvent["type"], data: Record<string, unknown> = {}, ts?: n
 
 describe("buildRows", () => {
   test("assistant rows carry the seq of their first event", () => {
-    const rows = buildRows([ev("message", { text: "hi" }), ev("assistant", { text: "a" })], "pc");
+    const message = ev("message", { text: "hi" });
+    const assistant = ev("assistant", { text: "a" });
+    const rows = buildRows([message, assistant], "pc");
     const answer = rows.find((row) => row.kind === "assistant");
-    expect(answer !== undefined && answer.kind === "assistant" ? answer.seq : null).toBe(2);
+    // The assistant event's own seq, not a literal: `ev` counts across the
+    // file, so a literal only holds when this test runs first.
+    expect(answer !== undefined && answer.kind === "assistant" ? answer.seq : null).toBe(assistant.seq);
   });
 
   test("streamed assistant events stay one block", () => {

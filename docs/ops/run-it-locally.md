@@ -22,9 +22,16 @@ experimental feature` line on stderr is harmless.
 ## Start the daemon
 
 ```sh
+scripts/dev.sh               # build, throwaway ROAN_HOME, free port, log followed
+scripts/dev.sh --dry-run     # prerequisites + what would run, starts nothing
 npm run dev                  # tsx src/daemon/main.ts, no build
 node dist/daemon/main.js     # after npm run build
 ```
+
+`dev.sh` and `smoke.sh` check Node (>= 22.13, for `node:sqlite`) and the
+installed dependencies first and name the fixing command (`npm ci`) when
+either is missing. `dev.sh` does not build the web UI; when `web/dist` is
+absent it says so, because `/` then answers 503 while the socket works.
 
 Both bind every interface on port 6769 by default (`ROAN_HOST=127.0.0.1`
 narrows it) and print one stderr line naming the port; before a chain exists
@@ -81,7 +88,19 @@ Nothing else listens: no peer port, no log port, no proxy process.
 ```sh
 npm run build   # tests execute dist/, so build first
 npm test        # node --test dist/**/*.test.js
+scripts/smoke.sh             # stub model + temp home + one real turn, end to end
+scripts/smoke.sh --dry-run   # prerequisites only, starts nothing
+node scripts/proof-three-branches.cjs   # three built daemons, join + concurrent branches
 ```
+
+The smoke and proof scripts drive the built daemon over the authenticated
+control socket (the credential from the temp home's
+`secrets/control-token`, as the app presents it) and need no network or
+real key. The proof mints a one-time invite per joiner, as the Sync screen
+does. Release-side scripts (`build-local.sh`, `android-*.sh`,
+`appimage-smoke.sh`, `check-artifacts.sh`) need signing keys, an Android
+SDK, a built AppImage or the network; each answers `--help` or a usage
+line without touching anything.
 
 Counts move every round; the current gate numbers live in
 `docs/manager/truth.md` ("Where the line is"). The suites are unit

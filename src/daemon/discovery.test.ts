@@ -64,9 +64,16 @@ test("discovery offers every found address once", async () => {
   });
 
   const seen: string[] = [];
-  const stop = startDiscovery({ port: server.port, intervalMs: 60_000, onCandidate: (host) => seen.push(host) });
-  for (let i = 0; i < 100 && seen.length === 0; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  const stop = startDiscovery({
+    port: server.port,
+    intervalMs: 60_000,
+    // The server above already listens, so the production 3 s first-round
+    // delay would only be slept through here.
+    firstDelayMs: 0,
+    onCandidate: (host) => seen.push(host),
+  });
+  for (let i = 0; i < 1_000 && seen.length === 0; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
   }
   stop();
   await new Promise((resolve) => setTimeout(resolve, 200));

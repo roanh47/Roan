@@ -82,6 +82,13 @@ function flag(argv, name) {
 }
 
 function main(argv) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log(
+      "Usage: node scripts/changelog.mjs [--from <ref>] [--to <ref>] " +
+        "[--title <title>] [--out <path>]",
+    );
+    return;
+  }
   const to = flag(argv, "--to") ?? "HEAD";
   let from = flag(argv, "--from");
   if (from === undefined) {

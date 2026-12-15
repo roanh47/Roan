@@ -83,6 +83,13 @@ function flag(argv, name) {
 }
 
 function main(argv) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    console.log(
+      "Usage: node scripts/make-latest-json.mjs --version <version> [--dir <dir>] " +
+        "[--repo <owner/repo>] [--notes <text>] [--out <path>]",
+    );
+    return;
+  }
   const version = flag(argv, "--version");
   const dir = flag(argv, "--dir") ?? ".";
   const repo = flag(argv, "--repo") ?? "roanh47/Roan";

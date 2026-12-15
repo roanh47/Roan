@@ -125,6 +125,15 @@ export interface Turns {
   queueFor: (sessionId: string) => MessageQueue;
   broadcastQueue: (sessionId: string) => void;
   /**
+   * Turn pipelines currently running, plus a queued message whose handover
+   * timer has not fired yet. Zero means no turn is on its way: prompt
+   * assembly, the turn itself and the post-turn title/memory work are all
+   * inside the count, so a caller waiting for idle does not have to guess
+   * with a sleep. A message still in a queue behind a running turn is
+   * counted through that turn's handover, not separately.
+   */
+  turnsInFlight: () => number;
+  /**
    * Manual compaction, preview first: summarises the older part and
    * reports what would be replaced and the estimated tokens before/after,
    * without changing anything. `compactApply` stores that exact summary
@@ -191,6 +200,9 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
 
   /** Messages typed while a turn runs: one queue per conversation, FIFO. */
   const queues = new Map<string, MessageQueue>();
+  /** See `turnsInFlight` on the interface: running pipelines + pending handover. */
+  let pipelinesInFlight = 0;
+  let handoversPending = 0;
   /**
    * Client message ids already accepted, newest last. The app resends a
    * message whose echo it never saw (sent, then the socket dropped), and
@@ -721,7 +733,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     return opened.id;
   };
 
-  const runMessage = async (
+  const runMessageBody = async (
     text: string,
     wanted?: string,
     echoId?: string,
@@ -1091,9 +1103,29 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     const nextQueued = queueFor(sessionId).shift();
     if (nextQueued !== undefined) {
       broadcastQueue(sessionId);
+      // Counted from the shift, not from the timer firing: between the two
+      // the queue is empty and no pipeline is running, which must not read
+      // as idle to a caller waiting on `turnsInFlight`.
+      handoversPending += 1;
       setTimeout(() => {
+        handoversPending -= 1;
         void runMessage(nextQueued, sessionId).catch((error: unknown) => log("queue: " + String(error)));
       }, 0);
+    }
+  };
+
+  /**
+   * Every turn starter — composer, regenerate, edit-branch, side question,
+   * cron, webhook, queue handover — goes through here, and the count rises
+   * synchronously on entry, before the first await. A reply frame sent just
+   * before the call therefore never reaches a waiter ahead of the count.
+   */
+  const runMessage: Turns["runMessage"] = async (...args) => {
+    pipelinesInFlight += 1;
+    try {
+      await runMessageBody(...args);
+    } finally {
+      pipelinesInFlight -= 1;
     }
   };
 
@@ -1225,6 +1257,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     forgetIssued: (id) => newSessionIssued.delete(id),
     queueFor,
     broadcastQueue,
+    turnsInFlight: () => pipelinesInFlight + handoversPending,
     compactPreview,
     compactApply,
   };

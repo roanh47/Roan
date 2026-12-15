@@ -61,6 +61,8 @@ class Daemon {
     this.logPath = join(home, "daemon.log");
     this.state = null;
     this.chainReply = null;
+    this.replies = new Map();
+    this.requests = 0;
     this.child = null;
     this.socket = null;
   }
@@ -71,7 +73,10 @@ class Daemon {
       ...process.env,
       ROAN_HOME: this.home,
       ROAN_PORT: String(this.controlPort),
-      ROAN_HOST: "lan",
+      // All three daemons are on this machine, so loopback is the honest
+      // bind; "lan" resolves to an interface address that may not exist
+      // in a sandbox or CI runner, and the daemon then never starts.
+      ROAN_HOST: "127.0.0.1",
       ROAN_PEER_ADVERTISE: String(this.host ?? "127.0.0.1"),
       ROAN_DISCOVERY: "off",
     };
@@ -95,7 +100,15 @@ class Daemon {
 
   /** Connects once and stays connected; frames keep arriving in the background. */
   async connect() {
-    const socket = new WebSocket(`ws://127.0.0.1:${String(this.controlPort)}`);
+    // The control socket requires the per-device credential from the
+    // daemon's home, presented as a subprotocol like the app does. The
+    // file appears on first start; until then this throws and the
+    // caller's waitFor retries.
+    const token = readFileSync(join(this.home, "secrets", "control-token"), "utf8").trim();
+    const socket = new WebSocket(`ws://127.0.0.1:${String(this.controlPort)}/ws`, [
+      "roan-control",
+      token,
+    ]);
     await new Promise((resolve, reject) => {
       socket.once("open", resolve);
       socket.once("error", reject);
@@ -110,6 +123,7 @@ class Daemon {
       }
       if (frame.t === "state") this.state = frame.data;
       if (frame.t === "chain") this.chainReply = frame;
+      if (frame.t === "reply") this.replies.set(frame.id, frame.data);
     });
     socket.send(JSON.stringify({ t: "state" }));
   }
@@ -119,6 +133,13 @@ class Daemon {
       fail(`${this.key}: control socket is not open`);
     }
     this.socket.send(JSON.stringify(frame));
+  }
+
+  /** Sends a request frame and waits for its reply. */
+  async request(kind) {
+    const req = `proof-${String(++this.requests)}`;
+    this.send({ t: kind, req });
+    return waitFor(`${this.key}: reply to ${kind}`, () => this.replies.get(req) ?? null);
   }
 
   /** Asks for a fresh state frame instead of trusting the last pushed one. */
@@ -212,15 +233,20 @@ async function main() {
     a.send({ t: "create_chain" });
     const created = await waitFor("A: chain created", () => a.chainReply);
     if (created.t !== "chain") fail(`A: create_chain answered ${JSON.stringify(created)}`);
-    const invite = await waitFor("A: invite code", async () => (await a.refreshState())?.invite ?? null);
 
     // A little history before anyone joins, so catching up is not trivial.
     a.send({ t: "checkpoint", label: "before-join" });
     await waitFor("A: the pre-join checkpoint", () => a.chainRows().some((row) => labelOf(row) === "before-join"));
 
     // --- B and C join --------------------------------------------------------
+    // Invites are one-time (v3): each joiner gets a freshly minted code,
+    // the way the app's Sync screen mints one per device.
     for (const joiner of [b, c]) {
-      joiner.send({ t: "join_chain", code: invite });
+      const minted = await a.request("invite_create");
+      if (typeof minted?.invite !== "string") {
+        fail(`A: invite_create answered ${JSON.stringify(minted)}`);
+      }
+      joiner.send({ t: "join_chain", code: minted.invite });
       await waitFor(`${joiner.key}: joined`, () => joiner.chainReply);
     }
 
