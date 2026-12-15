@@ -33,6 +33,8 @@ export const CLOSE_CODES = {
 
 export interface Event {
   v: 1;
+  /** Fields a newer build wrote that this build preserves but never reads. */
+  [key: string]: unknown;
   chain: string;
   seq: number;
   id: string;

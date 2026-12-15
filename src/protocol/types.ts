@@ -87,6 +87,8 @@ export type EventType =
  */
 export interface Event {
   readonly v: ProtocolVersion;
+  /** Fields a newer build wrote that this build preserves but never reads. */
+  readonly [key: string]: unknown;
   readonly chain: string;
   readonly seq: number;
   readonly id: string;

@@ -11,6 +11,8 @@
 export interface Event {
   /** Protocol version of the event itself. */
   v: 1;
+  /** Fields a newer build wrote that this build preserves but never reads. */
+  [key: string]: unknown;
   /** Name of the chain; events from different chains are never mixed. */
   chain: string;
   /** Position in the chain, 1-based and contiguous. */

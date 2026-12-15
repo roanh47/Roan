@@ -60,6 +60,12 @@ export type EventType =
 
 export interface Event {
   v: 1;
+  /**
+   * Fields a newer build wrote on the envelope that this build does not
+   * know. They are stored and forwarded verbatim (see `extra` below);
+   * this build never reads them.
+   */
+  [key: string]: unknown;
   chain: string;
   seq: number;
   id: string;
@@ -72,6 +78,8 @@ export interface Event {
 /** An event as handed to `append`: the store assigns `chain` (if absent) and `seq`. */
 export interface NewEvent {
   v?: 1;
+  /** Unknown envelope fields from a peer; preserved, never interpreted. */
+  [key: string]: unknown;
   chain?: string;
   id: string;
   node: string;
@@ -161,6 +169,34 @@ export function isEventTypeToken(value: unknown): boolean {
   return typeof value === "string" && EVENT_TYPE_TOKEN.test(value);
 }
 
+/** The envelope fields this build knows; anything else is preserved as-is. */
+const KNOWN_ENVELOPE_KEYS: ReadonlySet<string> = new Set([
+  "v",
+  "chain",
+  "seq",
+  "id",
+  "node",
+  "ts",
+  "type",
+  "data",
+]);
+
+/**
+ * Envelope fields this build does not recognise, as a plain record.
+ *
+ * A newer device may add a field (an origin, a signature) beside the ones
+ * above. Dropping it here would make every older device a silent eraser:
+ * the event would sync onward without the field, and the newer device's
+ * own copy would be the only one left whole. So unknown fields ride in
+ * the `extra` column and are merged back on read, exactly like unknown
+ * event types are preserved rather than refused.
+ */
+function unknownEnvelopeFields(input: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(input).filter(([key]) => !KNOWN_ENVELOPE_KEYS.has(key)),
+  );
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
   chain TEXT    NOT NULL,
@@ -170,6 +206,7 @@ CREATE TABLE IF NOT EXISTS events (
   ts    INTEGER NOT NULL,
   type  TEXT    NOT NULL,
   data  TEXT    NOT NULL,
+  extra TEXT,
   PRIMARY KEY (chain, seq),
   UNIQUE (chain, id)
 ) STRICT;
@@ -223,7 +260,24 @@ function toEvent(row: Record<string, SQLOutputValue>): Event {
   const ts = asNumber(row["ts"], "ts");
   if (seq < 1) throw new StoreError("corrupt row: seq is not positive");
   if (ts < 0 || ts > MAX_EVENT_TS) throw new StoreError("corrupt row: ts is out of range");
+  const rawExtra = row["extra"];
+  let extra: Record<string, unknown> = {};
+  if (typeof rawExtra === "string" && rawExtra.length > 0) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawExtra) as unknown;
+    } catch {
+      throw new StoreError("corrupt row: extra is not valid JSON");
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new StoreError("corrupt row: extra is not an object");
+    }
+    extra = unknownEnvelopeFields(parsed as Record<string, unknown>);
+  } else if (rawExtra !== null && rawExtra !== undefined) {
+    throw new StoreError("corrupt row: extra is not text");
+  }
   return {
+    ...extra,
     v: 1,
     chain: asString(row["chain"], "chain"),
     seq,
@@ -253,6 +307,9 @@ function normalizeNewEvent(chain: string, input: NewEvent): {
   ts: number;
   type: EventType;
   data: string;
+  /** Serialised unknown envelope fields, or null when there are none. */
+  extra: string | null;
+  extraFields: Record<string, unknown>;
 } {
   requireId(chain, "chain");
   if (input === null || typeof input !== "object") {
@@ -291,7 +348,21 @@ function normalizeNewEvent(chain: string, input: NewEvent): {
       `event.data is ${String(serialized.length)} characters serialised; the limit is ${String(MAX_EVENT_DATA_CHARS)} so one event always fits one peer frame`,
     );
   }
-  return { id, node, ts, type: input.type, data: serialized };
+  const extraFields = unknownEnvelopeFields(input);
+  let extra: string | null = null;
+  if (Object.keys(extraFields).length > 0) {
+    try {
+      extra = JSON.stringify(extraFields);
+    } catch {
+      throw new StoreError("event envelope fields are not JSON-serializable");
+    }
+    if (extra === undefined || extra.length > MAX_EVENT_DATA_CHARS) {
+      throw new StoreError(
+        `event envelope fields exceed the ${String(MAX_EVENT_DATA_CHARS)} character limit so one event always fits one peer frame`,
+      );
+    }
+  }
+  return { id, node, ts, type: input.type, data: serialized, extra, extraFields };
 }
 
 /** Block the thread for `ms`; DatabaseSync has no async variant to await. */
@@ -357,19 +428,26 @@ export class EventStore {
         enableWal(this.db);
       }
       this.db.exec(SCHEMA);
+      // Files written before unknown envelope fields were preserved have no
+      // `extra` column; add it in place. Existing rows read back with no
+      // extra fields, which is exactly what they were stored as.
+      const columns = this.db.prepare("PRAGMA table_info(events)").all();
+      if (!columns.some((column) => column["name"] === "extra")) {
+        this.db.exec("ALTER TABLE events ADD COLUMN extra TEXT");
+      }
 
     this.selectById = this.db.prepare(
-      "SELECT chain, seq, id, node, ts, type, data FROM events WHERE chain = :chain AND id = :id",
+      "SELECT chain, seq, id, node, ts, type, data, extra FROM events WHERE chain = :chain AND id = :id",
     );
     this.selectNextSeq = this.db.prepare(
       "SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM events WHERE chain = :chain",
     );
     this.insertEvent = this.db.prepare(
-      `INSERT INTO events (chain, seq, id, node, ts, type, data)
-       VALUES (:chain, :seq, :id, :node, :ts, :type, :data)`,
+      `INSERT INTO events (chain, seq, id, node, ts, type, data, extra)
+       VALUES (:chain, :seq, :id, :node, :ts, :type, :data, :extra)`,
     );
     this.selectRange = this.db.prepare(
-      `SELECT chain, seq, id, node, ts, type, data FROM events
+      `SELECT chain, seq, id, node, ts, type, data, extra FROM events
        WHERE chain = :chain AND seq >= :from
        ORDER BY seq ASC
        LIMIT :limit`,
@@ -454,9 +532,10 @@ export class EventStore {
         }
         this.insertEvent.run({
           chain, seq, id: event.id, node: event.node,
-          ts: event.ts, type: event.type, data: event.data,
+          ts: event.ts, type: event.type, data: event.data, extra: event.extra,
         });
         const eventStored: Event = {
+          ...event.extraFields,
           v: 1, chain, seq, id: event.id, node: event.node,
           ts: event.ts, type: event.type,
           data: JSON.parse(event.data) as unknown,
@@ -622,7 +701,7 @@ export class EventStore {
     const placeholders = types.map((_, i) => `:t${String(i)}`).join(", ");
     const direction = options?.order === "desc" ? "DESC" : "ASC";
     const sql =
-      `SELECT chain, seq, id, node, ts, type, data FROM events ` +
+      `SELECT chain, seq, id, node, ts, type, data, extra FROM events ` +
       `WHERE chain = :chain AND seq > :afterSeq AND type IN (${placeholders}) ` +
       `ORDER BY seq ${direction}` + (limit === undefined ? "" : " LIMIT :limit");
     const params: Record<string, string | number> = { chain, afterSeq };
@@ -652,7 +731,7 @@ export class EventStore {
       throw new StoreError("limit must be a positive integer");
     }
     const sql =
-      "SELECT chain, seq, id, node, ts, type, data FROM events " +
+      "SELECT chain, seq, id, node, ts, type, data, extra FROM events " +
       "WHERE chain = :chain AND seq >= :from AND instr(lower(data), :needle) > 0 " +
       "ORDER BY seq ASC LIMIT :limit";
     return this.prepareDynamic(sql)
