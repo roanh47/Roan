@@ -267,6 +267,15 @@ describe("parseArgv", () => {
     assert.match(parsed.error, /state does not take --session/);
   });
 
+  it("parses restore with one backup path", () => {
+    const ok = parseArgv(["restore", "~/chain.jsonl"], {});
+    if (!ok.ok || ok.command.kind !== "restore") return assert.fail("expected a restore command");
+    assert.equal(ok.command.path, "~/chain.jsonl");
+    const none = parseArgv(["restore"], {});
+    assert.equal(none.ok, false);
+    if (!none.ok) assert.match(none.error, /restore needs a backup path/);
+  });
+
   it("needs an export target and --out", () => {
     const noTarget = parseArgv(["export"], {});
     assert.equal(noTarget.ok, false);

@@ -47,6 +47,9 @@ import { setFullDiskAccess } from "../tools.js";
 import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
 import { exportChain } from "../chain/export.js";
 import { inboundWebhookStatus, removeInboundSecret, setInboundSecret } from "../webhooks/config.js";
+import { restoreChainBackup } from "./restore.js";
+import { importSession, parseSessionImport } from "../chain/import-session.js";
+import { homedir } from "node:os";
 import { sessionAttachments, sessionMarkdown } from "../chain/export-markdown.js";
 import { hashContent, scanWorkspace } from "../workspace/scan.js";
 import { randomUUID as uuid } from "node:crypto";
@@ -1169,6 +1172,69 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }
         }
         reply({ ok: true, path, html: htmlPath, shared, count: 1 });
+        return;
+      }
+      if (kind === "restore_backup") {
+        // Replacing this device's chain with a backup: confirm is required in
+        // the frame itself, the current chain is parked aside first, and the
+        // daemon restarts into the restored chain like leaving does.
+        if (data["confirm"] !== true) {
+          reply({ ok: false, error: "restore needs confirm: true; the current chain is parked aside, not deleted" });
+          return;
+        }
+        const rawPath = typeof data["path"] === "string" ? data["path"].trim() : "";
+        if (rawPath.length === 0) {
+          reply({ ok: false, error: "restore needs the backup file path" });
+          return;
+        }
+        const backupPath = rawPath.startsWith("~/") ? join(homedir(), rawPath.slice(2)) : resolve(rawPath);
+        const current = ctx.session;
+        let result;
+        try {
+          result = await restoreChainBackup(
+          paths,
+          backupPath,
+            current === null ? null : { store: current.store, identity: current.identity },
+          );
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          return;
+        }
+        log(
+          `chain: restored ${String(result.imported)} events from ${backupPath}; ` +
+            `previous chain parked at ${result.parkedBackup ?? result.parkedDatabase ?? "nowhere (there was none)"}; restarting`,
+        );
+        reply({ ok: true, ...result });
+        setTimeout(() => void stopDaemon("restored a chain backup"), 250);
+        return;
+      }
+      if (kind === "import_session") {
+        // One exported conversation back in, as a new session in this chain.
+        const current = ctx.session;
+        if (current === null) {
+          reply({ ok: false, error: "no chain to import into yet" });
+          return;
+        }
+        let text = typeof data["text"] === "string" ? data["text"] : "";
+        if (text.trim().length === 0 && typeof data["path"] === "string" && data["path"].trim().length > 0) {
+          const rawPath = data["path"].trim();
+          const filePath = rawPath.startsWith("~/") ? join(homedir(), rawPath.slice(2)) : resolve(rawPath);
+          text = await readFileAsync(filePath, "utf8");
+        }
+        if (text.trim().length === 0) {
+          reply({ ok: false, error: "import needs a file path or pasted export text" });
+          return;
+        }
+        let parsed;
+        try {
+          parsed = parseSessionImport(text);
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          return;
+        }
+        const imported = importSession(current.store, current.identity.chainId, current.identity.nodeId, parsed);
+        ctx.control?.sendState();
+        reply({ ok: true, ...imported, title: parsed.title });
         return;
       }
       if (kind === "storage_window") {

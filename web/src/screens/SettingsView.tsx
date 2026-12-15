@@ -29,6 +29,7 @@ import { WebAccessCard } from "../panels/WebAccessCard.js";
 import { PlatformCard } from "../panels/PlatformCard.js";
 import { PairingCard } from "../panels/PairingCard.js";
 import { WebhookCard } from "../panels/WebhookCard.js";
+import { RestoreCard } from "../panels/RestoreCard.js";
 import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
@@ -156,6 +157,7 @@ export function SettingsView({
       ) : page === "devices" ? (
         <>
           <DevicesPage snapshot={snapshot} client={client} />
+          <RestoreCard client={client} />
           <PairingCard client={client} />
           <PlatformCard client={client} />
           <WebAccessCard client={client} />

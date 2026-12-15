@@ -42,6 +42,8 @@ export interface Link {
   newSession(title?: string): Promise<void>;
   /** Exports `"chain"` or one conversation; a refusal comes back as `{ ok: false }`. */
   export(what: string): Promise<ExportReply>;
+  /** Restores a chain backup on the daemon; the current chain is parked aside. */
+  restore(path: string): Promise<Record<string, unknown>>;
   close(): void;
 }
 
@@ -124,6 +126,11 @@ export function openLink(url: string, options: LinkOptions = {}): Link {
       const reply = await client.export(what);
       opened = true;
       return reply;
+    },
+    async restore(path: string): Promise<Record<string, unknown>> {
+      const reply = await client.request("restore_backup", { path, confirm: true });
+      opened = true;
+      return typeof reply === "object" && reply !== null ? (reply as Record<string, unknown>) : {};
     },
     close(): void {
       client.close();
