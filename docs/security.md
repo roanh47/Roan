@@ -662,3 +662,18 @@ allowlisted fixture hits, all in redaction/scanner/connector tests.
 The product scanner in section 6 keeps its runtime job; this gate
 exists because that scanner is compiled TypeScript and cannot run
 before the install it would protect.
+
+CI (`.github/workflows/ci.yml`) runs the gates in that order —
+dependency/license gate and secret scan before any install (plain
+Node, fail fast; the checkout is full-history for the history scan),
+then `npm audit --package-lock-only` on both trees: runtime
+dependencies gate at moderate, the full trees including dev at high.
+Installs are `npm ci` (frozen), and the perf budgets run after the
+unit tests. No new third-party action was added for any of this —
+checkout and setup-node were already there, everything else is a
+script in `scripts/` or npm itself, so the workflow adds no supply
+chain of its own. The existing actions stay on their major-version
+tags (`@v4`); pinning them to commit SHAs is possible but the SHAs
+could not be verified from the build machine, so it was not done
+blind. `scripts/check-release.mjs` pins the gate steps by name, so a
+workflow edit that drops one fails `npm run check:release`.

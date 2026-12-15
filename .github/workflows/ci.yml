@@ -1,7 +1,11 @@
 name: CI
 
-# Validate every change on main and every pull request: typecheck, unit tests,
-# compile the daemon, then build the web UI bundle.
+# Validate every change on main and every pull request: supply-chain
+# gates (dependencies, licenses, secrets, audit), typecheck, unit
+# tests, compile the daemon, perf budgets, then build the web UI.
+# No third-party actions beyond the checkout/setup-node already in
+# use: every gate is a plain Node script in scripts/ or npm itself,
+# so the workflow adds no new supply chain of its own.
 on:
   push:
     branches:
@@ -22,8 +26,12 @@ jobs:
   build:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
+      # Full history: the secret scan reads every commit, not just HEAD.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -31,7 +39,39 @@ jobs:
           cache: npm
           cache-dependency-path: "**/package-lock.json"
 
+      # ----------------------------------------------------- hardening --
+      # Both gates are plain Node and need no install, so they fail
+      # fast before anything is fetched.
+      #
+      # Reviewed dependency sets (daemon runtime: ws only), lockfile
+      # integrity, registry-only resolution, permissive license
+      # allowlist, install-script allowlist (scripts/check-deps.mjs).
+      - name: Dependency and license gate
+        run: npm run check:deps
+
+      # Tracked tree + all git history; findings are redacted
+      # (scripts/scan-secrets.mjs).
+      - name: Secret scan (tree and history)
+        run: npm run scan:secrets
+
+      # Known-vulnerability audit against the registry advisory
+      # database. Runtime trees gate at moderate (that is what ships:
+      # ws, React, the Tauri bridge); the full trees, dev included,
+      # gate at high. --package-lock-only audits the lockfile as
+      # committed, before any install touches it.
+      - name: Audit runtime dependencies
+        run: |
+          npm audit --package-lock-only --omit=dev --audit-level=moderate
+          npm --prefix web audit --package-lock-only --omit=dev --audit-level=moderate
+
+      - name: Audit all dependencies
+        run: |
+          npm audit --package-lock-only --audit-level=high
+          npm --prefix web audit --package-lock-only --audit-level=high
+
       # ------------------------------------------------------------ root --
+      # npm ci is the frozen install: it installs exactly the
+      # lockfile and refuses if the lockfile and manifest disagree.
       - name: Install root dependencies
         run: npm ci --no-audit --no-fund
 
@@ -46,7 +86,8 @@ jobs:
 
       # Every version copy agrees, the Tauri config points at the real
       # bundle/icons/updater feed, and the release workflows only call
-      # scripts that exist (scripts/check-release.mjs).
+      # scripts that exist (scripts/check-release.mjs). It also pins
+      # the hardening steps above so they cannot silently drop out.
       - name: Release readiness
         run: npm run check:release
 
@@ -56,6 +97,12 @@ jobs:
 
       - name: Test
         run: npm test
+
+      # Startup, chain sync catch-up and search budgets on a synthetic
+      # 20,000-event chain; budgets carry 6-25x headroom over measured
+      # medians (tests/perf-bench.ts).
+      - name: Performance budgets
+        run: npm run perf:budget
 
       # tests/ runs from source too (tsc only compiles src/). These are the
       # turn-level suites: the real runner, store and tools with a stub model.

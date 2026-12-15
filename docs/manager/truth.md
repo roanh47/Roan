@@ -186,6 +186,19 @@ Rules of this list:
   no-signal medians (0.0ms) are documented in the bench header.
   Verified green locally under load (worst margin: web index build
   366ms of 2,000ms). CI wiring lands with the workflow commit.
+- Round 8 batch D, CI wiring: `ci.yml` runs check:deps and
+  scan:secrets (full-history checkout) before any install, then
+  `npm audit --package-lock-only` on root+web (runtime gates at
+  moderate, full trees at high), frozen `npm ci` installs, and
+  perf:budget after the unit tests; job timeout 30m. No new
+  third-party action (plain Node scripts + npm only); existing
+  actions stay on @v4 tags — SHA pinning not done because the SHAs
+  could not be verified from the build machine. check-release pins
+  the gate steps so they cannot silently drop. Unverified: the audit
+  steps themselves (registry audit endpoint policy-blocked on the
+  build machine, 403 — first real run is GitHub CI; a red audit
+  there is a finding to fix by updating, not a gate to weaken) and
+  the workflow end-to-end on GitHub. Not pushed.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
