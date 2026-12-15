@@ -172,3 +172,47 @@ test("oversized and malformed attachments are capped, the words still land", asy
     await daemon.close();
   }
 });
+
+test("retrying a failed turn re-asks the message with its attachment", async () => {
+  const daemon = await startWalkingDaemon([
+    { error: { status: 400, body: '{"error":{"message":"provider is down"}}' } },
+    DISTIL,
+    answer("Retried and answered."),
+    DISTIL,
+  ]);
+  try {
+    daemon.send({
+      t: "append",
+      event: {
+        id: randomUUID(),
+        type: "message",
+        data: {
+          text: "read this log",
+          attachments: [{ name: "a.log", content: "retry-marker-99 in the log" }],
+        },
+      },
+    });
+    const failure = await daemon.waitEvent((event) => event.type === "error", "the failed turn");
+    await daemon.waitIdle();
+    const reply = await daemon.request<{ ok?: boolean }>("regenerate", {
+      seq: failure.seq,
+      label: "retry",
+    });
+    assert.equal(reply.ok, true);
+    await daemon.waitIdle();
+    assert.equal(lastText(daemon.events(), "assistant"), "Retried and answered.");
+    const checkpoint = daemon.events().find((event) => event.type === "checkpoint");
+    assert.equal(
+      (checkpoint?.data as { label?: unknown } | undefined)?.label,
+      "retry",
+      "the chain names it a retry, not a regenerate",
+    );
+    const bodies = daemon.stub.requests.map((request) => requestText(request.body));
+    assert.ok(
+      bodies.filter((body) => body.includes("retry-marker-99")).length >= 2,
+      "the attachment rode both the failed turn and the retry",
+    );
+  } finally {
+    await daemon.close();
+  }
+});

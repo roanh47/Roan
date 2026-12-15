@@ -486,7 +486,11 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           id: uuid(),
           node: current.identity.nodeId,
           type: "checkpoint",
-          data: { label: "regenerate", ...(fromSession !== undefined ? { session: fromSession } : {}) },
+          // A retry of a failed turn is the same re-ask, named honestly.
+          data: {
+            label: data["label"] === "retry" ? "retry" : "regenerate",
+            ...(fromSession !== undefined ? { session: fromSession } : {}),
+          },
         });
         ctx.control?.broadcast({ t: "append", event: marked });
         reply({ ok: true });

@@ -57,16 +57,20 @@ Settings → Sync so further devices can join.
 Rows fold from chain events (`web/src/conversation.ts` scopes them to the
 open conversation; approvals are tagged with their session):
 
-- `message`: a bubble, with **Edit** — sending the edit branches the
-  conversation from that point (`edit_branch`), keeping both histories.
+- `message`: a bubble, with **Copy message** and **Edit** — sending the
+  edit branches the conversation from that point (`edit_branch`), keeping
+  both histories. Attached photos and file-name chips render in the bubble.
 - `assistant`: a full-width block with **Copy**, **Read aloud** (device voice
   or the configured speech server), **Regenerate**, and the turn's token/cost
   line when usage was reported.
 - `reasoning`: a folded **Thought** block.
-- `tool_call` / `tool_result`: collapsed traces with the dry-run preview on
-  approval cards; approval questions show the policy/danger/secrets reason.
-- `error`: a red-ruled block. Unknown event types render as collapsed raw
-  traces, so an older client survives a newer daemon.
+- `tool_call` / `tool_result`: collapsed traces with **Copy output** and the
+  dry-run preview on approval cards; approval questions show the policy/
+  danger/secrets reason.
+- `error`: a red-ruled block with **Retry** when a user message precedes
+  it: the last message is asked again whole (attachments included) through
+  the regenerate route, checkpointed as `retry`. Unknown event types
+  render as collapsed raw traces, so an older client survives a newer daemon.
 
 Text and reasoning stream live (`stream` frames) before the closing events
 land. A message you just sent appears as a pending bubble until the daemon's

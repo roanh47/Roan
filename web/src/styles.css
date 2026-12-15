@@ -2942,3 +2942,12 @@ pre {
   outline-offset: 3px;
   border-radius: 12px;
 }
+
+/* Copy sits beside Edit in your bubble; Retry sits in the error notice. */
+.bubble .answer__action {
+  margin-left: 8px;
+  vertical-align: baseline;
+}
+.notice__retry {
+  margin-left: 10px;
+}

@@ -62,3 +62,49 @@ describe("jump to a searched message", () => {
     expect(highlighted?.textContent).toContain("the needle message");
   });
 });
+
+describe("message actions", () => {
+  it("copies user messages and tool output, and retries a failed turn", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => copied.push(text) },
+      configurable: true,
+    });
+    const retries: number[] = [];
+    const events: ChainEvent[] = [
+      { v: 1, chain: "c", seq: 1, id: "e1", node: "n", ts: 1, type: "message", data: { text: "run the thing", session: "a" } },
+      { v: 1, chain: "c", seq: 2, id: "e2", node: "n", ts: 2, type: "tool_call", data: { name: "run_shell", args: { command: "ls" }, session: "a" } },
+      { v: 1, chain: "c", seq: 3, id: "e3", node: "n", ts: 3, type: "tool_result", data: { name: "run_shell", ok: true, output: "file.txt", session: "a" } },
+      { v: 1, chain: "c", seq: 4, id: "e4", node: "n", ts: 4, type: "error", data: { message: "provider is down", session: "a" } },
+    ];
+    await act(async () => {
+      root.render(
+        <Transcript events={events} pending={[]} node="n" onRetry={(seq) => retries.push(seq)} />,
+      );
+    });
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find((entry) => entry.textContent === label);
+    await act(async () => {
+      button("Copy message")?.click();
+    });
+    await act(async () => {
+      button("Copy output")?.click();
+    });
+    expect(copied).toEqual(["run the thing", "file.txt"]);
+    await act(async () => {
+      button("Retry")?.click();
+    });
+    expect(retries).toEqual([4]);
+  });
+
+  it("offers no retry when no user message precedes the error", async () => {
+    const events: ChainEvent[] = [
+      { v: 1, chain: "c", seq: 1, id: "e1", node: "n", ts: 1, type: "error", data: { message: "busy elsewhere", session: "a" } },
+    ];
+    await act(async () => {
+      root.render(<Transcript events={events} pending={[]} node="n" onRetry={() => undefined} />);
+    });
+    expect(container.textContent).toContain("busy elsewhere");
+    expect(container.textContent).not.toContain("Retry");
+  });
+});

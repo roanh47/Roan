@@ -19,6 +19,8 @@ interface TranscriptProps {
   node: string;
   /** Regenerate: answer again from the question before this answer. */
   onRegenerate?: (seq: number) => void;
+  /** Retry a failed turn: ask its last user message again. */
+  onRetry?: (seq: number) => void;
   /** Mark this answer as a point to come back to. */
   onCheckpoint?: () => void;
   /** Answer a tool asking for permission; an allow is learned in the chain. */
@@ -73,7 +75,14 @@ type Row =
     }
   | ToolRow
   | { kind: "steps"; key: string; seq: number; tools: ToolRow[] }
-  | { kind: "notice"; key: string; seq: number; text: string }
+  | {
+      kind: "notice";
+      key: string;
+      seq: number;
+      text: string;
+      /** A user message precedes it, so the failed turn can be retried. */
+      retry: boolean;
+    }
   /** What the model thought before it answered; folded shut until opened. */
   | { kind: "thought"; key: string; seq: number; text: string }
   | {
@@ -189,6 +198,7 @@ function markLastAnswer(rows: Row[]): Row[] {
 export function buildRows(events: readonly ChainEvent[], _local: string): Row[] {
   const rows: Row[] = [];
   const open: OpenTool[] = [];
+  let sawUserMessage = false;
   // Approval cards by request and by tool, so an answer resolves its card
   // in O(1). Scanning every row per answer made a long, approval-heavy
   // chain quadratic (measured ~205 ms for 2_000 approval pairs).
@@ -217,6 +227,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
     switch (event.type) {
       case "message": {
         flush();
+        sawUserMessage = true;
         rows.push({
           kind: "user",
           key: event.id,
@@ -289,7 +300,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         // A failed turn often writes the same error twice (the adapter and the
         // loop both report it). One line is the truth; two look like two bugs.
         if (last !== undefined && last.kind === "notice" && last.text === text) break;
-        rows.push({ kind: "notice", key: event.id, seq: event.seq, text });
+        rows.push({ kind: "notice", key: event.id, seq: event.seq, text, retry: sawUserMessage });
         break;
       }
       case "session": {
@@ -376,6 +387,7 @@ export function Transcript({
   pending,
   node,
   onRegenerate,
+  onRetry,
   onCheckpoint,
   onApprove,
   onEditMessage,
@@ -472,6 +484,7 @@ export function Transcript({
               target={row.key === targetKey}
               turn={turn}
               onRegenerate={onRegenerate}
+              onRetry={onRetry}
               onCheckpoint={onCheckpoint}
               onApprove={onApprove}
               onEditMessage={onEditMessage}
@@ -497,6 +510,7 @@ function RowView({
   target = false,
   turn,
   onRegenerate,
+  onRetry,
   onCheckpoint,
   onApprove,
   onEditMessage,
@@ -508,6 +522,7 @@ function RowView({
   target?: boolean;
   turn: ReturnType<typeof openTurn>;
   onRegenerate?: (seq: number) => void;
+  onRetry?: (seq: number) => void;
   onCheckpoint?: () => void;
   onApprove?: (req: string, allow: boolean) => void;
   onEditMessage?: (text: string, seq: number) => void;
@@ -532,6 +547,7 @@ function RowView({
             </span>
           ))}
           {row.text}
+          <CopyChip text={row.text} label="Copy message" />
           {onEditMessage !== undefined && turn === null ? (
             <button
               type="button"
@@ -664,7 +680,12 @@ function RowView({
                   {tool.name} · {tool.ok === null ? "running" : tool.ok === true ? "done" : "failed"}
                 </span>
                 {tool.args.length > 0 ? <pre className="tool__body">{tool.args}</pre> : null}
-                {tool.output.length > 0 ? <pre className="tool__body">{tool.output}</pre> : null}
+                {tool.output.length > 0 ? (
+                  <>
+                    <pre className="tool__body">{tool.output}</pre>
+                    <CopyChip text={tool.output} label="Copy output" />
+                  </>
+                ) : null}
               </div>
             ))}
           </div>
@@ -674,6 +695,16 @@ function RowView({
       return (
         <p className={target ? "notice transcript__target" : "notice"} data-row-key={row.key} role="alert">
           {row.text}
+          {row.retry && turn === null && onRetry !== undefined ? (
+            <button
+              type="button"
+              className="answer__action notice__retry"
+              title="Ask the last message again"
+              onClick={() => onRetry(row.seq)}
+            >
+              Retry
+            </button>
+          ) : null}
         </p>
       );
     case "meta":
@@ -708,6 +739,7 @@ function ToolView({ tool, target = false }: { tool: ToolRow; target?: boolean })
           <>
             <span className="tool__label">output</span>
             <pre className="tool__body">{tool.output}</pre>
+            <CopyChip text={tool.output} label="Copy output" />
           </>
         ) : null}
       </div>
@@ -715,7 +747,7 @@ function ToolView({ tool, target = false }: { tool: ToolRow; target?: boolean })
   );
 }
 
-function CopyChip({ text }: { text: string }): ReactElement {
+function CopyChip({ text, label = "Copy" }: { text: string; label?: string }): ReactElement {
   const [copied, setCopied] = useState(false);
   return (
     <button
@@ -731,7 +763,7 @@ function CopyChip({ text }: { text: string }): ReactElement {
         );
       }}
     >
-      {copied ? "Copied" : "Copy"}
+      {copied ? "Copied" : label}
     </button>
   );
 }

@@ -960,8 +960,8 @@ export class ChainClient {
    * checkpoint marks the seam, the same question is asked, and the new answer
    * lands below the old one. Nothing is deleted.
    */
-  regenerate(seq: number): Promise<unknown> {
-    return this.request("regenerate", { seq });
+  regenerate(seq: number, label?: "retry"): Promise<unknown> {
+    return this.request("regenerate", { seq, ...(label !== undefined ? { label } : {}) });
   }
 
   /**

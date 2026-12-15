@@ -250,9 +250,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return true;
   }
 
-  function regenerate(seq: number): void {
+  function regenerate(seq: number, label?: "retry"): void {
     void client
-      .regenerate(seq)
+      .regenerate(seq, label)
       .then(() => setNotice(null))
       .catch((error: unknown) => {
         setNotice(error instanceof Error ? error.message : "could not regenerate");
@@ -476,6 +476,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             activeSession={activeSession}
             jumpTarget={jump !== null && jump.session === activeSession ? jump : null}
             onRegenerate={regenerate}
+            onRetry={(seq) => regenerate(seq, "retry")}
             onCheckpoint={() => {
               const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
               client.checkpoint(title);
