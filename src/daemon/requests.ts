@@ -11,6 +11,7 @@ import { isThemeSetting, loadSettings } from "./settings.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
 import { recentAuditEntries } from "./audit-store.js";
+import { handleVoiceRequest } from "./voice-frames.js";
 import type { AuditLog } from "../safety/audit-log.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
@@ -2031,6 +2032,11 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             ...(typeof data["query"] === "string" ? { query: data["query"] } : {}),
           }),
         });
+        return;
+      }
+      if (kind === "tts_speak" || kind === "stt_transcribe") {
+        const answer = await handleVoiceRequest(kind, data, ctx.settings.voice);
+        reply(answer ?? { ok: false, error: "unknown voice request" });
         return;
       }
       if (kind === "net_probe") {

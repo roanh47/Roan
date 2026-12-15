@@ -301,6 +301,18 @@ evidence until this branch merges and is re-audited:
   seq continuing. `audit_list` frame + Settings → Audit panel with
   verdict/word filters. Proof: `src/daemon/audit-store.test.ts`,
   `tests/walking-audit.test.ts`, `web/src/panels/AuditPanel.test.tsx`.
+- TTS/dictation wired (C17/C18): Read aloud on assistant messages and the
+  composer mic. A configured OpenAI-compatible speech server is used
+  through daemon frames (`tts_speak`/`stt_transcribe`, registries in
+  `src/voice`/`src/stt`); without one the device's speechSynthesis /
+  SpeechRecognition is the fallback, and unsupported devices say so.
+  Settings → Voice holds the synced toggles and server config; keys are
+  never echoed back. Proof: `src/daemon/voice-frames.test.ts` (mock
+  speech server), `web/src/voice.test.ts` (mocks). Real microphone,
+  speaker, permission prompts and a real speech server are unverified.
+- Voice loop (C19) left unwired on purpose: dictation + read-aloud cover
+  the pieces; a hands-free listen→turn→speak loop needs capture/playback
+  state and barge-in behaviour that only a real device can prove.
 
 ## 2. Superseded documents
 

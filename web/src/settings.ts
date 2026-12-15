@@ -8,6 +8,7 @@ export type SettingsPage =
   | "usage"
   | "logs"
   | "audit"
+  | "voice"
   | "connections"
   | "commands"
   | "jobs"
@@ -49,6 +50,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["usage", "Usage", "tokens per day, across all devices"],
   ["logs", "Logs", "what Roan on this device wrote"],
   ["audit", "Audit", "tool decisions on this device: allowed, asked, refused"],
+  ["voice", "Voice", "read answers aloud, dictate messages, speech servers"],
   ["storage", "Storage window", "Android's files, next to the home"],
   ["about", "About", "chain, node and version"],
 ];
