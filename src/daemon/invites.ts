@@ -1,13 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   INVITE_TTL_MS,
-  evaluateInvite,
   foldDeviceAccess,
   foldInvites,
   hashSecret,
-  secretMatchesHash,
   type InviteRecord,
 } from "../chain/invites.js";
+import { authorizePeer } from "./peer-authorize.js";
 import { foldNodeRoster } from "../chain/nodes.js";
 import type { EventStore } from "../chain/store.js";
 import type { AuditLog } from "../safety/audit-log.js";
@@ -51,7 +50,7 @@ export interface InviteServiceOptions {
   readonly now?: () => number;
 }
 
-const ACCESS_TYPES = [
+export const ACCESS_TYPES = [
   "invite_create",
   "invite_revoke",
   "invite_redeem",
@@ -60,10 +59,6 @@ const ACCESS_TYPES = [
   "node_remove",
   "node_revoke",
 ] as const;
-
-/** Failed invite attempts per source before the door stops answering. */
-const MAX_FAILURES_PER_SOURCE = 10;
-const FAILURE_WINDOW_MS = 5 * 60_000;
 
 export class InviteService {
   private outstanding: { id: string; secret: string; expiresAt: number } | null = null;
@@ -186,98 +181,20 @@ export class InviteService {
     this.audit("allow", `invite ${id} revoked by ${session.identity.nodeId} before use`);
   }
 
-  /**
-   * Decide whether a peer hello may sync. Order matters: revocation beats
-   * everything, a registered device secret beats an invite, and the legacy
-   * shared token only still works for a known node that has not registered
-   * its own secret in this copy of the chain yet.
-   */
+  /** Decide whether a peer hello may sync; see peer-authorize.ts. */
   authorize(
     hello: { readonly node: string; readonly inviteId?: string; readonly inviteSecret?: string },
     presentedToken: string | null,
     source: string,
   ): AuthorizeResult {
-    const session = this.options.session();
-    if (session === null) return { ok: false, message: "this device has no chain yet" };
-    const { invites, access, roster } = this.folds(session);
-    const deny = (message: string, auditReason: string): AuthorizeResult => {
-      this.audit("deny", auditReason);
-      return { ok: false, message };
-    };
-
-    if (access.revokedAtSeq.has(hello.node)) {
-      return deny(
-        "this device was revoked from the chain; it cannot rejoin with its old credentials. " +
-          "Join again with a fresh invite to come back as a new device.",
-        `revoked device ${hello.node} tried to sync from ${source} and was refused`,
-      );
-    }
-    const credential = access.credentials.get(hello.node);
-    if (presentedToken !== null && credential !== undefined && secretMatchesHash(presentedToken, credential)) {
-      return { ok: true, via: "credential" };
-    }
-    if (hello.inviteId !== undefined && hello.inviteSecret !== undefined) {
-      if (this.rateLimited(source)) {
-        return deny(
-          "too many failed invite attempts; wait a few minutes and try again",
-          `invite attempt from ${source} refused: rate limited`,
-        );
-      }
-      const verdict = evaluateInvite(invites, hello.inviteId, hello.inviteSecret, this.now());
-      if (!verdict.ok) {
-        this.recordFailure(source);
-        return deny(verdict.message, `invite ${hello.inviteId} refused for ${hello.node} from ${source}: ${verdict.reason}`);
-      }
-      if (presentedToken === null || presentedToken.length === 0) {
-        this.recordFailure(source);
-        return deny("joining device presented no device secret", `invite ${hello.inviteId} refused for ${hello.node}: no device secret`);
-      }
-      // Redeem and register in one breath, before any chain data flows: the
-      // invite is dead from this seq on, and this node has its own secret.
-      session.store.append(session.identity.chainId, {
-        id: randomUUID(),
-        node: session.identity.nodeId,
-        type: "invite_redeem",
-        data: { id: hello.inviteId, node: hello.node },
-      });
-      session.store.append(session.identity.chainId, {
-        id: randomUUID(),
-        node: session.identity.nodeId,
-        type: "device_credential",
-        data: { node: hello.node, secretHash: hashSecret(presentedToken) },
-      });
-      if (this.outstanding?.id === hello.inviteId) this.outstanding = null;
-      this.audit("allow", `invite ${hello.inviteId} redeemed by ${hello.node} from ${source}`);
-      return { ok: true, via: "invite" };
-    }
-    const legacy = session.identity.legacyToken;
-    const knownNode = roster.visible.some((entry) => entry.node === hello.node);
-    if (
-      presentedToken !== null &&
-      legacy !== undefined &&
-      presentedToken === legacy &&
-      knownNode &&
-      (credential === undefined || secretMatchesHash(presentedToken, credential))
-    ) {
-      return { ok: true, via: "legacy" };
-    }
-    return deny(
-      "this device is not a member of the chain; join with a fresh invite",
-      `unknown device ${hello.node} tried to sync from ${source} and was refused`,
-    );
+    return authorizePeer(this.options.session(), hello, presentedToken, source, {
+      audit: (decision, reason) => this.audit(decision, reason),
+      now: this.now,
+      failures: this.failures,
+      onRedeemed: (inviteId) => {
+        if (this.outstanding?.id === inviteId) this.outstanding = null;
+      },
+    });
   }
 
-  private rateLimited(source: string): boolean {
-    const at = this.now();
-    const recent = (this.failures.get(source) ?? []).filter((when) => at - when < FAILURE_WINDOW_MS);
-    this.failures.set(source, recent);
-    return recent.length >= MAX_FAILURES_PER_SOURCE;
-  }
-
-  private recordFailure(source: string): void {
-    if (this.failures.size > 1024) this.failures.clear();
-    const recent = this.failures.get(source) ?? [];
-    recent.push(this.now());
-    this.failures.set(source, recent);
-  }
 }
