@@ -9,6 +9,7 @@ import { guardTool } from "../tools/guard.js";
 import { defaultPolicy, type Policy } from "../tools/policy.js";
 import type { AuditLog } from "../safety/audit-log.js";
 import type { Limiter } from "../safety/rate-limit.js";
+import type { EditingSettings } from "../tools/editing.js";
 
 /**
  * Doing something on another machine — without turning the agent into a remote.
@@ -78,6 +79,8 @@ export interface RelayOptions {
   readonly log?: (message: string) => void;
   /** This device's owner policy, re-checked here on the executor. */
   readonly policy?: Policy | null;
+  /** The owner's editing rules, re-checked here on the executor. */
+  readonly editing?: EditingSettings;
   /** This device's full-disk setting, so path checks match local calls. */
   readonly fullDisk?: boolean;
   readonly audit?: AuditLog;
@@ -188,6 +191,7 @@ async function serveOnce(
     policy: executorPolicy(options),
     ...(options.audit === undefined ? {} : { audit: options.audit }),
     ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
+    ...(options.editing === undefined ? {} : { editing: options.editing }),
     onAudit: (entry) =>
       log(`audit: #${String(entry.seq)} ${entry.tool} ${entry.decision} ${entry.reason} (relayed from ${request.from})`),
   });

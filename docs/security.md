@@ -10,6 +10,9 @@ those lines, file by file, and what each piece does not cover.
 Most of that machinery is now on the path a turn takes: every tool call passes
 the guard (`src/tools/guard.ts`) — policy `decide()`, dangerous-shell
 classification, pre-write secrets scan, approval rules, per-tool rate limit,
+the owner's editing rules (read-only path patterns refused before a mutating
+file call; an optional post-edit check command — formatter, linter, tests —
+run after a write/edit with its verdict appended to the tool output),
 dry-run previews, untrusted marking of web output, hooks, and a persisted
 audit log the owner can read in Settings → Audit. What is still not wired is
 named where it matters and collected in section 8: the registry built from a
@@ -358,6 +361,7 @@ also asked on the asking node, where the owner is.
 | untrusted marking of web/browser output | `src/safety/untrusted.ts` via `guard-checks.ts` | guard, on tool output |
 | dry-run preview on approval cards | `src/tools/dry-run.ts` via `guard-checks.ts` | guard, when asking |
 | per-tool rate limit (synced knob) | `src/safety/rate-limit.ts` | guard; Settings → Tools & rules |
+| editing rules: read-only paths + post-edit check (synced) | `src/tools/editing.ts` | guard (local and relayed); Settings → Tools & rules. The patterns bind the file tools, not the shell — the screen says so |
 | audit log, persisted + viewable | `src/safety/audit-log.ts`, `src/daemon/audit-store.ts` | guard; `audit_list`; Settings → Audit |
 | hooks trust gate | `src/hooks/trust.ts` | synced `hooks.json` runs only after per-device approval of its exact hash; Settings → Hooks |
 | sandbox wrap (opt-in) | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell`; unsupported host refuses |

@@ -16,6 +16,7 @@ import {
   type VoiceSettings,
 } from "./voice-settings.js";
 import { parsePermissionMode, type PermissionMode } from "../tools/permission-mode.js";
+import { NO_EDITING_RULES, parseEditingSettings, type EditingSettings } from "../tools/editing.js";
 import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
 import {
   DEFAULT_BACKUP_SETTINGS,
@@ -39,7 +40,7 @@ import {
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode, KeybindingOverrides, BackupSettings };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode, KeybindingOverrides, BackupSettings, EditingSettings };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -190,6 +191,11 @@ export interface Settings {
    * setting, the bundles are each device's own copy. On by default.
    */
   readonly backup: BackupSettings;
+  /**
+   * Editing rules: a post-edit check command and read-only path patterns,
+   * enforced by the guard on every device. Synced like every setting.
+   */
+  readonly editing: EditingSettings;
 }
 
 /**
@@ -251,6 +257,7 @@ const DEFAULTS: Settings = {
   keybindings: {},
   setupGuideDismissed: false,
   backup: DEFAULT_BACKUP_SETTINGS,
+  editing: NO_EDITING_RULES,
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -335,6 +342,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       keybindings: parseKeybindings(parsed["keybindings"]),
       setupGuideDismissed: parsed["setupGuideDismissed"] === true,
       backup: parseBackupSettings(parsed["backup"]),
+      editing: parseEditingSettings(parsed["editing"]),
     };
   }
 }

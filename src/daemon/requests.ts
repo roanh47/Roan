@@ -13,6 +13,7 @@ import { isQuietTime, parseNotificationPrefs } from "./notification-prefs.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
+import { parseEditingSettings } from "../tools/editing.js";
 import { recentAuditEntries } from "./audit-store.js";
 import { handleVoiceRequest } from "./voice-frames.js";
 import type { AuditLog } from "../safety/audit-log.js";
@@ -2706,6 +2707,33 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         }
         await saveShared({ toolRateLimit: parseToolRateLimit(merged) });
         reply({ ok: true, toolRateLimit: ctx.settings.toolRateLimit });
+        return;
+      }
+      if (kind === "editing_rules") {
+        // Post-edit check command + read-only patterns. Without values it
+        // is a question; with them it is saved, synced, and enforced by
+        // the guard from the next tool call on every device.
+        if (data["postEditCommand"] === undefined && data["readOnlyPaths"] === undefined) {
+          reply({ ok: true, editing: ctx.settings.editing });
+          return;
+        }
+        const merged: Record<string, unknown> = { ...ctx.settings.editing };
+        if (data["postEditCommand"] !== undefined) {
+          if (typeof data["postEditCommand"] !== "string") {
+            reply({ ok: false, error: "postEditCommand must be a string" });
+            return;
+          }
+          merged["postEditCommand"] = data["postEditCommand"];
+        }
+        if (data["readOnlyPaths"] !== undefined) {
+          if (!Array.isArray(data["readOnlyPaths"]) || data["readOnlyPaths"].some((entry) => typeof entry !== "string")) {
+            reply({ ok: false, error: "readOnlyPaths must be a list of glob patterns" });
+            return;
+          }
+          merged["readOnlyPaths"] = data["readOnlyPaths"];
+        }
+        await saveShared({ editing: parseEditingSettings(merged) });
+        reply({ ok: true, editing: ctx.settings.editing });
         return;
       }
       if (kind === "voice_settings") {
