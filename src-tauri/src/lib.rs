@@ -8,6 +8,9 @@
 //! the moment the window opens, and stops it when the app exits. Without this
 //! the bundle ships a daemon nobody runs and the window opens onto "connecting".
 
+mod macos_install;
+#[cfg(target_os = "macos")]
+mod macos_move;
 mod platform;
 
 use tauri::{Emitter, Manager};
@@ -52,6 +55,12 @@ fn spawn_daemon(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // macOS first launch from the DMG/Downloads: offer to move into
+    // Applications and relaunch from there, before any lock or daemon.
+    #[cfg(target_os = "macos")]
+    if macos_move::offer_self_install() {
+        return;
+    }
     // Single instance on desktop: a second copy (deep link click or
     // relaunch) forwards its link through the running daemon to the
     // open window and exits; see platform::second_copy_should_exit.
