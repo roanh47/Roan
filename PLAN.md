@@ -125,7 +125,15 @@ poison-pills an older one's sync; frames and catch-up batches are bounded by
 bytes as well as count, and a frame the transport refuses is re-offered, never
 silently skipped. A provider stream that ends without its terminator is a
 named failure — a partial answer is not stored as final and a truncated tool
-call does not run. Clock skew beyond one turn TTL expires a lock instead of
+call does not run. The one exception is opt-in per provider: some
+OpenAI-compatible servers never send `[DONE]` or a finish reason and simply
+close the body, so "Lenient stream ending" (Models & keys, synced with the
+provider account and copied into `config.json` for the provider in use)
+accepts a clean end of body as completion for that provider only. Lenient
+still refuses a dropped connection, a half-written tool call, lost answer
+text in a malformed chunk, and a stream with no answer chunk at all; the
+strict error names the setting. The same judgement applies to the
+Anthropic (`message_stop`) and Google (`finishReason`) adapters. Clock skew beyond one turn TTL expires a lock instead of
 wedging it, and a full disk rolls a batch back whole.
 
 ---

@@ -94,6 +94,7 @@ export const SETTINGS_DEEP_ITEMS: readonly SettingsDeepItem[] = [
   { page: "notifications", label: "Turn-finished notifications", hint: "in Notifications", keywords: "notify turn done finished alert" },
   { page: "notifications", label: "Approval notifications", hint: "in Notifications", keywords: "notify approval question waiting alert" },
   { page: "providers", label: "API keys", hint: "in Models & keys", keywords: "api key provider account secret" },
+  { page: "providers", label: "Lenient stream ending", hint: "in Models & keys, per provider", keywords: "lenient stream terminator done finish truncated provider compat" },
   { page: "models", label: "Thinking effort", hint: "in Model roles", keywords: "effort thinking low normal high reasoning" },
   { page: "models", label: "Favorite models", hint: "starred in the model picker", keywords: "favorite starred recent model picker star" },
   { page: "devices", label: "Start at login", hint: "in Sync", keywords: "autostart login startup boot open" },

@@ -16,6 +16,8 @@ interface Account {
   baseUrl: string;
   keySet: boolean;
   preset: string | null;
+  /** Strict refuses a stream with no terminator; lenient trusts a clean close. */
+  streamTerminator?: "strict" | "lenient";
 }
 
 interface Props {
@@ -44,7 +46,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
   const [adding, setAdding] = useState<Preset | null>(null);
   const [addKey, setAddKey] = useState("");
   const [showCustom, setShowCustom] = useState(false);
-  const [custom, setCustom] = useState({ label: "", baseUrl: "", apiKey: "" });
+  const [custom, setCustom] = useState({ label: "", baseUrl: "", apiKey: "", lenient: false });
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -99,6 +101,28 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
     await refresh();
   }
 
+  async function toggleLenient(account: Account): Promise<void> {
+    const next = account.streamTerminator === "lenient" ? "strict" : "lenient";
+    setBusy(true);
+    const answer = await client.request<{ error?: string }>("provider_save", {
+      id: account.id,
+      label: account.label,
+      baseUrl: account.baseUrl,
+      // Empty keeps the saved key; the daemon preserves what a save
+      // does not mention.
+      apiKey: "",
+      streamTerminator: next,
+    });
+    setBusy(false);
+    setStatus(
+      answer.error ??
+        (next === "lenient"
+          ? `${account.label}: a stream that just closes now counts as finished`
+          : `${account.label}: a stream must end properly again`),
+    );
+    await refresh();
+  }
+
   async function removeAccount(account: Account): Promise<void> {
     setBusy(true);
     await client.request("provider_remove", { id: account.id });
@@ -139,6 +163,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
       label: custom.label.trim(),
       baseUrl: custom.baseUrl.trim(),
       apiKey: custom.apiKey.trim(),
+      streamTerminator: custom.lenient ? "lenient" : "strict",
     });
     if (saved.error !== undefined || saved.id === undefined) {
       setBusy(false);
@@ -147,7 +172,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
     }
     await client.request("provider_pick", { id: saved.id });
     setBusy(false);
-    setCustom({ label: "", baseUrl: "", apiKey: "" });
+    setCustom({ label: "", baseUrl: "", apiKey: "", lenient: false });
     setShowCustom(false);
     onProviderAdded();
     await refresh();
@@ -203,6 +228,22 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
                     setKeyDrafts((drafts) => ({ ...drafts, [account.id]: event.target.value }))
                   }
                 />
+                <label className="toolrow__toggle">
+                  <input
+                    type="checkbox"
+                    checked={account.streamTerminator === "lenient"}
+                    disabled={busy}
+                    aria-label={`Lenient stream ending for ${account.label}`}
+                    onChange={() => void toggleLenient(account)}
+                  />
+                  Lenient stream ending
+                </label>
+                <p className="panel__hint">
+                  For a server that closes the answer without a proper ending marker
+                  ([DONE] or a finish reason): accept the close as finished. A dropped
+                  connection or a half-written tool call still fails. Synced with this
+                  provider on every device.
+                </p>
                 <div className="panel__actionsrow">
                   <button
                     type="button"
@@ -343,6 +384,15 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
             autoComplete="off"
             onChange={(event) => setCustom({ ...custom, apiKey: event.target.value })}
           />
+          <label className="toolrow__toggle">
+            <input
+              type="checkbox"
+              checked={custom.lenient}
+              aria-label="Lenient stream ending for the custom provider"
+              onChange={() => setCustom({ ...custom, lenient: !custom.lenient })}
+            />
+            Lenient stream ending (this server never sends [DONE])
+          </label>
           <div className="panel__actionsrow">
             <button type="button" className="panel__primary" disabled={busy} aria-label="Add custom provider"
               onClick={() => void addCustom()}>
