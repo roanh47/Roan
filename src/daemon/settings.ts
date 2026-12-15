@@ -9,6 +9,11 @@ import {
   type VoiceSettings,
 } from "./voice-settings.js";
 import {
+  DEFAULT_NOTIFICATION_PREFS,
+  parseNotificationPrefs,
+  type NotificationPrefs,
+} from "./notification-prefs.js";
+import {
   FAVORITE_MODELS_CAP,
   RECENT_MODELS_CAP,
   parseModelRefs,
@@ -20,7 +25,7 @@ import {
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings, ModelRef };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -113,6 +118,11 @@ export interface Settings {
    */
   readonly notifications: boolean;
   /**
+   * Per-kind notification switches and the quiet-hours window, refining
+   * the master switch above. Synced like every setting (rule 9).
+   */
+  readonly notificationPrefs: NotificationPrefs;
+  /**
    * Start Roan when the owner logs in to a desktop. Off by default; synced
    * like every setting, and each desktop applies it to itself (the OS entry
    * is per machine, the switch is not). A phone has no login to start at.
@@ -147,6 +157,7 @@ const DEFAULTS: Settings = {
   accent: "green",
   computerGrants: {},
   notifications: true,
+  notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   autostart: false,
   favoriteModels: [],
   recentModels: [],
@@ -206,6 +217,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       accent: isAccentSetting(parsed["accent"]) ? parsed["accent"] : DEFAULTS.accent,
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
       notifications: parsed["notifications"] !== false,
+      notificationPrefs: parseNotificationPrefs(parsed["notificationPrefs"]),
       autostart: parsed["autostart"] === true,
       favoriteModels: parseModelRefs(parsed["favoriteModels"], FAVORITE_MODELS_CAP),
       recentModels: parseModelRefs(parsed["recentModels"], RECENT_MODELS_CAP),

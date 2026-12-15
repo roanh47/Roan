@@ -774,3 +774,15 @@ Every new setting is synced (rule 9); no new dependency.
   `src/daemon/model-prefs.test.ts`, `web/src/components/ModelSheet.test.tsx`
   (8 tests). Cross-device arrival of a star is the ordinary env sync,
   unverified on two devices here.
+- Notification granularity: synced `notificationPrefs`
+  (`src/daemon/notification-prefs.ts`) — per-kind switches (turn finished,
+  job ended, question, approval; only a literal `false` turns one off) and
+  a quiet-hours window (`HH:MM`–`HH:MM`, start inclusive/end exclusive,
+  may cross midnight, half or malformed window means none, equal bounds
+  mean none). The daemon gate in `src/daemon/notify.ts` honours master
+  switch, kind switch and quiet window (device-local clock, approvals
+  included) at every existing call site via `ctx.settings`. New Settings →
+  Notifications page; `platform_settings` merges fields and validates.
+  Proof: `src/daemon/notification-prefs.test.ts` (gate + quiet boundaries),
+  `web/src/panels/NotificationsPanel.test.tsx`. Native delivery remains
+  unverified as before.

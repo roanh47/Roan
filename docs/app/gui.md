@@ -32,7 +32,7 @@ layout.css, i18n.ts, …) were deleted.
   `screens/SettingsView.tsx`), not a drawer of panels: Models & keys, Model
   roles, Skills, Memory, Connections, Commands, Agent, Tools & rules (incl.
   the rate-limit knob), Hooks, Plugins, Workspace, Git (changed files plus
-  the staged/unstaged diff), Appearance, Doctor, Import, Schedules, Mini
+  the staged/unstaged diff), Appearance, Notifications (per-kind switches, quiet hours), Doctor, Import, Schedules, Mini
   Roans, Background jobs, Computer use, Checkpoints, Sync (devices, invite,
   access switch, notifications/autostart switches), Usage, Logs, Audit,
   Voice, Storage window, About (version, update card).

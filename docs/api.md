@@ -297,7 +297,7 @@ convention as above and are read from `requests.ts` where a client needs them.
 | Jobs/minis | `jobs_list`, `job_stop`, `minis_list`, `mini_stop` |
 | Computer | `computer_state`, `computer_allow`, `computer_stop`, `device_grant` |
 | Git | `git_status` (files plus staged/unstaged diff, `diffError` when the diff fails), `git_commit` |
-| Platform | `platform_settings` (notifications, autostart), `appearance_set` (theme, fontSize, accent; `theme_set` is the older name), `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
+| Platform | `platform_settings` (notifications, autostart, notificationPrefs: per-kind switches + quietStart/quietEnd), `appearance_set` (theme, fontSize, accent; `theme_set` is the older name), `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
 | Updates/doctor | `update_check`, `update_download`, `doctor`, `health`, `net_probe`, `sync_test` |
 | Misc | `plugins_list`, `todo_set` |
 

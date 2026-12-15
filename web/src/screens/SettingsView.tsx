@@ -16,6 +16,7 @@ import { JobsPanel } from "../panels/JobsPanel.js";
 import { LogsPanel } from "../panels/LogsPanel.js";
 import { AuditPanel } from "../panels/AuditPanel.js";
 import { VoicePanel } from "../panels/VoicePanel.js";
+import { NotificationsPanel } from "../panels/NotificationsPanel.js";
 import { MemoryPanel } from "../panels/MemoryPanel.js";
 import { MinisPanel } from "../panels/MinisPanel.js";
 import { ModelRolesPanel } from "../panels/ModelRolesPanel.js";
@@ -144,6 +145,8 @@ export function SettingsView({
             onOpenChat();
           }}
         />
+      ) : page === "notifications" ? (
+        <NotificationsPanel client={client} />
       ) : page === "appearance" ? (
         <AppearancePage client={client} current={snapshot.theme} fontSize={snapshot.fontSize} accent={snapshot.accent} />
       ) : page === "doctor" ? (

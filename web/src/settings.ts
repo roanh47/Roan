@@ -18,6 +18,7 @@ export type SettingsPage =
   | "workspace"
   | "git"
   | "appearance"
+  | "notifications"
   | "doctor"
   | "import"
   | "schedules"
@@ -43,6 +44,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["workspace", "Workspace", "files shared across devices"],
   ["git", "Git", "the workspace repository: changes, and a commit"],
   ["appearance", "Appearance", "theme, text size and accent colour"],
+  ["notifications", "Notifications", "what may interrupt you, and quiet hours"],
   ["doctor", "Doctor", "what this device and the chain look like"],
   ["import", "Import", "bring instructions over from other agents"],
   ["schedules", "Schedules", "tasks that run later"],

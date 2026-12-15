@@ -9,6 +9,7 @@ import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { isAccentSetting, isFontSizeSetting, isThemeSetting, loadSettings } from "./settings.js";
 import { withFavorite, withRecent } from "./model-prefs.js";
+import { isQuietTime, parseNotificationPrefs } from "./notification-prefs.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
@@ -1898,7 +1899,13 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         // The desktop switches: notifications and start-at-login. Synced
         // like every setting; each device applies them to itself. Without a
         // value it is a question; with one it is saved and published.
-        const patch: { notifications?: boolean; autostart?: boolean } = {};
+        // `notificationPrefs` refines the master switch per kind, plus the
+        // quiet-hours window; fields merge one at a time.
+        const patch: {
+          notifications?: boolean;
+          autostart?: boolean;
+          notificationPrefs?: typeof ctx.settings.notificationPrefs;
+        } = {};
         for (const key of ["notifications", "autostart"] as const) {
           if (data[key] === undefined) continue;
           if (typeof data[key] !== "boolean") {
@@ -1906,6 +1913,31 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             return;
           }
           patch[key] = data[key];
+        }
+        if (data["notificationPrefs"] !== undefined) {
+          const raw = data["notificationPrefs"];
+          if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+            reply({ ok: false, error: "notificationPrefs must be an object" });
+            return;
+          }
+          const merged: Record<string, unknown> = { ...ctx.settings.notificationPrefs };
+          for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+            if (!(key in merged)) {
+              reply({ ok: false, error: `unknown notification preference: ${key}` });
+              return;
+            }
+            if (key === "quietStart" || key === "quietEnd") {
+              if (value !== null && !isQuietTime(value)) {
+                reply({ ok: false, error: `${key} must be HH:MM or null` });
+                return;
+              }
+            } else if (typeof value !== "boolean") {
+              reply({ ok: false, error: `${key} must be true or false` });
+              return;
+            }
+            merged[key] = value;
+          }
+          patch.notificationPrefs = parseNotificationPrefs(merged);
         }
         if (Object.keys(patch).length > 0) {
           await saveShared(patch);
@@ -1917,6 +1949,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           ok: true,
           notifications: ctx.settings.notifications,
           autostart: ctx.settings.autostart,
+          notificationPrefs: ctx.settings.notificationPrefs,
         });
         return;
       }

@@ -51,6 +51,14 @@ test("two runners on one chain fire a due job once between them", async () => {
         favoriteModels: [],
         recentModels: [],
         notifications: true,
+        notificationPrefs: {
+          turnDone: true,
+          jobDone: true,
+          question: true,
+          approval: true,
+          quietStart: null,
+          quietEnd: null,
+        },
         autostart: false,
         voice: {
           readAloud: true,

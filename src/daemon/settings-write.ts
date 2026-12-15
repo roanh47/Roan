@@ -19,6 +19,10 @@ import { parseRoleModels, type RolePins } from "../providers/roles.js";
 import { parseVoiceSettings, type VoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit, type ToolRateLimitSettings } from "../safety/rate-limit.js";
 import {
+  parseNotificationPrefs,
+  type NotificationPrefs,
+} from "./notification-prefs.js";
+import {
   FAVORITE_MODELS_CAP,
   RECENT_MODELS_CAP,
   parseModelRefs,
@@ -46,6 +50,7 @@ const SETTINGS_KEYS = [
   "accent",
   "computerGrants",
   "notifications",
+  "notificationPrefs",
   "autostart",
   "favoriteModels",
   "recentModels",
@@ -80,6 +85,8 @@ export interface SettingsPatch {
   /** The whole map; the caller adds or removes one conversation. */
   computerGrants?: Record<string, number>;
   notifications?: boolean;
+  /** The whole preference object; the caller merges one field at a time. */
+  notificationPrefs?: NotificationPrefs;
   autostart?: boolean;
   /** The whole starred list; the caller toggles one entry with `withFavorite`. */
   favoriteModels?: readonly ModelRef[];
@@ -170,6 +177,10 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "computerGrants") {
       patch.computerGrants = parseComputerGrants(value);
+      continue;
+    }
+    if (key === "notificationPrefs") {
+      patch.notificationPrefs = parseNotificationPrefs(value);
       continue;
     }
     if (key === "favoriteModels") {
