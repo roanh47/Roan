@@ -103,6 +103,25 @@ Rules of this list:
   Batches A–E merged; not pushed. Integration caught two merge seams:
   the chaos cut hook now also wraps `appendBatch`, and the onboarding
   snapshot fixture carries `keybindings`.
+- Round 6 batch F on `r6-f` (2026-12-15, coverage/flakes): 86 new unit
+  tests over previously untested modules (`connector-json`,
+  `github-token-config`, `webhook-config`, `generate-config-store`,
+  `owner-policy`, `history`, `backup-manifest`,
+  `legacy-connectors-park`, `atomic-file`, `frame-queue`, `backoff`,
+  `frontmatter`, `overflow`), error paths first. Bugs they caught:
+  backup manifest accepted `..`/`.`/backslash file names; frame queue
+  `fail()` rejected a second read after a waiting reader took the error;
+  backoff accepted NaN/Infinity options. Flake hunt: unit and source
+  suites 3x in parallel clean (1,520 / 177), then a parallel
+  unit+source+integration run caught two races, both fixed at the root:
+  SDK `close()` during the handshake could reject as `connect_failed`
+  instead of `closed` (first failure reason now wins in `ready()`, the
+  test waits for the frame instead of sleeping 50ms, plus a
+  close-before-open regression test), and the duplicate-peer integration
+  test sampled the inbound link count once in the coalescing gap (now
+  waits for the condition). Gate: typecheck, build, SDK typecheck,
+  1,606 unit, 178 source, 6 integration + 1 skipped (conflict
+  semantics), ownership check (710 files). Not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

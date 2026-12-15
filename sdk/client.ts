@@ -471,7 +471,15 @@ export class ControlClient {
   private async ready(): Promise<void> {
     if (this.closed) throw new ControlClientError("the control client is closed", "closed");
     if (this.gone !== null) throw this.gone;
-    await this.opened;
+    try {
+      await this.opened;
+    } catch (error) {
+      // The first failure is the reason: close() during the handshake records
+      // "closed" in `gone`, but the socket's own error event then rejects
+      // `opened` with "connect_failed" — whichever event lands second must
+      // not rewrite why the caller was refused.
+      throw this.gone ?? error;
+    }
     if (this.gone !== null) throw this.gone;
   }
 

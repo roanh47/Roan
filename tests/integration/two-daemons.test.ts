@@ -574,18 +574,30 @@ test(
     );
     assert.ok(converged >= 1, "the one remaining link must carry the chain");
 
-    const stateA = await requestState(clientA);
-    const stateData = stateA["data"];
-    if (!isRecord(stateData)) throw new Error("state has no data");
-    const sync = stateData["sync"];
-    if (!isRecord(sync)) throw new Error("state has no sync");
-    const links = sync["peers"];
     const nodeB = stateString(await requestState(clientB), "node");
-    const inbound = Array.isArray(links)
-      ? links.filter(
-          (entry) => isRecord(entry) && entry["direction"] === "inbound" && entry["node"] === nodeB,
-        )
-      : [];
-    assert.equal(inbound.length, 1, `expected exactly one inbound link, got ${JSON.stringify(inbound)}`);
+    // Coalescing closes the duplicate and the survivor may re-register a
+    // moment later, so the link count is a condition to wait for, not a
+    // sample to take once: a single read can land in the gap (zero links)
+    // even though the one remaining link then carries the chain.
+    const inbound = await waitFor(
+      async () => {
+        const stateA = await requestState(clientA);
+        const stateData = stateA["data"];
+        if (!isRecord(stateData)) throw new Error("state has no data");
+        const sync = stateData["sync"];
+        if (!isRecord(sync)) throw new Error("state has no sync");
+        const links = sync["peers"];
+        const found = Array.isArray(links)
+          ? links.filter(
+              (entry) =>
+                isRecord(entry) && entry["direction"] === "inbound" && entry["node"] === nodeB,
+            )
+          : [];
+        return found.length === 1 ? found : null;
+      },
+      "exactly one inbound link from the joiner",
+      REPLICATION_TIMEOUT_MS,
+    );
+    assert.equal(inbound.length, 1);
   },
 );
