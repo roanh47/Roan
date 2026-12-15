@@ -11,6 +11,7 @@ import { SkillProposals } from "./components/SkillProposals.js";
 import { CommandPalette, type CommandAction } from "./components/CommandPalette.js";
 import { Shortcuts } from "./components/Shortcuts.js";
 import QueueBar from "./components/QueueBar.js";
+import { ControllingBar } from "./components/ControllingBar.js";
 import { ModelSheet } from "./components/ModelSheet.js";
 import { TodoSheet } from "./components/TodoSheet.js";
 import { ConnectionBanner } from "./components/ConnectionBanner.js";
@@ -814,6 +815,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             onAnswer={(answer) => void client.answerUser(snapshot.ask?.id ?? "", answer)}
           />
         ) : null}
+        <ControllingBar client={client} session={activeSession} />
         <QueueBar
           queued={snapshot.queued !== null && snapshot.queued.session === activeSession ? snapshot.queued.items : []}
           onRemove={(index) => void client.removeQueued(index)}

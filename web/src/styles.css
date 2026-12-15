@@ -791,6 +791,21 @@ pre {
   color: var(--danger);
 }
 
+/* A31: while a grant is live the chat itself says so, with the Stop. */
+.controllingbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 34px;
+  margin: 4px 0;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-radius: 999px;
+  color: var(--danger);
+  font-size: calc(12px * var(--font-scale));
+}
+
 .dock--hidden {
   display: none;
 }

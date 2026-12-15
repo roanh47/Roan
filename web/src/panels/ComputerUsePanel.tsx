@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { minutesLeft, useComputerState } from "../useComputerState.js";
 
 /**
  * Computer use: letting Roan move the mouse and type on this device.
@@ -7,21 +8,7 @@ import type { ChainClient } from "../chain.js";
  * It is off until you allow it, it is allowed for one conversation at a time,
  * and it switches itself off after a few minutes. Stop takes it back at once.
  */
-interface ComputerState {
-  ok?: boolean;
-  available?: boolean;
-  reason?: string | null;
-  allowed?: boolean;
-  expiresAt?: number | null;
-  error?: string;
-}
-
 const DURATIONS: readonly number[] = [5, 10, 30];
-
-function minutesLeft(expiresAt: number | null | undefined, now: number): number {
-  if (typeof expiresAt !== "number") return 0;
-  return Math.max(0, Math.ceil((expiresAt - now) / 60_000));
-}
 
 export function ComputerUsePanel({
   client,
@@ -32,28 +19,7 @@ export function ComputerUsePanel({
   session: string | null;
   sessionTitle: string;
 }): ReactElement {
-  const [state, setState] = useState<ComputerState | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-
-  const ask = useCallback(
-    (kind: "computer_state" | "computer_allow" | "computer_stop", data: Record<string, unknown> = {}): void => {
-      if (session === null) return;
-      void client
-        .request<ComputerState>(kind, { session, ...data })
-        .then((answer) => {
-          setState(answer);
-          setNow(Date.now());
-        })
-        .catch(() => setState({ ok: false, error: "could not reach this device's Roan" }));
-    },
-    [client, session],
-  );
-
-  useEffect(() => {
-    ask("computer_state");
-    const timer = setInterval(() => ask("computer_state"), 15_000);
-    return () => clearInterval(timer);
-  }, [ask]);
+  const { state, now, ask } = useComputerState(client, session);
 
   const allowed = state?.allowed === true;
   const left = minutesLeft(state?.expiresAt, now);

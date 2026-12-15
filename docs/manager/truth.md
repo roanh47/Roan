@@ -236,7 +236,7 @@ Rules of this list:
 | A17 | relayed call re-check | same as T25 | — |
 | A19 | hooks trust gate | same as T64 | — |
 | A20 | hooks screen | none | build screen |
-| A31 | in-chat "Roan is controlling this device" bar | none | build (rule 8) |
+| A31 | in-chat "Roan is controlling this device" bar | built round 5: `web/src/components/ControllingBar.tsx` in the chat dock while this conversation holds a live grant on this device (minutes left + Stop revoking via `computer_stop`), polling shared `web/src/useComputerState.ts` (also the Computer use page); proof `ControllingBar.dom.test.tsx` (3 tests) | real-device grant expiry/feel unverified; on another device no bar (driver unavailable there), by design |
 | A34 | per-device control-socket credential | built round 2: `secrets/control-token` (0600, never synced/logged), required on /ws (401 unauthenticated, 403 foreign origin), delivered by shell/Android/loopback page injection, CLI/SDK read the file; `src/daemon/control-auth.test.ts` | shell/Android delivery unverified on real devices; tailnet browser control now needs the token pasted once |
 | A38 | connector tokens in `secrets/` | fixed round 4: built-in GitHub token in synced `github.json` with a Connections card distinct from the GitHub MCP entry, MCP sign-ins in `mcp/tokens/`, webhook/generation config screens (Integrations), boot migration of legacy `secrets/connectors/*.json` (conflict/malformed reported by name and left; publish before delete; join parks them, rule 10), token files 0600 on env apply, older snapshots never delete a local secret (explicit `null` tombstone removals); `src/daemon/connector-config.test.ts`, `legacy-connectors.test.ts`, `src/env/apply-secrets.test.ts`, `tests/walking-github-token.test.ts` | real-device legacy upgrade and screen feel unverified; hand-deleted token files are best-effort removal only (a peer republishes) |
 | S02 | desktop daemon survives window close | `src-tauri/src/lib.rs:61-68` kills it | decide + implement supervisor |
@@ -850,3 +850,11 @@ Every new setting is synced (rule 9); no new dependency.
   `web/src/update.test.ts` (daemon-reply parsing), `web/src/App.test.tsx`
   (start-up check banner/badge/dismiss + silent-current). A real update
   feed answer remains unverified here.
+
+### Round 5 batch A on `r5-a` (2026-12-15, not yet merged)
+
+- A31 controlling-device bar: in-chat dock bar while a computer-use grant
+  is live on this device, minutes left and a Stop that revokes it; the
+  settings page and the bar share one polling hook. Proof:
+  `web/src/components/ControllingBar.dom.test.tsx` (3 tests). Real-device
+  feel unverified.
