@@ -184,3 +184,101 @@ describe("two nodes over one chain", () => {
     }
   });
 });
+
+describe("partial mesh", () => {
+  it("serves a request once even when it is applied twice", async () => {
+    const h = await harness();
+    try {
+      const event = h.options.store.append("chain-1", {
+        id: randomUUID(),
+        node: "origin",
+        type: "tool_call",
+        data: {
+          delegated: true,
+          requestId: "req-duplicate",
+          from: "origin",
+          target: "executor",
+          tool: "write_file",
+          args: { path: "once.txt", content: "first" },
+        },
+      });
+      assert.equal(await serveDelegation(h.options, event), true);
+      // The same event applied again over a second mesh path, and a
+      // replay after the answer landed: neither runs the write again.
+      assert.equal(await serveDelegation(h.options, event), true);
+      const results = h.options.store
+        .read("chain-1", 1, 100)
+        .filter((entry) => entry.type === "tool_result");
+      assert.equal(results.length, 1);
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it("run_on_node goes through the mesh when the target cannot be dialled", async () => {
+    const { createRunOnNodeTool } = await import("./relay.js");
+    const { decideRoute } = await import("./relay-mesh.js");
+    assert.equal(
+      decideRoute({ targetName: "C", host: "10.0.0.3", port: 1, directReachable: false, meshPeers: ["B"] }).kind,
+      "mesh",
+    );
+    assert.equal(
+      decideRoute({ targetName: "C", host: "10.0.0.3", port: 1, directReachable: false, meshPeers: [] }).kind,
+      "unreachable",
+    );
+    assert.equal(
+      decideRoute({ targetName: "C", host: "", port: 0, directReachable: null, meshPeers: ["B"] }).kind,
+      "mesh",
+    );
+
+    const dirA = await fs.mkdtemp(path.join(os.tmpdir(), "roan-mesh-a-"));
+    const dirC = await fs.mkdtemp(path.join(os.tmpdir(), "roan-mesh-c-"));
+    const store = EventStore.open(":memory:");
+    try {
+      await fs.writeFile(path.join(dirC, "on-c.txt"), "from c\n", "utf8");
+      const optionsA: RelayOptions = {
+        store,
+        chain: "chain-1",
+        node: "node-a",
+        tools: allTools(),
+        cwd: dirA,
+        timeoutMs: 5_000,
+        meshPeers: () => ["node-b"],
+        probeNode: async () => false,
+      };
+      const optionsC: RelayOptions = { ...optionsA, node: "node-c", cwd: dirC };
+      let served = 0;
+      const pump = setInterval(() => {
+        for (const event of store.read("chain-1", served + 1, 100)) {
+          served = Math.max(served, event.seq);
+          void serveDelegation(optionsC, event);
+        }
+      }, 25);
+      try {
+        const tool = createRunOnNodeTool(optionsA, () => [
+          { node: "node-c", name: "C", host: "10.0.0.3", port: 6769, updatedAt: 0 },
+        ]);
+        const output = await tool.run(
+          { node: "C", tool: "read_file", args: { path: "on-c.txt" } },
+          { cwd: dirA },
+        );
+        assert.match(output, /from c/);
+      } finally {
+        clearInterval(pump);
+      }
+      // With no mesh link either, the refusal is up front and plain.
+      const stranded = createRunOnNodeTool(
+        { ...optionsA, meshPeers: () => [] },
+        () => [{ node: "node-c", name: "C", host: "10.0.0.3", port: 6769, updatedAt: 0 }],
+      );
+      await assert.rejects(
+        stranded.run({ node: "C", tool: "read_file", args: { path: "on-c.txt" } }, { cwd: dirA }),
+        /no peer link is up/,
+      );
+    } finally {
+      store.close();
+      await fs.rm(dirA, { recursive: true, force: true });
+      await fs.rm(dirC, { recursive: true, force: true });
+    }
+  });
+});

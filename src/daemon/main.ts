@@ -14,7 +14,7 @@ import { loadSettings } from "./settings.js";
 import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
 import type { SettingsPatch } from "./settings-write.js";
-import { stopPeers } from "./peers.js";
+import { peers as peerList, stopPeers } from "./peers.js";
 import { loadBundledGenerationPlugins } from "../generate/bundled.js";
 import { generationRegistry } from "../generate/runtime.js";
 import { loadGenerateConfig, setGenerateConfigSource } from "../generate/config.js";
@@ -352,6 +352,9 @@ async function main(): Promise<void> {
       fullDisk: ctx.settings.access.fullDisk,
       audit,
       limiter,
+      // Partial mesh: a delegation to a node we cannot dial directly
+      // still rides the chain through any live peer link.
+      meshPeers: () => peerList(),
     };
   };
 

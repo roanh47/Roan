@@ -253,7 +253,7 @@ Rules of this list:
 | S50 | conflict semantics | test skipped `tests/integration/sync-two-nodes.test.ts` | decision (phase 5) |
 | S53 | release channels | none | later |
 | S54 | MCP auto-discovery from other agents | built round 5: `src/mcp/discover.ts` scans Claude Desktop/Code, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Codex (TOML) + workspace `.mcp.json` family on this device; `mcp_discover` frame + Tools page card, import via ordinary `mcp_server_save`; env/headers dropped (noted, never copied); dedupe + already-configured marking; proof `src/mcp/discover.test.ts` (4), `tests/walking-mcp-discover.test.ts` | real third-party configs on Windows/macOS paths unverified; Zed nested command shape not read |
-| S55 | relay for partial mesh | direct only `src/daemon/relay.ts` | later |
+| S55 | relay for partial mesh | built round 5: `run_on_node` no longer refuses on a failed direct probe while any peer link is up — the request rides the chain through the mesh (`src/daemon/relay-mesh.ts` route decision, wired to live `peers()` in main); duplicate application of one request is served once (in-flight claim + already-answered check); `callNode` scan race/batch-skip fixed; proof `src/daemon/relay.test.ts` (8 tests) | three real devices in a partial mesh unverified |
 
 ### 1.4 Deliberate (excluded by the ground rules)
 
@@ -864,3 +864,6 @@ Every new setting is synced (rule 9); no new dependency.
 - MCP auto-discovery scanner: other agents' configs on this device,
   offered in Tools, imported only on tap, secrets never copied. Proof:
   `src/mcp/discover.test.ts` (4), `tests/walking-mcp-discover.test.ts`.
+- Relay partial mesh: chain-carried delegation when the target cannot
+  be dialled directly, serve-once dedupe, result-scan race fixed.
+  Proof: `src/daemon/relay.test.ts` (8 tests).

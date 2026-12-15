@@ -4,6 +4,7 @@ import type { Event } from "../protocol/types.js";
 import type { Tool, ToolContext } from "../types.js";
 import { describeNodes, findNode, type NodeInfo } from "../chain/nodes.js";
 import { probe } from "./discovery.js";
+import { claimRequest, decideRoute, releaseRequest } from "./relay-mesh.js";
 import { guardTool } from "../tools/guard.js";
 import { defaultPolicy, type Policy } from "../tools/policy.js";
 import type { AuditLog } from "../safety/audit-log.js";
@@ -77,6 +78,16 @@ export interface RelayOptions {
   readonly fullDisk?: boolean;
   readonly audit?: AuditLog;
   readonly limiter?: Limiter;
+  /**
+   * Nodes this device currently holds a live peer link to. A partial mesh
+   * (A–B, B–C, no A–C) still carries a delegation: the request is a chain
+   * event, replication is transitive, and the answer comes back the same
+   * way. So a failed direct probe is not a refusal while any mesh link
+   * is up — only a device with no path at all is refused up front.
+   */
+  readonly meshPeers?: () => readonly string[];
+  /** Direct-reachability probe; injectable so tests need no network. */
+  readonly probeNode?: (host: string, port: number) => Promise<boolean>;
 }
 
 /**
@@ -102,6 +113,17 @@ function executorPolicy(options: RelayOptions): Policy {
 }
 
 /** Runs a request that came from another node and answers in the chain. */
+
+function alreadyAnswered(options: RelayOptions, requestId: string): boolean {
+  return options.store
+    .read(options.chain, 1, 100_000)
+    .some((event) => {
+      if (event.type !== "tool_result") return false;
+      const data = event.data as Record<string, unknown> | null;
+      return data !== null && data["requestId"] === requestId;
+    });
+}
+
 export async function serveDelegation(
   options: RelayOptions,
   event: Event,
@@ -109,6 +131,24 @@ export async function serveDelegation(
   const request = delegationFor(event, options.node);
   if (request === null) return false;
   const log = options.log ?? (() => undefined);
+  const claimed = claimRequest(options.store, request.requestId);
+  if (!claimed || alreadyAnswered(options, request.requestId)) {
+    if (claimed) releaseRequest(options.store, request.requestId);
+    log(`relay: ${request.tool} from ${request.from} already served; not running it twice`);
+    return true;
+  }
+  try {
+    return await serveOnce(options, request, log);
+  } finally {
+    releaseRequest(options.store, request.requestId);
+  }
+}
+
+async function serveOnce(
+  options: RelayOptions,
+  request: DelegationRequest,
+  log: (message: string) => void,
+): Promise<boolean> {
 
   const tool = options.tools.find((candidate) => candidate.name === request.tool);
   if (tool === undefined || !DELEGABLE_TOOLS.has(request.tool)) {
@@ -183,7 +223,7 @@ export async function callNode(
   }
 
   const requestId = randomUUID();
-  options.store.append(options.chain, {
+  const sent = options.store.append(options.chain, {
     id: randomUUID(),
     node: options.node,
     type: "tool_call",
@@ -191,15 +231,20 @@ export async function callNode(
   });
 
   const deadline = Date.now() + (options.timeoutMs ?? 120_000);
-  const head = options.store.head(options.chain);
-  let scanned = Math.max(1, head);
+  // Scan from the request itself: a fast executor (or a short mesh path)
+  // can land the answer before the first poll, and starting at the head
+  // read after the append would step over it and wait out the timeout.
+  let scanned = Math.max(0, sent.seq - 1);
 
   while (Date.now() < deadline) {
     await sleep(250);
     const now = options.store.head(options.chain);
-    if (now < scanned) continue;
+    if (now <= scanned) continue;
     const batch = options.store.read(options.chain, scanned + 1, Math.min(now - scanned, 200));
-    scanned = now;
+    // Advance by what was read, not to the head: a busy chain can grow by
+    // more than one batch between polls, and the answer may sit in the
+    // part a jump to the head would skip.
+    scanned += batch.length;
     for (const event of batch) {
       if (event.type !== "tool_result") continue;
       const data = event.data as Record<string, unknown> | null;
@@ -246,14 +291,22 @@ export function createRunOnNodeTool(options: RelayOptions, nodes: () => readonly
         throw new Error(`no machine called "${wanted}" in this chain; known: ${describeNodes(known)}`);
       }
       if (target.node === options.node) throw new Error(`${target.name} is this machine; call the tool directly`);
-      if (target.host.length === 0) {
-        throw new Error(`${target.name} has not announced an address, so it cannot be reached from here`);
-      }
-      // Ask the address before writing anything into the chain: an offline
-      // machine would otherwise leave the turn waiting for minutes.
-      if (!(await probe(target.host, target.port))) {
-        throw new Error(
-          `${target.name} is not reachable at ${target.host}:${String(target.port)} — is it on and is Tailscale up?`,
+      const mesh = options.meshPeers?.() ?? [];
+      const directReachable =
+        target.host.length === 0
+          ? null
+          : await (options.probeNode ?? probe)(target.host, target.port);
+      const route = decideRoute({
+        targetName: target.name,
+        host: target.host,
+        port: target.port,
+        directReachable,
+        meshPeers: mesh,
+      });
+      if (route.kind === "unreachable") throw new Error(route.reason);
+      if (route.kind === "mesh") {
+        options.log?.(
+          `relay: ${target.name} not directly reachable; sending ${tool} through the mesh (${route.via.join(", ")})`,
         );
       }
       return callNode(options, target.node, tool, inner);
