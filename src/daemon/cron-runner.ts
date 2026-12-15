@@ -1,5 +1,4 @@
-import { readFile as readFileAsync, writeFile as writeFileAsync } from "node:fs/promises";
-import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { readSessions } from "../chain/sessions.js";
 import { dueJobs, loadCron, unparseableSchedule } from "../cron/jobs.js";
 import type { DaemonContext } from "./context.js";
@@ -12,34 +11,44 @@ export interface CronDeps {
 
 /** The thirty-second schedule tick. */
 export interface CronRunner {
-  /** Reads the last-run state, runs due jobs now, then ticks every thirty seconds. */
+  /** Runs due jobs now, then ticks every thirty seconds. */
   startCron: () => Promise<void>;
+  /** One tick, for tests and for a caller that owns its own timer. */
+  tickCron: () => Promise<void>;
 }
 
 /**
- * Scheduled turns. The schedule file is part of the agent, the "when did it
- * last run" file is not: every device keeps its own, so a job does not fire
- * twice because two machines are awake.
+ * Scheduled turns. The schedule file is part of the agent and travels with
+ * the chain; so does the record of when a job last fired. A firing is
+ * claimed by appending a `cron_job` event before the turn runs, and every
+ * device folds those claims into its last-run view — so two awake machines
+ * do not both run the 07:30 job. The claim is not a lock: two nodes
+ * partitioned from each other can still both fire, and the chain then shows
+ * both claims honestly instead of hiding one.
  */
 export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner {
-  const cronStatePath = join(ctx.paths.workspace, "cron-state.json");
-  const lastRun = new Map<string, number>();
   let cronTimer: NodeJS.Timeout | null = null;
   /** A bad schedule is reported once, not every thirty seconds. */
   const warnedSchedules = new Set<string>();
 
-  const readCronState = async (): Promise<void> => {
-    try {
-      const raw = await readFileAsync(cronStatePath, "utf8");
-      const parsed = JSON.parse(raw) as Record<string, number>;
-      for (const [id, value] of Object.entries(parsed)) if (typeof value === "number") lastRun.set(id, value);
-    } catch {
-      // no runs yet
+  /** When each job last fired, folded from the chain's claim events. */
+  const lastRunFromChain = (): Map<string, number> => {
+    const lastRun = new Map<string, number>();
+    if (ctx.session === null) return lastRun;
+    const current = ctx.session;
+    for (const event of current.store.read(current.identity.chainId, 1, 100_000)) {
+      if (event.type !== "cron_job") continue;
+      const data = event.data as { jobId?: unknown; firedAt?: unknown } | null;
+      if (typeof data?.jobId !== "string" || typeof data.firedAt !== "number") continue;
+      const known = lastRun.get(data.jobId) ?? 0;
+      if (data.firedAt > known) lastRun.set(data.jobId, data.firedAt);
     }
+    return lastRun;
   };
 
   const tickCron = async (): Promise<void> => {
     if (ctx.session === null) return;
+    const current = ctx.session;
     const jobs = await loadCron(ctx.paths.home);
     if (jobs.length === 0) return;
     // A `schedule` that does not parse is skipped, never rounded to a
@@ -49,11 +58,17 @@ export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner
       warnedSchedules.add(job.id);
       ctx.log(`cron: skipping "${job.title}" — cannot parse schedule "${job.schedule ?? ""}"`);
     }
-    const due = dueJobs(jobs, lastRun, Date.now());
+    const due = dueJobs(jobs, lastRunFromChain(), Date.now());
     for (const job of due) {
-      lastRun.set(job.id, Date.now());
-      await writeFileAsync(cronStatePath, JSON.stringify(Object.fromEntries(lastRun)), "utf8").catch(() => undefined);
-      const existing = readSessions(ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)).sessions.find(
+      // Claim before running: the event is what other awake nodes fold, so
+      // the window where both fire is one replication hop, not a schedule.
+      current.store.append(current.identity.chainId, {
+        id: randomUUID(),
+        node: current.identity.nodeId,
+        type: "cron_job",
+        data: { jobId: job.id, title: job.title, firedAt: Date.now() },
+      });
+      const existing = readSessions(current.store.read(current.identity.chainId, 1, 100_000)).sessions.find(
         (entry) => entry.title === job.title,
       );
       const target = existing?.id ?? deps.startSession(job.title);
@@ -65,7 +80,6 @@ export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner
 
   const startCron = async (): Promise<void> => {
     if (ctx.session === null) return;
-    await readCronState();
     await tickCron().catch((error: unknown) => ctx.log("cron: " + String(error)));
     if (cronTimer !== null) return;
     cronTimer = setInterval(() => {
@@ -74,5 +88,5 @@ export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner
     cronTimer.unref();
   };
 
-  return { startCron };
+  return { startCron, tickCron };
 }

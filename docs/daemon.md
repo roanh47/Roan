@@ -207,7 +207,7 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 | --- | --- | --- |
 | `home` | `~/.Roan` | `ensurePaths`, `migrateLegacyHome` |
 | `secrets` | `~/.Roan/secrets` | `ensurePaths` |
-| `workspace` | `~/.Roan/workspace` | `ensurePaths`; holds `cron-state.json` |
+| `workspace` | `~/.Roan/workspace` | `ensurePaths`; the local workspace |
 | `syncedWorkspace` | `~/.Roan/synced-workspace` | `ensurePaths`; the turn's `cwd` |
 | `state` | `~/.Roan/state` | `ensurePaths`, `migrateStateSplit` |
 | `database` | `~/.Roan/state/chain.db` | `EventStore` — one SQLite file, every chain |
@@ -303,8 +303,8 @@ Three timers keep this device's copy equal to the chain:
 announces the node), `startWorkspaceLoop` (5 s, scan → `workspace` and `blob`
 events for changed files, applies events that arrive), and `startCron` (30 s,
 `dueJobs` from `cron.json`, each job runs as a turn in a conversation named
-after it; `cron-state.json` in `workspace/` is per machine, so two awake
-devices do not both fire).
+after it; a firing is claimed with a `cron_job` chain event before the turn runs,
+so two awake devices fold the same last-run view and do not both fire).
 
 ## 6. Not built yet
 
