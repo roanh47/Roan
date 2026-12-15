@@ -3,9 +3,11 @@
  *
  * The log is a record, not an arbiter: it never decides whether a call is
  * allowed, it remembers what somebody else decided so the choice can be
- * reviewed afterwards. It lives in memory, keeps only the most recent entries
- * and stamps each one with a sequence number, so the trail stays ordered
- * without depending on a clock.
+ * reviewed afterwards. This core keeps the most recent entries in memory and
+ * stamps each with a sequence number and a time; persistence (a local,
+ * unsynced file — a log, exempt under rule 9) is the daemon's wrapper in
+ * `src/daemon/audit-store.ts`, which also restores entries through
+ * `initial` so sequence numbers survive a restart.
  */
 
 /** The three verdicts a tool call can carry. */
@@ -27,6 +29,8 @@ export interface AuditEntryInput {
 export interface AuditEntry {
   /** Monotonic sequence number, starting at 1. */
   readonly seq: number;
+  /** When the decision was recorded, ms since the epoch. */
+  readonly at: number;
   readonly tool: string;
   readonly decision: AuditDecision;
   readonly paths: readonly string[];
@@ -37,6 +41,10 @@ export interface AuditEntry {
 export interface AuditLogOptions {
   /** How many entries to keep; older entries fall off the front. */
   capacity: number;
+  /** Clock, injected by tests. Defaults to Date.now. */
+  now?: () => number;
+  /** Entries restored from disk, oldest first; seq continues after them. */
+  initial?: readonly AuditEntry[];
 }
 
 /** The handle returned by `createAuditLog`. */
@@ -115,6 +123,7 @@ function validateEntry(input: AuditEntryInput): {
 /** Freeze an entry and its path list so no caller can change stored history. */
 function freezeEntry(
   seq: number,
+  at: number,
   tool: string,
   decision: AuditDecision,
   paths: readonly string[],
@@ -122,6 +131,7 @@ function freezeEntry(
 ): AuditEntry {
   return Object.freeze({
     seq,
+    at,
     tool,
     decision,
     paths: Object.freeze([...paths]),
@@ -131,7 +141,7 @@ function freezeEntry(
 
 /** Independent frozen copy of a stored entry. */
 function copyEntry(entry: AuditEntry): AuditEntry {
-  return freezeEntry(entry.seq, entry.tool, entry.decision, entry.paths, entry.reason);
+  return freezeEntry(entry.seq, entry.at, entry.tool, entry.decision, entry.paths, entry.reason);
 }
 
 /** Format one entry as a compact, newline-free line. */
@@ -154,13 +164,16 @@ export function createAuditLog(options: AuditLogOptions): AuditLog {
     throw invalidCapacity(capacity);
   }
 
-  const entries: AuditEntry[] = [];
-  let nextSeq = 1;
+  const now = options.now ?? Date.now;
+  const restored = (options.initial ?? []).slice(-capacity);
+  const entries: AuditEntry[] = restored.map(copyEntry);
+  let nextSeq = (entries[entries.length - 1]?.seq ?? 0) + 1;
 
   function record(input: AuditEntryInput): AuditEntry {
     const valid = validateEntry(input);
     const entry = freezeEntry(
       nextSeq,
+      now(),
       valid.tool,
       valid.decision,
       valid.paths,

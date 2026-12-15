@@ -13,6 +13,8 @@ export interface ConversationProps {
   onCheckpoint: () => void;
   onApprove: (req: string, allow: boolean) => void;
   onEditMessage: (text: string, seq: number) => void;
+  onReadAloud?: (text: string) => void;
+  speakingText?: string | null;
 }
 
 /** The chat itself: the transcript, plus the answer that is still streaming. */
@@ -26,6 +28,8 @@ export function Conversation({
   onCheckpoint,
   onApprove,
   onEditMessage,
+  onReadAloud,
+  speakingText,
 }: ConversationProps): ReactElement {
   return (
     <>
@@ -37,6 +41,8 @@ export function Conversation({
         onCheckpoint={onCheckpoint}
         onApprove={onApprove}
         onEditMessage={onEditMessage}
+        onReadAloud={onReadAloud}
+        speakingText={speakingText}
       />
       {stream !== null &&
       (stream.session === null || stream.session === activeSession) ? (

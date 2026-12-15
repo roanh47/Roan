@@ -4,7 +4,11 @@ import { type AgentContext, type DaemonContext } from "./context.js";
 import { loadSettings } from "./settings.js";
 import { sendDeviceRequest } from "./peers.js";
 import { createDeviceTool } from "../tools/device-tools.js";
-import { createToolSearchTool } from "../tools/tool-search.js";
+import {
+  bindSurface,
+  createDeferredSurface,
+  createToolSearchTool,
+} from "../tools/tool-search.js";
 import { readNodes } from "../chain/nodes.js";
 import { runTurn } from "./turn-runner.js";
 import { createChartTool, createGenerationTool, createGithubTools, createResearchTool, createWebhookTool } from "./integration-tools.js";
@@ -136,10 +140,11 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
 
   // One decision log and one rate limiter for the daemon run, shared by
   // every turn (and, through main, by relayed calls this device executes).
-  // The limit is a runaway-loop ceiling, not a budget: 300 calls a minute
-  // per tool, bursting to 60, is far above a person-paced turn.
+  // The limit is a runaway-loop ceiling, not a budget: the default 300
+  // calls a minute per tool, bursting to 60, is far above a person-paced
+  // turn. The owner can move it in Settings; it applies live (below).
   const audit = deps.audit ?? createAuditLog({ capacity: 500 });
-  const limiter = deps.limiter ?? createLimiter({ perMinute: 300, burst: 60 });
+  const limiter = deps.limiter ?? createLimiter(ctx.settings.toolRateLimit);
   const onAudit = (entry: { seq: number; tool: string; decision: string; reason: string }): void =>
     log(`audit: #${String(entry.seq)} ${entry.tool} ${entry.decision} ${entry.reason}`);
 
@@ -322,7 +327,15 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   const withToolSearch = (
     tools: readonly Tool[],
     guard: (tool: Tool, ask: boolean) => Tool,
-  ): readonly Tool[] => [...tools, guard(createToolSearchTool(() => tools), false)];
+  ): readonly Tool[] => {
+    // Past the defer threshold the search tool is also the loader: deferred
+    // tools travel as name + summary until the model loads their schema.
+    // The guarded copy is bound to the surface so the agent loop finds the
+    // same surface the guard wrapped, instead of building an unguarded one.
+    const surface = createDeferredSurface(tools);
+    if (!surface.active) return [...tools, guard(createToolSearchTool(() => tools), false)];
+    return [...tools, bindSurface(guard(surface.tool, false), surface)];
+  };
 
   /**
    * The tools for one turn. The chain decides what exists: rules turn tools
@@ -333,6 +346,9 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     hooks: HookConfig | null = null,
     hookEnv: Record<string, string> = {},
   ): readonly Tool[] => {
+    // Honour the synced rate-limit setting live: a change made here or on
+    // another device applies from the next turn, no restart.
+    limiter.configure(ctx.settings.toolRateLimit);
     let rules = new Map<string, { enabled: boolean; ask: boolean }>();
     let approved = new Set<string>();
     let fleet: readonly Tool[] = [];

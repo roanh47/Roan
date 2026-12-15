@@ -153,3 +153,49 @@ describe("platform switches", () => {
     await assert.rejects(() => saveSettings(paths, { notifications: "no" } as never), /must be a boolean/);
   });
 });
+
+describe("voice and tool rate limit settings", () => {
+  it("default to voice on with no speech server, and 300/60s burst 60", async () => {
+    const settings = await loadSettings(pathsAt("voice-defaults"));
+    assert.equal(settings.voice.readAloud, true);
+    assert.equal(settings.voice.dictation, true);
+    assert.equal(settings.voice.ttsBaseUrl, "");
+    assert.deepEqual(settings.toolRateLimit, { limit: 300, windowSeconds: 60, burst: 60 });
+  });
+
+  it("round-trip through saveSettings and survive an unrelated patch", async () => {
+    const paths = pathsAt("voice-roundtrip");
+    await saveSettings(paths, {
+      voice: {
+        readAloud: false,
+        dictation: true,
+        ttsBaseUrl: "http://127.0.0.1:8080/v1",
+        ttsModel: "kokoro",
+        ttsVoice: "af_heart",
+        ttsApiKey: "tts-key",
+        sttBaseUrl: "",
+        sttModel: "",
+        sttApiKey: "",
+      },
+      toolRateLimit: { limit: 10, windowSeconds: 30, burst: 3 },
+    });
+    const after = await saveSettings(paths, { model: "another-model" });
+    assert.equal(after.voice.readAloud, false);
+    assert.equal(after.voice.ttsModel, "kokoro");
+    assert.deepEqual(after.toolRateLimit, { limit: 10, windowSeconds: 30, burst: 3 });
+    const reloaded = await loadSettings(paths);
+    assert.equal(reloaded.voice.ttsApiKey, "tts-key");
+    assert.deepEqual(reloaded.toolRateLimit, { limit: 10, windowSeconds: 30, burst: 3 });
+  });
+
+  it("nonsense in the file falls back instead of breaking the daemon", async () => {
+    const paths = pathsAt("voice-nonsense");
+    writeFileSync(
+      paths.configFile,
+      JSON.stringify({ voice: "yes", toolRateLimit: { limit: "many" } }),
+    );
+    const settings = await loadSettings(paths);
+    assert.equal(settings.voice.readAloud, true);
+    assert.deepEqual(settings.toolRateLimit, { limit: 300, windowSeconds: 60, burst: 60 });
+  });
+});

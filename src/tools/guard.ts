@@ -131,7 +131,7 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
         const taken = options.limiter.take(tool.name, (options.now ?? Date.now)());
         if (!taken.ok) {
           const reason =
-            `rate limit for ${tool.name}: ${String(options.limiter.perMinute)} calls per minute, ` +
+            `rate limit for ${tool.name}: ${String(options.limiter.limit)} calls per ${String(options.limiter.windowSeconds)}s, ` +
             `retry in ${String(Math.ceil(taken.waitMs / 1000))}s`;
           record(args, "deny", reason);
           throw new Error(reason);

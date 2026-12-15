@@ -14,6 +14,8 @@ import { GoalsPanel } from "../panels/GoalsPanel.js";
 import { ImportPage } from "./ImportPage.js";
 import { JobsPanel } from "../panels/JobsPanel.js";
 import { LogsPanel } from "../panels/LogsPanel.js";
+import { AuditPanel } from "../panels/AuditPanel.js";
+import { VoicePanel } from "../panels/VoicePanel.js";
 import { MemoryPanel } from "../panels/MemoryPanel.js";
 import { MinisPanel } from "../panels/MinisPanel.js";
 import { ModelRolesPanel } from "../panels/ModelRolesPanel.js";
@@ -42,6 +44,8 @@ export interface SettingsViewProps {
   onOpenModelSheet: () => void;
   logText: string | null;
   onLoadLog: () => void;
+  /** Voice settings changed: the app shell reloads its switches. */
+  onVoiceSaved?: () => void;
 }
 
 /** Settings as a menu: one page at a time, chat stays the app. */
@@ -56,6 +60,7 @@ export function SettingsView({
   onOpenModelSheet,
   logText,
   onLoadLog,
+  onVoiceSaved,
 }: SettingsViewProps): ReactElement {
   return (
     <>
@@ -92,6 +97,10 @@ export function SettingsView({
         <UsagePanel events={snapshot.events} session={activeSession} />
       ) : page === "logs" ? (
         <LogsPanel url={`${window.location.protocol}//${window.location.host}/log`} />
+      ) : page === "audit" ? (
+        <AuditPanel client={client} />
+      ) : page === "voice" ? (
+        <VoicePanel client={client} onSaved={onVoiceSaved} />
       ) : page === "connections" ? (
         <ConnectionsPanel client={client} />
       ) : page === "computer" ? (

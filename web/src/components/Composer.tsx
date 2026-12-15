@@ -110,6 +110,10 @@ interface ComposerProps {
   onRecord?: () => void;
   /** True while a recording is running, so the button can show it. */
   recording?: boolean;
+  /** Why the mic cannot work here, when it cannot. Shown as its title. */
+  micHint?: string;
+  /** Dictated text to append to the draft; the stamp makes it fresh. */
+  appendText?: { text: string; at: number } | null;
   /**
    * Bumped by the app when a *new* conversation opens: the composer takes the
    * focus so the next thing typed lands in the conversation you just started.
@@ -140,7 +144,7 @@ export function mentionPartial(value: string): string | null {
 
 /** What the disabled mic says, and why it says nothing else. */
 export const MIC_UNAVAILABLE_HINT =
-  "Voice input needs a speech-to-text provider; none is set up on this device.";
+  "Dictation is not available here. Turn it on or set up a speech server in Settings → Voice.";
 
 export function Composer({
   disabled,
@@ -153,6 +157,8 @@ export function Composer({
   onPlanModeChange,
   onRecord,
   recording = false,
+  micHint,
+  appendText,
   steerable = false,
   onSteer,
   focusSignal = 0,
@@ -222,6 +228,16 @@ export function Composer({
       setValue(prefill.text);
     }
   }, [prefill?.at]);
+
+  // Dictation appends to the draft instead of replacing what was typed.
+  useEffect(() => {
+    if (appendText !== null && appendText !== undefined && appendText.text.trim().length > 0) {
+      setValue((current) =>
+        current.trim().length === 0 ? appendText.text : `${current.trimEnd()} ${appendText.text}`,
+      );
+      input.current?.focus();
+    }
+  }, [appendText?.at]);
 
   const ready = (value.trim().length > 0 && (!disabled || steerable)) || (image !== null && !disabled);
 
@@ -534,7 +550,7 @@ export function Composer({
         aria-pressed={recording}
         title={
           onRecord === undefined
-            ? MIC_UNAVAILABLE_HINT
+            ? (micHint ?? MIC_UNAVAILABLE_HINT)
             : recording
               ? "Stop recording and transcribe it"
               : "Record a voice message"

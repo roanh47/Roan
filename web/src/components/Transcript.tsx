@@ -21,6 +21,10 @@ interface TranscriptProps {
   onApprove?: (req: string, allow: boolean) => void;
   /** Tap your own words to send them again, changed. */
   onEditMessage?: (text: string, seq: number) => void;
+  /** Read this answer aloud (or stop, when it is the one speaking). */
+  onReadAloud?: (text: string) => void;
+  /** The answer text currently being read aloud, if any. */
+  speakingText?: string | null;
 }
 
 /**
@@ -342,6 +346,8 @@ export function Transcript({
   onCheckpoint,
   onApprove,
   onEditMessage,
+  onReadAloud,
+  speakingText = null,
 }: TranscriptProps): ReactElement {
   const rows = useMemo(() => buildRows(events, node), [events, node]);
   const turn = useMemo(() => openTurn(events), [events]);
@@ -391,6 +397,8 @@ export function Transcript({
               onCheckpoint={onCheckpoint}
               onApprove={onApprove}
               onEditMessage={onEditMessage}
+              onReadAloud={onReadAloud}
+              speakingText={speakingText}
             />
           ))
         )}
@@ -412,6 +420,8 @@ function RowView({
   onCheckpoint,
   onApprove,
   onEditMessage,
+  onReadAloud,
+  speakingText,
 }: {
   row: Row;
   turn: ReturnType<typeof openTurn>;
@@ -419,6 +429,8 @@ function RowView({
   onCheckpoint?: () => void;
   onApprove?: (req: string, allow: boolean) => void;
   onEditMessage?: (text: string, seq: number) => void;
+  onReadAloud?: (text: string) => void;
+  speakingText?: string | null;
 }): ReactElement {
   switch (row.kind) {
     case "user":
@@ -497,6 +509,17 @@ function RowView({
           {row.text.length > 0 ? (
             <div className="answer__actions">
               <CopyChip text={row.text} />
+              {onReadAloud !== undefined ? (
+                <button
+                  type="button"
+                  className="answer__action"
+                  aria-pressed={speakingText === row.text}
+                  title="Read this answer aloud"
+                  onClick={() => onReadAloud(row.text)}
+                >
+                  {speakingText === row.text ? "Stop" : "Read aloud"}
+                </button>
+              ) : null}
               {row.actions && turn === null && onRegenerate !== undefined ? (
                 <button
                   type="button"

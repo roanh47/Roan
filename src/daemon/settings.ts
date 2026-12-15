@@ -3,6 +3,18 @@ import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
 import { NO_AUXILIARY, parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 import { parseRoleModels, type RolePins } from "../providers/roles.js";
+import {
+  DEFAULT_VOICE_SETTINGS,
+  parseVoiceSettings,
+  type VoiceSettings,
+} from "./voice-settings.js";
+import {
+  DEFAULT_TOOL_RATE_LIMIT,
+  parseToolRateLimit,
+  type ToolRateLimitSettings,
+} from "../safety/rate-limit.js";
+
+export type { VoiceSettings, ToolRateLimitSettings };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -76,6 +88,13 @@ export interface Settings {
    * is per machine, the switch is not). A phone has no login to start at.
    */
   readonly autostart: boolean;
+  /** Read-aloud and dictation: switches plus optional speech servers. */
+  readonly voice: VoiceSettings;
+  /**
+   * Per-tool rate limit: `limit` calls per `windowSeconds`, bursting to
+   * `burst`. Synced; the daemon applies it live to the next tool call.
+   */
+  readonly toolRateLimit: ToolRateLimitSettings;
 }
 
 const DEFAULTS: Settings = {
@@ -93,6 +112,8 @@ const DEFAULTS: Settings = {
   computerGrants: {},
   notifications: true,
   autostart: false,
+  voice: DEFAULT_VOICE_SETTINGS,
+  toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -146,6 +167,8 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
       notifications: parsed["notifications"] !== false,
       autostart: parsed["autostart"] === true,
+      voice: parseVoiceSettings(parsed["voice"]),
+      toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
     };
   } catch {
     return DEFAULTS;

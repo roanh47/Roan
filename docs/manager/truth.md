@@ -281,7 +281,46 @@ evidence until this branch merges and is re-audited:
   components deleted (S43 partial, A02), README stale claims corrected.
 - Still unverified: live model, real phone, Windows/macOS, real Tailscale
   peers, real browser CDP, desktop notifications/deep links/autostart,
-  TTS/dictation, deferred tool schemas, Diff component mounting.
+  TTS/dictation, Diff component mounting.
+
+### 1.7 Round 2 batch C on `muse-r2-c` (2026-12-15, not yet merged)
+
+- Deferred tool schemas (T43): past 20 tools only the core set carries a
+  full schema; the rest travel as name + summary and the model loads one
+  through `tool_search {"load": [...]}` before calling it (an unloaded call
+  is refused with that instruction). At or below 20 tools nothing changes.
+  Proof: `src/tools/tool-search.test.ts`, `src/tools/deferred-turn.test.ts`
+  (stub-model turn: load, then call). A real provider accepting a
+  parameter-less stub spec is still unverified.
+- Leftover `recordUsage` deleted: usage/cost accounting is the chain
+  (`turn_end` usage + catalog cost, folded by the Usage screen); the
+  in-memory per-chain store was a second unsynced ledger nobody read, and
+  wiring it would double-count. `src/providers/usage.ts` keeps only the
+  pure per-turn pricing.
+- Rate-limit knob (A24): `toolRateLimit` synced setting (limit/window/
+  burst, default 300/60s/60) with a `tool_rate_limit` frame and a card in
+  Settings → Tools & rules; the daemon re-applies it live before every
+  turn and relayed call. Voice settings (switches + optional speech
+  servers) joined the synced config in the same step. Proof:
+  `src/safety/rate-limit.test.ts`, `src/daemon/settings.test.ts`.
+- Audit log persisted + viewable (A22/T29): decisions append as redacted
+  JSON lines to `workspace/logs/audit.jsonl` (local, never synced — a log
+  under rule 9), rotate at 1 MB keeping 3 files, restore on restart with
+  seq continuing. `audit_list` frame + Settings → Audit panel with
+  verdict/word filters. Proof: `src/daemon/audit-store.test.ts`,
+  `tests/walking-audit.test.ts`, `web/src/panels/AuditPanel.test.tsx`.
+- TTS/dictation wired (C17/C18): Read aloud on assistant messages and the
+  composer mic. A configured OpenAI-compatible speech server is used
+  through daemon frames (`tts_speak`/`stt_transcribe`, registries in
+  `src/voice`/`src/stt`); without one the device's speechSynthesis /
+  SpeechRecognition is the fallback, and unsupported devices say so.
+  Settings → Voice holds the synced toggles and server config; keys are
+  never echoed back. Proof: `src/daemon/voice-frames.test.ts` (mock
+  speech server), `web/src/voice.test.ts` (mocks). Real microphone,
+  speaker, permission prompts and a real speech server are unverified.
+- Voice loop (C19) left unwired on purpose: dictation + read-aloud cover
+  the pieces; a hands-free listen→turn→speak loop needs capture/playback
+  state and barge-in behaviour that only a real device can prove.
 
 ### Round 2 batch A on `muse-r2-a` (2026-12-15, not yet merged)
 

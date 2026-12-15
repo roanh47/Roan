@@ -5,6 +5,11 @@ import type { ChatAdapter } from "./providers/adapter.js";
 import type { EffortLevel } from "./providers/effort.js";
 import { sessionTotal, type TokenUsage } from "./usage.js";
 import { toToolSpecs } from "./tools.js";
+import {
+  createDeferredSurface,
+  surfaceFor,
+  type DeferredSurface,
+} from "./tools/tool-search.js";
 import { compressForOverflow, isContextOverflow } from "./context/overflow.js";
 import { clearOldToolResults } from "./context/tool-clearing.js";
 import { withRetry } from "./providers/retry.js";
@@ -220,12 +225,32 @@ export class Agent {
   private currentModel: string;
   /** Every count the provider disclosed this turn, one entry per request. */
   private readonly usages: TokenUsage[] = [];
+  /**
+   * The deferred-schema view of this turn's tools, when there are enough of
+   * them to defer. The turn runner may have built it (so its `tool_search`
+   * passes the guard); otherwise the loop builds its own, which is how a
+   * Mini Roan gets the same behaviour.
+   */
+  private readonly surface: DeferredSurface | null;
+  /** The tools the loop may actually call: the offered set plus tool_search. */
+  private readonly effectiveTools: Tool[];
 
   constructor(private readonly opts: AgentOptions) {
     this.maxSteps = opts.maxSteps ?? 24;
     this.adapter = buildAdapter(opts.provider);
     this.spare = opts.fallback !== undefined ? buildAdapter(opts.fallback) : null;
     this.currentModel = opts.provider.model;
+    const search = opts.tools.find((tool) => tool.name === "tool_search");
+    const bound = search === undefined ? undefined : surfaceFor(search);
+    const surface = bound ?? createDeferredSurface(opts.tools);
+    this.surface = surface.active ? surface : null;
+    if (this.surface !== null) {
+      this.surface.setOffered(new Set([...opts.tools.map((tool) => tool.name), "tool_search"]));
+      this.effectiveTools =
+        search === undefined ? [...opts.tools, this.surface.tool] : [...opts.tools];
+    } else {
+      this.effectiveTools = opts.tools;
+    }
     this.messages.push({ role: "system", content: opts.systemPrompt });
     if (opts.history) this.messages.push(...normalizeHistory(opts.history));
   }
@@ -262,7 +287,10 @@ export class Agent {
           : userText,
     });
     const emit = this.opts.onEvent ?? (() => {});
-    const specs = toToolSpecs(this.opts.tools);
+    // Recomputed per request below: loading a deferred schema changes the
+    // tool list of the next request, not just the tool_search result.
+    const specsNow = (): unknown[] =>
+      this.surface !== null ? this.surface.specs() : toToolSpecs(this.effectiveTools);
     // The chain already holds the owner's question when the turn starts, so
     // the replayed history may end with the same message this send() just
     // added. That one pair is inherited; naming it keeps the invariant strict
@@ -311,7 +339,7 @@ export class Agent {
         let streamed = false;
         // The grace call is the last request of the turn: it carries no tools,
         // so the model has to answer in words instead of asking for one more.
-        const toolsForCall = atBudget ? [] : specs;
+        const toolsForCall = atBudget ? [] : specsNow();
         const request = (adapter: ChatAdapter) =>
           this.ask(adapter, toolsForCall, emit, () => {
             streamed = true;
@@ -414,12 +442,15 @@ export class Agent {
       }
 
       for (const call of calls) {
-        const tool = this.opts.tools.find((t) => t.name === call.function.name);
+        const tool = this.effectiveTools.find((t) => t.name === call.function.name);
         emit({ type: "tool_start", name: call.function.name, args: call.function.arguments });
 
         let output: string;
         let ok = true;
-        const refused = this.opts.refusedTools?.get(call.function.name);
+        const refused =
+          this.opts.refusedTools?.get(call.function.name) ??
+          this.surface?.gate(call.function.name) ??
+          undefined;
         if (refused !== undefined) {
           // Withheld on purpose: never run it, and say so in words the user
           // can act on instead of feeding back "unknown tool".

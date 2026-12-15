@@ -27,6 +27,7 @@ import { pendingApprovalsBySession, planModeFor, sessionTextBySession, sessionsW
 import { shellPaletteActions } from "./palette.js";
 import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
+import { useVoice } from "./useVoice.js";
 import { useNowTick } from "./useNowTick.js";
 import { useJobsNotice } from "./useJobsNotice.js";
 import { useNotifications } from "./useNotifications.js";
@@ -92,6 +93,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   );
 
   const [notice, setNotice] = useState<string | null>(null);
+  const voice = useVoice(client, snapshot.chain, setNotice);
+  /** Dictated text on its way into the composer draft. */
+  const [dictated, setDictated] = useState<{ text: string; at: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [view, setView] = useState<"chat" | "settings">("chat");
   const [settingsPage, setSettingsPage] = useState<SettingsPage>("menu");
@@ -433,6 +437,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
                   /* the banner keeps its buttons; the next refresh tells the truth */
                 });
             }}
+            onReadAloud={voice.canReadAloud ? voice.toggleReadAloud : undefined}
+            speakingText={voice.speaking}
             onEditMessage={(text, seq) => {
               if (activeSession === null) return;
               setEditing({ session: activeSession, seq });
@@ -451,6 +457,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             onOpenModelSheet={() => setSheetOpen(true)}
             logText={logText}
             onLoadLog={() => void loadLog()}
+            onVoiceSaved={voice.refresh}
           />
         )}
       </main>
@@ -560,6 +567,18 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           steerable={turn !== null && !disabled}
           onSteer={(text) => void client.steer(text)}
           focusSignal={focusSignal}
+          appendText={dictated}
+          recording={voice.recording}
+          onRecord={
+            voice.canDictate
+              ? () => voice.toggleRecord((text) => setDictated({ text, at: Date.now() }))
+              : undefined
+          }
+          micHint={
+            voice.settings.dictation
+              ? "Dictation needs device recognition or a speech server — see Settings → Voice."
+              : "Dictation is turned off in Settings → Voice."
+          }
           commands={commands}
           onCommand={runCommand}
         />

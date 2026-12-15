@@ -9,6 +9,11 @@ import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { isThemeSetting, loadSettings } from "./settings.js";
 import { applyAutostartSetting } from "./login-item.js";
+import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
+import { parseToolRateLimit } from "../safety/rate-limit.js";
+import { recentAuditEntries } from "./audit-store.js";
+import { handleVoiceRequest } from "./voice-frames.js";
+import type { AuditLog } from "../safety/audit-log.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
@@ -102,6 +107,8 @@ export interface ControlDeps
   readonly computerGrants: GrantStore;
   readonly computerDriver: ComputerDriver;
   readonly tools: readonly Tool[];
+  /** This device's decision log, for the Audit screen. Local, never synced. */
+  readonly audit: AuditLog;
 }
 
 /** Everything the one control server calls into: requests and chain actions. */
@@ -157,6 +164,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     computerGrants,
     computerDriver,
     tools,
+    audit,
   } = deps;
 
   /** Set the moment a side question is accepted, before its turn marks itself active. */
@@ -2033,6 +2041,69 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         });
         ctx.control?.broadcast({ t: "append", event });
         reply({ ok: true, session: wanted, enabled: payload.data.enabled });
+        return;
+      }
+      if (kind === "tool_rate_limit") {
+        // The per-tool rate limit knob. Without values it is a question;
+        // with them it is saved, synced, and honoured live from the next
+        // turn (toolsForTurn re-applies the setting to the limiter).
+        if (data["limit"] === undefined && data["windowSeconds"] === undefined && data["burst"] === undefined) {
+          reply({ ok: true, toolRateLimit: ctx.settings.toolRateLimit });
+          return;
+        }
+        const merged = { ...ctx.settings.toolRateLimit };
+        for (const field of ["limit", "windowSeconds", "burst"] as const) {
+          const value = data[field];
+          if (value === undefined) continue;
+          if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+            reply({ ok: false, error: `${field} must be a positive number` });
+            return;
+          }
+          merged[field] = Math.floor(value);
+        }
+        await saveShared({ toolRateLimit: parseToolRateLimit(merged) });
+        reply({ ok: true, toolRateLimit: ctx.settings.toolRateLimit });
+        return;
+      }
+      if (kind === "voice_settings") {
+        // Read-aloud/dictation switches and speech servers. Keys are never
+        // echoed back: the reply carries only whether one is set.
+        if (data["voice"] === undefined) {
+          reply({ ok: true, voice: publicVoiceSettings(ctx.settings.voice) });
+          return;
+        }
+        if (typeof data["voice"] !== "object" || data["voice"] === null || Array.isArray(data["voice"])) {
+          reply({ ok: false, error: "voice must be an object" });
+          return;
+        }
+        const patch = data["voice"] as Record<string, unknown>;
+        const merged: Record<string, unknown> = { ...ctx.settings.voice };
+        for (const [key, value] of Object.entries(patch)) {
+          if (key in merged) merged[key] = value;
+        }
+        await saveShared({ voice: parseVoiceSettings(merged) });
+        reply({ ok: true, voice: publicVoiceSettings(ctx.settings.voice) });
+        return;
+      }
+      if (kind === "audit_list") {
+        // Recent tool decisions on this device, newest first. The log is
+        // local (a log, not chain state), so this answers for this machine
+        // only — which is the point of an audit trail.
+        reply({
+          ok: true,
+          entries: recentAuditEntries(audit, {
+            ...(typeof data["limit"] === "number" ? { limit: data["limit"] } : {}),
+            ...(typeof data["decision"] === "string" && data["decision"].length > 0
+              ? { decision: data["decision"] }
+              : {}),
+            ...(typeof data["query"] === "string" ? { query: data["query"] } : {}),
+          }),
+        });
+        return;
+      }
+      if (kind === "tts_speak" || kind === "stt_transcribe") {
+        const answer = await handleVoiceRequest(kind, data, ctx.settings.voice);
+        reply(answer ?? { ok: false, error: "unknown voice request" });
         return;
       }
       if (kind === "net_probe") {
