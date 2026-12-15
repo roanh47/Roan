@@ -4,6 +4,9 @@ import { WebSocket } from "ws";
 
 import { startControlServer } from "./control.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 /**
  * The app's client opens `/ws` and says hello without a token. That hello used
  * to be answered with 1008 ("peer protocol lives on /peer"), so the daemon
@@ -27,6 +30,7 @@ function state() {
 
 test("a control hello without a token gets hello and state on /ws", async () => {
   const server = await startControlServer({
+    controlToken: CONTROL_TOKEN,
     host: "127.0.0.1",
     port: 0,
     webDist: "/nonexistent",
@@ -42,7 +46,7 @@ test("a control hello without a token gets hello and state on /ws", async () => 
     const url = `ws://127.0.0.1:${String(server.port)}/ws`;
     const frames: { t: string }[] = [];
     await new Promise<void>((resolve, reject) => {
-      const socket = new WebSocket(url);
+      const socket = new WebSocket(url, ["roan-control", CONTROL_TOKEN]);
       const timer = setTimeout(() => {
         reject(new Error("no answer to the control hello"));
       }, 5_000);
@@ -73,6 +77,7 @@ test("a control hello without a token gets hello and state on /ws", async () => 
 
 test("a peer hello with a token is still refused on /ws", async () => {
   const server = await startControlServer({
+    controlToken: CONTROL_TOKEN,
     host: "127.0.0.1",
     port: 0,
     webDist: "/nonexistent",
@@ -87,7 +92,7 @@ test("a peer hello with a token is still refused on /ws", async () => {
   try {
     const url = `ws://127.0.0.1:${String(server.port)}/ws`;
     const code = await new Promise<number>((resolve, reject) => {
-      const socket = new WebSocket(url);
+      const socket = new WebSocket(url, ["roan-control", CONTROL_TOKEN]);
       const timer = setTimeout(() => reject(new Error("socket stayed open")), 5_000);
       socket.on("open", () => socket.send(JSON.stringify({ t: "hello", v: 2, chain: "chain-1", token: "secret" })));
       socket.on("close", (closed) => {

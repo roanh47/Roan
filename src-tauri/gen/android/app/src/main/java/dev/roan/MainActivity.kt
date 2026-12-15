@@ -34,6 +34,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     applyShellTheme()
     watchTheme()
+    pushControlToken()
   }
 
   /**
@@ -119,7 +120,7 @@ class MainActivity : TauriActivity() {
     applyShellTheme()
     // The page is not loaded yet when this view is created; the theme is handed
     // over again once the bundle exists, and once more for slow first paints.
-    webView.postDelayed({ applyShellTheme() }, 800)
+    webView.postDelayed({ applyShellTheme(); pushControlToken() }, 800)
     webView.postDelayed({ applyShellTheme() }, 2_500)
     webView.postDelayed({ applyShellTheme() }, 6_000)
     // The insets go on the view that *holds* the webview, not on the webview
@@ -150,6 +151,31 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     applyShellTheme()
+    pushControlToken()
+  }
+
+  /**
+   * This device's control credential, handed to our own webview: the
+   * daemon refuses the control socket without it. The daemon creates the
+   * file on first start, so this is retried while the app settles, like
+   * the theme. Only a well-formed token is ever embedded in the script.
+   */
+  private fun pushControlToken() {
+    val file = File(filesDir, ".Roan/secrets/control-token")
+    val token = try {
+      if (file.exists()) file.readText().trim() else ""
+    } catch (error: Throwable) {
+      ""
+    }
+    if (!Regex("^[0-9a-f]{64}$").matches(token)) {
+      webViewRef?.postDelayed({ pushControlToken() }, 1_500)
+      return
+    }
+    webViewRef?.evaluateJavascript(
+      "window.__ROAN__={...(window.__ROAN__||{}),controlToken:'" + token + "'};" +
+        "window.dispatchEvent(new CustomEvent('roan-control-token',{detail:{token:'" + token + "'}}));",
+      null,
+    )
   }
 
   override fun onDestroy() {

@@ -18,8 +18,8 @@
  * a test. `chain.ts` is the older, chain-only client; this file is the one the
  * app store builds on.
  *
- * Nothing here leaves the machine: the daemon binds loopback, there is no
- * token, and any local process that can open the port can speak this protocol.
+ * Nothing here leaves the machine: the daemon binds loopback and requires
+ * this device's control credential, presented as a WebSocket subprotocol.
  */
 
 export const DEFAULT_SOCKET_URL = "ws://127.0.0.1:6769/ws";
@@ -177,7 +177,9 @@ export interface AppSocketOptions {
   readonly queueLimit?: number;
   /** How long a control request may wait for its reply once written. */
   readonly requestTimeoutMs?: number;
-  readonly socketFactory?: (url: string) => SocketLike;
+  readonly socketFactory?: (url: string, protocols?: string[]) => SocketLike;
+  /** This device's control credential; without it the daemon refuses. */
+  readonly controlToken?: string | null;
   /** Source of jitter in [0, 1); a fixed value makes the backoff predictable. */
   readonly random?: () => number;
   readonly setTimeoutFn?: (handler: () => void, ms: number) => TimerHandle;
@@ -366,12 +368,12 @@ function normalizeBackoff(
   return { minMs, maxMs, factor: Math.max(1, factor) };
 }
 
-function defaultSocketFactory(url: string): SocketLike {
+function defaultSocketFactory(url: string, protocols?: string[]): SocketLike {
   const Socket = globalThis.WebSocket;
   if (typeof Socket !== "function") {
     throw new Error("no WebSocket implementation in this host");
   }
-  return new Socket(url) as unknown as SocketLike;
+  return new Socket(url, protocols) as unknown as SocketLike;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -401,7 +403,8 @@ export class AppSocket {
   private readonly backoff: { minMs: number; maxMs: number; factor: number } | false;
   private readonly queueLimit: number;
   private readonly requestTimeoutMs: number;
-  private readonly socketFactory: (url: string) => SocketLike;
+  private readonly socketFactory: (url: string, protocols?: string[]) => SocketLike;
+  private readonly controlToken: string | null;
   private readonly random: () => number;
   private readonly setTimer: (handler: () => void, ms: number) => TimerHandle;
   private readonly clearTimer: (handle: TimerHandle) => void;
@@ -423,6 +426,7 @@ export class AppSocket {
     this.queueLimit = Math.max(1, Math.floor(options.queueLimit ?? DEFAULT_QUEUE_LIMIT));
     this.requestTimeoutMs = Math.max(1, options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS);
     this.socketFactory = options.socketFactory ?? defaultSocketFactory;
+    this.controlToken = options.controlToken ?? null;
     this.random = options.random ?? Math.random;
     this.setTimer = options.setTimeoutFn ?? ((handler, ms) => setTimeout(handler, ms));
     this.clearTimer = options.clearTimeoutFn ?? ((handle) => clearTimeout(handle));
@@ -521,7 +525,10 @@ export class AppSocket {
 
     let socket: SocketLike;
     try {
-      socket = this.socketFactory(this.endpoint);
+      socket = this.socketFactory(
+        this.endpoint,
+        this.controlToken !== null ? ["roan-control", this.controlToken] : undefined,
+      );
     } catch (error) {
       this.handlers.error?.(errorMessage(error, "could not open the daemon socket"));
       this.attempts += 1;

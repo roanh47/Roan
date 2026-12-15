@@ -13,7 +13,7 @@
  * console rather than as a JavaScript parse error in the page.
  */
 
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,6 +99,37 @@ export interface WebHandlerOptions {
   readonly dist: string;
   /** The tail of the daemon's own output, served as text/plain at `/log`. */
   readonly log?: () => string;
+  /**
+   * The control credential to hand this request's page, or null to hand
+   * over nothing. The caller decides by address: loopback gets it (the
+   * browser on this device is the app), anyone else gets the page alone
+   * and must present the token they were given. See control-credential.ts.
+   */
+  readonly injectControlToken?: (req: IncomingMessage) => string | null;
+  /** Whether this request may read `/log`. Defaults to everyone. */
+  readonly logAllowed?: (req: IncomingMessage) => boolean;
+}
+
+/**
+ * Whether a browser Origin may open the control socket. No Origin is a
+ * non-browser client (the credential still decides). A browser origin must
+ * be the app itself: the shell's tauri origin, or a page this daemon or a
+ * tailnet device served. Anything else is a website reaching for loopback,
+ * which is exactly what this refuses.
+ */
+export function isAllowedControlOrigin(origin: string | undefined): boolean {
+  if (origin === undefined || origin.length === 0) return true;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol === "tauri:" || url.protocol === "ipc:") return true;
+  const host = url.hostname.toLowerCase();
+  if (host === "tauri.localhost" || host === "localhost") return true;
+  if (host.endsWith(".ts.net")) return true;
+  return isLoopbackAddress(host) || isTailnetAddress(host);
 }
 
 /** What a request resolved to, before anything touches the disk. */
@@ -264,6 +295,10 @@ export function createWebHandler(options: WebHandlerOptions): (req: IncomingMess
       // The log used to be its own port (7413) and its own fetch. Same socket
       // now: one origin, one thing running.
       if (only === "log") {
+        if (options.logAllowed !== undefined && !options.logAllowed(req)) {
+          sendText(res, 403, "the log is only open to this device and its credential\n");
+          return;
+        }
         const text = options.log?.() ?? "";
         sendText(res, 200, text.trim().length === 0 ? "the daemon wrote nothing yet\n" : text);
         return;
@@ -282,6 +317,24 @@ export function createWebHandler(options: WebHandlerOptions): (req: IncomingMess
       if (resolution.kind === "missing") {
         // An asset that is not there is a broken build, not a route: say so.
         sendText(res, 404, "not found\n");
+        return;
+      }
+      const inject = resolution.rel === "index.html" ? (options.injectControlToken?.(req) ?? null) : null;
+      if (inject !== null) {
+        // The page this device serves its own browser carries the control
+        // credential, so the app can speak to its daemon. Only the caller
+        // decides who gets it (loopback); the token is hex, so it needs
+        // no escaping into the script.
+        const html = readFileSync(resolution.path, "utf8");
+        const script = `<script>window.__ROAN__={...(window.__ROAN__||{}),controlToken:"${inject}"}</script>`;
+        const body = html.includes("</head>") ? html.replace("</head>", `${script}</head>`) : script + html;
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": Buffer.byteLength(body),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        });
+        res.end(req.method === "HEAD" ? undefined : body);
         return;
       }
       streamFile(req, res, resolution.path, resolution.rel);

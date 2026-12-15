@@ -192,7 +192,7 @@ Rules of this list:
 | A19 | hooks trust gate | same as T64 | — |
 | A20 | hooks screen | none | build screen |
 | A31 | in-chat "Roan is controlling this device" bar | none | build (rule 8) |
-| A34 | per-device control-socket credential | `src/daemon/control.ts` token check absent | build |
+| A34 | per-device control-socket credential | built round 2: `secrets/control-token` (0600, never synced/logged), required on /ws (401 unauthenticated, 403 foreign origin), delivered by shell/Android/loopback page injection, CLI/SDK read the file; `src/daemon/control-auth.test.ts` | shell/Android delivery unverified on real devices; tailnet browser control now needs the token pasted once |
 | A38 | connector tokens in `secrets/` | `src/connectors/secrets.ts:2` | move to chain env (rule 7/9) |
 | S02 | desktop daemon survives window close | `src-tauri/src/lib.rs:61-68` kills it | decide + implement supervisor |
 | S03 | desktop OS notification when a turn finishes | built round 2: daemon `notify` frame (turn/job/approval/question), synced `notifications` setting, web Notification API + Tauri shell-out (`notify-send`/`osascript`/PowerShell toast); tests `src/daemon/notify.test.ts`, `web/src/notifications.test.ts` | native delivery on real Windows/macOS/Linux desktops |

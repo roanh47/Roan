@@ -78,7 +78,30 @@ pub fn run() {
                 }
             }
             #[cfg(desktop)]
-            spawn_daemon(app)?;
+            {
+                // Ensure the credential before the daemon starts, so shell
+                // and daemon hold the same value from the same file.
+                let control_token = platform::ensure_control_token();
+                spawn_daemon(app)?;
+                // Hand it to our own webview. The page may still be
+                // loading, so say it again shortly; the UI reconnects
+                // with it whenever it lands.
+                if let Some(token) = control_token {
+                    let script = format!(
+                        "window.__ROAN__={{...(window.__ROAN__||{{}}),controlToken:'{token}'}};                         window.dispatchEvent(new CustomEvent('roan-control-token',{{detail:{{token:'{token}'}}}}));"
+                    );
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.eval(&script);
+                        let delayed = window.clone();
+                        std::thread::spawn(move || {
+                            for wait in [800, 2_500] {
+                                std::thread::sleep(std::time::Duration::from_millis(wait));
+                                let _ = delayed.eval(&script);
+                            }
+                        });
+                    }
+                }
+            }
             Ok(())
         });
 

@@ -21,7 +21,7 @@ import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
 import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
-import { NODE, SOCKET_URL } from "./host.js";
+import { CONTROL_TOKEN, NODE, SOCKET_URL, watchControlToken } from "./host.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 import { planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
@@ -39,7 +39,7 @@ import { useGlobalKeys } from "./useGlobalKeys.js";
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
   // The app owns one client; a test may hand in its own with a fake socket.
   const client = useMemo(
-    () => injected ?? new ChainClient({ url: SOCKET_URL, node: NODE }),
+    () => injected ?? new ChainClient({ url: SOCKET_URL, node: NODE, controlToken: CONTROL_TOKEN }),
     [injected],
   );
   const snapshot = useSyncExternalStore(client.subscribe, client.getSnapshot);
@@ -118,6 +118,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const [focusSignal, setFocusSignal] = useState(0);
 
   useShareInbox(client, setShared);
+
+  // The shell may deliver the control credential after the bundle started.
+  useEffect(() => watchControlToken((token) => client.setControlToken(token)), [client]);
 
   const sessionText = useMemo(
     () => sessionTextBySession(snapshot.events, snapshot.sessions),

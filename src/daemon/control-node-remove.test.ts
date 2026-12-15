@@ -9,6 +9,9 @@ import { startControlServer, type ControlServerOptions } from "./control.js";
 import type { DaemonState } from "./control-protocol.js";
 import { removeNode } from "./membership.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 /**
  * The `node_remove` control frame, over the real socket the app uses.
  *
@@ -72,6 +75,7 @@ async function withControl(
   // to hand it the same handle after `startControlServer` resolves.
   let server: Awaited<ReturnType<typeof startControlServer>> | null = null;
   const options: ControlServerOptions = {
+    controlToken: CONTROL_TOKEN,
     port: 0,
     host: "127.0.0.1",
     webDist: MISSING_DIST,
@@ -101,7 +105,7 @@ async function withControl(
 
 function open(url: string): Promise<{ socket: WebSocket; frames: Record<string, unknown>[] }> {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, ["roan-control", CONTROL_TOKEN]);
     const frames: Record<string, unknown>[] = [];
     socket.on("message", (data: unknown) => {
       try {

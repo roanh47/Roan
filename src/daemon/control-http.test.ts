@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { startControlServer } from "./control.js";
 import { isLoopbackAddress, webDistFrom } from "./control-http.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 const INDEX = "<!doctype html><title>roan</title><div id=app>shell</div>";
 const APP_JS = "console.log('roan-asset');";
 
@@ -65,6 +68,7 @@ function rawGet(port: number, path: string): Promise<string> {
 function server(webDist: string): Promise<Awaited<ReturnType<typeof startControlServer>>> {
   return startControlServer({
     port: 0,
+    controlToken: CONTROL_TOKEN,
     host: "127.0.0.1",
     webDist,
     store: () => null,
@@ -164,4 +168,18 @@ test("the bundled Android build has no file URL, and that must not be fatal", ()
 test("a real file URL still points next to the module", () => {
   const resolved = webDistFrom(new URL("file:///opt/roan/dist/daemon/control-http.js"));
   assert.equal(resolved, "/opt/roan/web/dist");
+});
+
+test("the loopback page carries the control credential, assets do not", async () => {
+  const { root, cleanup } = await fixture();
+  const control = await server(root);
+  try {
+    const index = await get(control.port, "/");
+    assert.match(index.body, /controlToken:"test-control-token"/);
+    const asset = await get(control.port, "/assets/app.js");
+    assert.ok(!asset.body.includes("test-control-token"));
+  } finally {
+    await control.close();
+    await cleanup();
+  }
 });

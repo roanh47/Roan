@@ -14,6 +14,9 @@
  * that touches a socket directly.
  */
 
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   connect,
   ControlClientError,
@@ -42,15 +45,33 @@ export interface Link {
   close(): void;
 }
 
-function runtimeSocket(url: string): WebSocketLike {
-  const Ctor = (globalThis as { WebSocket?: new (url: string) => WebSocketLike }).WebSocket;
+function runtimeSocket(url: string, protocols?: string[]): WebSocketLike {
+  const Ctor = (globalThis as {
+    WebSocket?: new (url: string, protocols?: string[]) => WebSocketLike;
+  }).WebSocket;
   if (Ctor === undefined) {
     throw new ControlClientError(
       "this runtime has no global WebSocket (Node 22 or newer ships one)",
       "connect_failed",
     );
   }
-  return new Ctor(url);
+  return new Ctor(url, protocols);
+}
+
+/**
+ * This device's control credential, read from where the daemon keeps it.
+ * The CLI is a same-user local client, so the file is its way in; a
+ * missing file means the daemon has never run here, and the connection
+ * refusal will say so.
+ */
+function localControlToken(): string | undefined {
+  try {
+    const home = process.env["ROAN_HOME"] ?? join(homedir(), ".Roan");
+    const token = readFileSync(join(home, "secrets", "control-token"), "utf8").trim();
+    return token.length > 0 ? token : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -62,12 +83,15 @@ export function openLink(url: string, options: LinkOptions = {}): Link {
   let socket: WebSocketLike | null = null;
   let opened = false;
 
+  const controlToken = localControlToken();
   const client = connect(url, {
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(controlToken !== undefined ? { controlToken } : {}),
     // Built here rather than left to the sdk so `newSession` has the socket;
     // the sdk still owns the handshake, framing and every reply.
-    socket: (target) => {
-      const made = options.socket !== undefined ? options.socket(target) : runtimeSocket(target);
+    socket: (target, protocols) => {
+      const made =
+        options.socket !== undefined ? options.socket(target, protocols) : runtimeSocket(target, protocols);
       socket = made;
       return made;
     },

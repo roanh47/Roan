@@ -9,6 +9,9 @@ import { startControlServer } from "./control.js";
 import { isLoopbackAddress } from "./control-http.js";
 import { PEER_PATH, peers as peerList, startPeers, stopPeers } from "./peers.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 const CHAIN = "conversation";
 const TOKEN = "secret-token";
 const NODE = "node-b";
@@ -32,6 +35,7 @@ async function control(
   const seen: Control = { port: 0, newSessions: [] };
   const server = await startControlServer({
     port: 0,
+    controlToken: CONTROL_TOKEN,
     host: "127.0.0.1",
     webDist: MISSING_DIST,
     store: () => null,
@@ -51,7 +55,7 @@ async function control(
 
 function open(url: string): Promise<{ socket: WebSocket; frames: string[] }> {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, ["roan-control", CONTROL_TOKEN]);
     const frames: string[] = [];
     socket.on("message", (data: unknown) => frames.push(String(data)));
     socket.once("open", () => resolve({ socket, frames }));
@@ -62,7 +66,7 @@ function open(url: string): Promise<{ socket: WebSocket; frames: string[] }> {
 /** Opens, and resolves with the HTTP status the server refused with. */
 function refusal(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url);
+    const socket = new WebSocket(url, ["roan-control", CONTROL_TOKEN]);
     socket.on("error", (error: Error) => {
       const match = /Unexpected server response: (\d{3})/.exec(error.message);
       if (match) resolve(Number(match[1]));

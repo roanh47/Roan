@@ -154,3 +154,69 @@ pub struct DeepLinkState(pub std::sync::Mutex<Option<String>>);
 pub fn take_deep_link(state: tauri::State<'_, DeepLinkState>) -> Option<String> {
     state.0.lock().ok().and_then(|mut guard| guard.take())
 }
+
+/// This device's control credential: `~/.Roan/secrets/control-token`, the
+/// same file the daemon reads. The shell ensures it exists before spawning
+/// the daemon so it can hand the value to its own webview; the daemon
+/// adopts the file that is already there. Per-device identity material:
+/// never synced, never logged.
+#[cfg(desktop)]
+pub fn ensure_control_token() -> Option<String> {
+    let home = std::env::var_os("ROAN_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|dir| dir.join(".Roan")))?;
+    let file = home.join("secrets").join("control-token");
+    if let Ok(existing) = std::fs::read_to_string(&file) {
+        let token = existing.trim();
+        if is_control_token(token) {
+            return Some(token.to_string());
+        }
+    }
+    let token = random_hex(32)?;
+    std::fs::create_dir_all(file.parent()?).ok()?;
+    std::fs::write(&file, format!("{token}\n")).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600));
+    }
+    Some(token)
+}
+
+#[cfg(desktop)]
+fn is_control_token(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+/// Hex from the OS random source, std only: /dev/urandom on Unix,
+/// RtlGenRandom (advapi32) on Windows. No weak fallback: if the OS will
+/// not give randomness, the daemon generates the token and the webview
+/// waits for a reload rather than holding a guessable one.
+#[cfg(desktop)]
+fn random_hex(bytes: usize) -> Option<String> {
+    let mut buffer = vec![0u8; bytes];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom")
+            .ok()?
+            .read_exact(&mut buffer)
+            .ok()?;
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn SystemFunction036(buffer: *mut u8, length: u32) -> u8;
+        }
+        let ok = unsafe { SystemFunction036(buffer.as_mut_ptr(), buffer.len() as u32) };
+        if ok == 0 {
+            return None;
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        return None;
+    }
+    Some(buffer.iter().map(|byte| format!("{byte:02x}")).collect())
+}

@@ -25,7 +25,7 @@ Where the code has no answer, this document says so instead of inventing one.
 | Host | `ROAN_HOST`, default `127.0.0.1` (alias `ROAN_CONTROL_HOST`) | `main.ts` |
 | Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz` | `control-http.ts` |
 | Transport | plain WebSocket text frames, JSON only | `control.ts` |
-| Auth | none — any local process that can open the port can send `append`; non-loopback callers are refused unless `ROAN_ALLOW_REMOTE_CONTROL=1` | `control.ts` |
+| Auth | per-device credential in `secrets/control-token`, presented as WebSocket subprotocol `["roan-control", token]` (or bearer header, or `?control=`); unauthenticated upgrades get 401, foreign browser origins 403; non-loopback callers are also refused unless tailnet or `ROAN_ALLOW_REMOTE_CONTROL=1` | `control.ts`, `control-credential.ts` |
 | TLS | none | — |
 
 One socket carries two protocols, and the server does not distinguish them by
@@ -282,8 +282,10 @@ Named so a client does not wait for them:
   Peer ids come from `state.peers` instead.
 - **A client `hello` is not a request.** `control.ts` has no branch for it
   either; without a `req` it gets no answer at all.
-- **No auth, no TLS, no per-client identity.** Loopback is the security
-  boundary; `ROAN_CONTROL_HOST` widens it on purpose.
+- **No TLS, no per-client identity beyond the device credential.** The
+  control token proves "this device's app", not which window; a same-user
+  process can read the file, so it is not a boundary against the owner's
+  own account (see `docs/security.md`).
 - **No acknowledgement of `append`.** Nothing comes back except the broadcast
   echo of the stored event.
 - **`new_session`, `rename_session`, `leave_chain`, `rename_node`, `checkpoint`

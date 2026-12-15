@@ -1,14 +1,20 @@
 /**
- * The shell (Tauri / Android) injects this before the bundle runs:
- *   window.__ROAN__ = { socket: "ws://127.0.0.1:6769/ws", node: "roan-pc" }
+ * The shell (Tauri / Android) injects this before the bundle runs, or the
+ * daemon injects it into the page it serves this device's browser:
+ *   window.__ROAN__ = { socket: "ws://127.0.0.1:6769/ws", node: "roan-pc",
+ *                       controlToken: "<this device's credential>" }
  *
- * There is no public address and no token here: the daemon listens on loopback
- * on the same device, and the app is the only client. If the daemon moves to a
- * unix socket, the shell proxies it and only this value changes.
+ * The control token is per-device identity material (secrets/control-token
+ * on the daemon): the socket refuses anyone who does not present it. A
+ * tailnet browser is served the page without it; there the owner pastes a
+ * link carrying `?control=…` once, and the value is stripped from the
+ * address and kept for the tab session only — never in local storage,
+ * never synced.
  */
 interface HostBridge {
   socket?: string;
   node?: string;
+  controlToken?: string;
 }
 
 const host = (globalThis as typeof globalThis & { __ROAN__?: HostBridge }).__ROAN__;
@@ -49,3 +55,46 @@ function deviceNode(): string {
 }
 
 export const NODE = deviceNode();
+
+const TOKEN_KEY = "roan.controlToken";
+
+function initialControlToken(): string | null {
+  if (typeof host?.controlToken === "string" && host.controlToken.length > 0) {
+    return host.controlToken;
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const pasted = params.get("control");
+    if (pasted !== null && pasted.length > 0) {
+      sessionStorage.setItem(TOKEN_KEY, pasted);
+      params.delete("control");
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + (query.length > 0 ? `?${query}` : "") + window.location.hash,
+      );
+      return pasted;
+    }
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** This device's control credential, when the shell or page handed it over. */
+export const CONTROL_TOKEN: string | null = initialControlToken();
+
+/**
+ * The shell may hand the credential over after the bundle started (it
+ * reads the file while the daemon is still coming up). Listen for it so
+ * the client can reconnect with it instead of waiting for a reload.
+ */
+export function watchControlToken(onToken: (token: string) => void): () => void {
+  const listener = (event: Event): void => {
+    const detail = (event as CustomEvent<{ token?: unknown }>).detail;
+    if (typeof detail?.token === "string" && detail.token.length > 0) onToken(detail.token);
+  };
+  window.addEventListener("roan-control-token", listener);
+  return () => window.removeEventListener("roan-control-token", listener);
+}

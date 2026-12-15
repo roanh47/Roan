@@ -9,6 +9,9 @@ import { assertConverged, syncBothWays, withTwoNodes } from "../testing/two-node
 import { startControlServer } from "./control.js";
 import { openSession } from "./session-open.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 /**
  * What the daemon does for `new_session`: the id rules, and the event itself.
  *
@@ -205,6 +208,7 @@ test("two new chats over the socket answer with two different ids, and a third a
   let server: Awaited<ReturnType<typeof startControlServer>> | null = null;
   server = await startControlServer({
     port: 0,
+    controlToken: CONTROL_TOKEN,
     host: "127.0.0.1",
     webDist: missingDist,
     store: () => store,
@@ -237,7 +241,7 @@ test("two new chats over the socket answer with two different ids, and a third a
   });
 
   const frames: { t?: string; session?: string }[] = [];
-  const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
+  const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`, ["roan-control", CONTROL_TOKEN]);
   await new Promise<void>((resolve, reject) => {
     socket.on("message", (raw: unknown) => frames.push(JSON.parse(String(raw)) as { t?: string }));
     socket.once("open", () => resolve());
