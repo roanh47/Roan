@@ -564,7 +564,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   ): string | null => {
     if (ctx.session === null) return null;
     const current = ctx.session;
-    return openSession(
+    const opened = openSession(
       current.store,
       current.identity.chainId,
       current.identity.nodeId,
@@ -574,7 +574,12 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         ...(branchOf === undefined ? {} : { branchOf }),
         ...(ephemeral === true ? { ephemeral: true } : {}),
       },
-    ).id;
+    );
+    // A branch the app never hears about is a conversation it cannot open:
+    // the start event and the refreshed drawer go out like a new chat's do.
+    if (opened.event !== null) ctx.control?.broadcast({ t: "append", event: opened.event });
+    ctx.control?.sendState();
+    return opened.id;
   };
 
   /** A new chat from the app: adopt an untouched one, otherwise start one. */
