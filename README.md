@@ -16,7 +16,7 @@ Roan is its own harness. Its inspiration is Hermes Agent.
                      direct, encrypted
 ```
 
-## What is in this branch (0.0.23)
+## What is in this branch (0.1.9)
 
 The branch turns the design into a working node: the daemon (chain, peers,
 discovery, one turn at a time), the desktop and Android shells, plan mode,
@@ -25,11 +25,11 @@ slash commands, the tool guard (risky shell lines always ask, tool hooks),
 the workspace panel, the CLI and the SDK — each wired through the
 daemon or the app, each with tests.
 
-A second set of modules is written and tested but **not yet wired into a turn or
-a screen**: deep research, side questions and message queueing, the safety layer,
-the knowledge store, computer use, image generation, the voice
-loop and speech capture, webhooks and connectors, and the git panel. The
-documents below say per feature which half it is in.
+Deep research, side questions, message queueing, computer use, image
+generation, webhooks, connectors and the git panel are wired through the
+daemon too. What is written but not yet wired, reachable but unproven, or
+missing is listed row by row in `docs/manager/truth.md` — that file is the
+single status list.
 
 Three documents carry the detail:
 
@@ -108,7 +108,7 @@ and `.Roan` is its data.
 | Android | the app's own private storage | `.apk` |
 
 The app contains the window you see and the daemon that does the work. The app
-starts the daemon, and the daemon keeps running when you close the window.
+starts the daemon as a sidecar; on desktop, closing the window stops it.
 
 ### 2. `.Roan`, your data
 
@@ -197,8 +197,8 @@ You open the app, and the first screen offers two things: **create a chain**, or
 Provider and model are picked in the app, from the live models.dev catalog
 (300+ providers); nothing is configured by environment variable.
 
-The daemon that keeps the chain in sync is started by the app and keeps running when
-you close the window.
+The daemon that keeps the chain in sync is started by the app. On Android it
+runs in a foreground service; on desktop it stops when the window closes.
 
 ## Status
 
@@ -207,19 +207,18 @@ you close the window.
 | Core loop, streaming, tools | **working** — `src/agent.ts`, `src/tools.ts` |
 | The chain (events, storage, catch-up) | **working** — SQLite in `~/.Roan/state/`, replication over the peer port |
 | Remote tools between nodes | **working** — `run_on_node` over `tool_req`/`tool_res` |
-| Desktop app (msi/dmg/AppImage) | **working** — Tauri shell, daemon as a sidecar; AppImage proven, macOS dmg not built yet |
+| Desktop app (msi/dmg/AppImage) | **working** — Tauri shell, daemon as a sidecar; all three built by CI; real Windows/macOS launches not proven yet |
 | Phone app (apk) | **working** — daemon in the apk via `libnode`, foreground service; the start on a real phone is not proven yet |
-| Distribution (binaries, npm) | **partial** — CI builds four installers; no published release, no npm package |
+| Distribution (binaries, npm) | **partial** — v0.1.9 published with msi, dmg, AppImage and apk; no npm package |
 
 What each part proves, and what is still open, is in
-[docs/history/goals-progress.md](docs/history/goals-progress.md) and
-[docs/history/feature-groups.md](docs/history/feature-groups.md). Nothing is published yet.
+[docs/manager/truth.md](docs/manager/truth.md).
 
 ## Requirements for the full setup
 
 - Node 22+ on every machine that runs the agent.
 - Tailscale, so the nodes can reach each other anywhere without a relay you operate.
-- Syncthing for `synced-workspace` (on Android: Syncthing-Fork).
+- Nothing else: `synced-workspace` files travel as chain events between nodes.
 
 ## License
 
