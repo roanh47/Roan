@@ -10,6 +10,8 @@ import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "
 import { isThemeSetting, loadSettings } from "./settings.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
+import { recentAuditEntries } from "./audit-store.js";
+import type { AuditLog } from "../safety/audit-log.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
@@ -103,6 +105,8 @@ export interface ControlDeps
   readonly computerGrants: GrantStore;
   readonly computerDriver: ComputerDriver;
   readonly tools: readonly Tool[];
+  /** This device's decision log, for the Audit screen. Local, never synced. */
+  readonly audit: AuditLog;
 }
 
 /** Everything the one control server calls into: requests and chain actions. */
@@ -158,6 +162,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     computerGrants,
     computerDriver,
     tools,
+    audit,
   } = deps;
 
   /** Set the moment a side question is accepted, before its turn marks itself active. */
@@ -2010,6 +2015,22 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         }
         await saveShared({ voice: parseVoiceSettings(merged) });
         reply({ ok: true, voice: publicVoiceSettings(ctx.settings.voice) });
+        return;
+      }
+      if (kind === "audit_list") {
+        // Recent tool decisions on this device, newest first. The log is
+        // local (a log, not chain state), so this answers for this machine
+        // only — which is the point of an audit trail.
+        reply({
+          ok: true,
+          entries: recentAuditEntries(audit, {
+            ...(typeof data["limit"] === "number" ? { limit: data["limit"] } : {}),
+            ...(typeof data["decision"] === "string" && data["decision"].length > 0
+              ? { decision: data["decision"] }
+              : {}),
+            ...(typeof data["query"] === "string" ? { query: data["query"] } : {}),
+          }),
+        });
         return;
       }
       if (kind === "net_probe") {

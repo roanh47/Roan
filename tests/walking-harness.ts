@@ -24,6 +24,10 @@ import { createControlHandlers } from "../src/daemon/requests.js";
 import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
 import { createDaemonState } from "../src/daemon/state.js";
 import { createTurns } from "../src/daemon/turns.js";
+import { auditFilePath, createPersistedAuditLog } from "../src/daemon/audit-store.js";
+import { DEFAULT_VOICE_SETTINGS } from "../src/daemon/voice-settings.js";
+import { DEFAULT_TOOL_RATE_LIMIT } from "../src/safety/rate-limit.js";
+import { saveSettings } from "../src/daemon/settings-write.js";
 import type { Event } from "../src/protocol/types.js";
 import { createStubProvider, type ScriptedResponse, type StubProvider } from "../src/testing/stub-provider.js";
 import { allTools } from "../src/tools.js";
@@ -90,6 +94,8 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
       deviceOnly: false,
       theme: "system",
       computerGrants: {},
+      voice: DEFAULT_VOICE_SETTINGS,
+      toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
     },
     session: {
       identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },
@@ -113,6 +119,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     },
   );
   const computerDriver = unavailableDriver("no display in a walking test");
+  const audit = createPersistedAuditLog({ file: auditFilePath(paths.workspace) });
   const turns = createTurns(ctx, {
     agentContext: { memory, skills, tools, prompt: async () => "You are Roan, in a walking test." },
     memory,
@@ -124,6 +131,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     computerGrants,
     computerDriver,
     ownerPolicy: null,
+    audit,
     relayOptions: () =>
       ctx.session === null
         ? null
@@ -134,7 +142,11 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
   const handlers = createControlHandlers(ctx, {
     ...turns,
     joinCode,
-    saveShared: async () => undefined,
+    // Like main: save to the config file and hold the result live, so a
+    // settings frame's reply and the next turn see the same values.
+    saveShared: async (patch) => {
+      ctx.settings = await saveSettings(paths, patch);
+    },
     // The peer loops are the one part a walking test leaves out: no second
     // device exists here, and every frame under test is local to this node.
     env: { startEnvLoop: async () => undefined, announceNode: () => undefined } as never,
@@ -155,6 +167,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     computerGrants,
     computerDriver,
     tools,
+    audit,
   });
   const server = await startControlServer({
     port: 0,

@@ -42,7 +42,7 @@ import { createWindowsDriver } from "../computer/driver-windows.js";
 import { createMacDriver } from "../computer/driver-macos.js";
 import { unavailableDriver } from "../computer/tool.js";
 import { McpRuntime } from "./mcp-runtime.js";
-import { createAuditLog } from "../safety/audit-log.js";
+import { auditFilePath, createPersistedAuditLog } from "./audit-store.js";
 import { createLimiter } from "../safety/rate-limit.js";
 import { saveSettings } from "./settings-write.js";
 
@@ -143,8 +143,13 @@ async function main(): Promise<void> {
   // File tools may not write the agent home outside its workspaces.
   setAgentHome(paths.home);
   // One decision log and rate limiter for this daemon run, shared by local
-  // turns and by relayed calls this device executes for a peer.
-  const audit = createAuditLog({ capacity: 500 });
+  // turns and by relayed calls this device executes for a peer. The log is
+  // persisted in this device's local workspace — a log, so never synced —
+  // and restored on restart; the Audit screen reads it back.
+  const audit = createPersistedAuditLog({
+    file: auditFilePath(paths.workspace),
+    onError: (message) => log(message),
+  });
   const limiter = createLimiter(ctx.settings.toolRateLimit);
 
   // Everything this device knows before the first token: its own memory files
@@ -385,6 +390,7 @@ async function main(): Promise<void> {
     computerGrants,
     computerDriver,
     tools,
+    audit,
   });
 
   ctx.control = await startControlServer({

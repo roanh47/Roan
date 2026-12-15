@@ -295,6 +295,12 @@ evidence until this branch merges and is re-audited:
   turn and relayed call. Voice settings (switches + optional speech
   servers) joined the synced config in the same step. Proof:
   `src/safety/rate-limit.test.ts`, `src/daemon/settings.test.ts`.
+- Audit log persisted + viewable (A22/T29): decisions append as redacted
+  JSON lines to `workspace/logs/audit.jsonl` (local, never synced — a log
+  under rule 9), rotate at 1 MB keeping 3 files, restore on restart with
+  seq continuing. `audit_list` frame + Settings → Audit panel with
+  verdict/word filters. Proof: `src/daemon/audit-store.test.ts`,
+  `tests/walking-audit.test.ts`, `web/src/panels/AuditPanel.test.tsx`.
 
 ## 2. Superseded documents
 

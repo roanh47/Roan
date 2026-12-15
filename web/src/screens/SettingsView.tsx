@@ -12,6 +12,7 @@ import { GoalsPanel } from "../panels/GoalsPanel.js";
 import { ImportPage } from "./ImportPage.js";
 import { JobsPanel } from "../panels/JobsPanel.js";
 import { LogsPanel } from "../panels/LogsPanel.js";
+import { AuditPanel } from "../panels/AuditPanel.js";
 import { MemoryPanel } from "../panels/MemoryPanel.js";
 import { MinisPanel } from "../panels/MinisPanel.js";
 import { ModelRolesPanel } from "../panels/ModelRolesPanel.js";
@@ -89,6 +90,8 @@ export function SettingsView({
         <UsagePanel events={snapshot.events} session={activeSession} />
       ) : page === "logs" ? (
         <LogsPanel url={`${window.location.protocol}//${window.location.host}/log`} />
+      ) : page === "audit" ? (
+        <AuditPanel client={client} />
       ) : page === "connections" ? (
         <ConnectionsPanel client={client} />
       ) : page === "computer" ? (
