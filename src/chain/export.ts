@@ -11,11 +11,20 @@
  * fresh `seq`, and the target chain decides the chain name. Lines whose event id
  * is already in the file are skipped rather than duplicated (`append` would
  * no-op on them anyway).
+ *
+ * Import is all-or-nothing and version-tolerant in exactly the way the store
+ * is: every line is parsed and validated before anything is written (one
+ * `appendBatch` transaction), an event type token this build does not know
+ * is preserved verbatim rather than refused, and unknown envelope fields
+ * ride along. Refusing or dropping either made a chain a newer device wrote
+ * — and this device happily stored, synced and backed up — unrestorable
+ * from its own verified bundle.
  */
 
 import { readFileSync } from "node:fs";
 import { writeFileAtomicSync } from "./atomic-file.js";
 import {
+  isEventTypeToken,
   StoreError,
   type EventStore,
   type EventType,
@@ -24,54 +33,6 @@ import {
 
 /** Mirrors the store's page cap; larger requests are clamped there anyway. */
 const PAGE_SIZE = 10_000;
-
-/**
- * Every event type the chain can hold, mirroring `store.ts`.
- *
- * A chain may contain any of them — a goal, a permission rule, a file chunk —
- * so import has to accept the whole set; refusing one would make the export it
- * came from unreadable.
- */
-const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
-  "message",
-  "assistant",
-  "tool_call",
-  "tool_result",
-  "error",
-  "turn_start",
-  "turn_end",
-  "env",
-  "session",
-  "session_title",
-  "checkpoint",
-  "workspace",
-  "node",
-  "node_remove",
-  "node_revoke",
-  "invite_create",
-  "invite_revoke",
-  "invite_redeem",
-  "device_credential",
-  "mcp_server",
-  "tool_rule",
-  "tool_approval",
-  "approval_request",
-  "blob",
-  "goal",
-  "goal_update",
-  "memory",
-  "plan_mode",
-  "session_model",
-  "todo",
-  "cron_job",
-  "command",
-  "reasoning",
-  "device_grant",
-  "device_result",
-  "probe",
-  "compaction",
-  "webhook",
-]);
 
 /**
  * Write every event of `chain` to `outPath` as JSONL, oldest first.
@@ -155,12 +116,16 @@ function toNewEvent(value: unknown, lineNumber: number): NewEvent {
   }
 
   const type = record["type"];
-  if (typeof type !== "string" || !EVENT_TYPES.has(type)) {
-    fail(`unknown event type: ${JSON.stringify(type)}`);
+  if (!isEventTypeToken(type)) {
+    fail(`event.type is not a type token: ${JSON.stringify(type)}`);
   }
 
   // `chain` and `seq` are intentionally dropped: the store owns both.
+  // Everything else rides along, known or not — the store preserves
+  // unknown envelope fields, and import must not be the place they die.
+  const { chain: _chain, seq: _seq, ...rest } = record;
   return {
+    ...rest,
     id: id as string,
     node: node as string,
     ts: ts as number,
@@ -195,7 +160,7 @@ export function importChain(
     rawLines.pop();
   }
 
-  let imported = 0;
+  const events: NewEvent[] = [];
   let skipped = 0;
   const seenIds = new Set<string>();
 
@@ -225,10 +190,12 @@ export function importChain(
       continue;
     }
     seenIds.add(event.id);
-
-    store.append(chain, event);
-    imported += 1;
+    events.push(event);
   }
 
-  return { imported, skipped };
+  // One transaction, validated whole by the store before it opens: a bad
+  // event late in the file (or a store bound a line crosses) leaves the
+  // target chain empty, never a partial chain that looks whole.
+  store.appendBatch(chain, events);
+  return { imported: events.length, skipped };
 }

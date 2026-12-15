@@ -243,6 +243,30 @@ Rules of this list:
   (427 at round 8, +23: 14 fuzz/chaos, 9 malformed-render/a11y),
   web build, ownership (808 files), docs check. Not pushed; real
   screen reader unverified.
+- Round 9 batch D on `r9-d` (2026-12-15, backup/restore/migration
+  drills, not yet merged): fixtures from git history — the `007fe88`
+  pre-`extra` database schema with its eight event types, the `2280833`
+  legacy plain-JSONL export, version 1 bundles — upgrade, migrate,
+  bundle and restore whole in temp dirs; version 2 manifests and
+  version 2 events refuse before anything moves; nine partial-bundle
+  breakages (missing chain/config/manifest, truncated chain/manifest,
+  same-size checksum flip, config as directory, duplicate manifest
+  entries, lying counts) refuse with the live chain, identity and
+  config untouched and nothing parked. Drills caught and fixed:
+  `importChain` refused unknown event types and dropped unknown
+  envelope fields (a verified bundle of a newer device's chain was
+  unrestorable) and imported line-by-line, leaving a partial chain on
+  a late bad line — now token-tolerant, field-preserving and
+  all-or-nothing; backup verification now ends with a probe import,
+  so structurally fine but unrestorable chains (out-of-range ts,
+  over-long id, non-token type) fail verification and recovery skips
+  to an older bundle; restore rollback is best-effort per step (one
+  cleanup throw stranded the parked identity); a failed recovery
+  import quarantines its half-recovered database instead of leaving
+  a prefix that reads as healthy next boot; duplicate manifest file
+  entries refuse. Proof: `src/daemon/backup-drills.test.ts` (21).
+  Unverified: restore on Windows with the db open, real-device
+  legacy upgrade, very large chain probe-import cost.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

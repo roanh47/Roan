@@ -104,6 +104,13 @@ export function parseManifest(raw: string, where: string): BackupManifest {
     }
     return { name, bytes, sha256 };
   });
+  const seen = new Set<string>();
+  for (const file of files) {
+    if (seen.has(file.name)) {
+      throw new Error(`backup manifest ${where}: ${file.name} is listed more than once`);
+    }
+    seen.add(file.name);
+  }
   return {
     version: 1,
     kind: "roan-backup",
