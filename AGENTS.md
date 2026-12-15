@@ -36,7 +36,13 @@ even if the tests pass.
    never degrade into a local `list_dir` that answers about the phone's own disk.
    That also means a path implies its machine: `/home/roan/...` belongs to the node
    that owns it. There is one toolset, executed somewhere; a tool that can only ever
-   run on the machine that defined it is not a tool.
+   run on the machine that defined it is not a tool. This is the requirement, not
+   yet the whole implementation: today `run_on_node` (and an addressed
+   `@node:path` mention, fetched over the same relay) is the explicit addressing
+   path, and an ordinary tool call still runs on the node running the turn.
+   Closing that gap is open work (see `docs/manager/truth.md`); do not describe
+   the current state as if every call were already addressed, and do not add a
+   new unaddressed path on the excuse that the old ones exist.
 6. **The core is renderer-agnostic.** `src/agent.ts`, `src/provider.ts`, `src/tools.ts`
    and `src/types.ts` must not import anything that renders. The only way out of the
    core is the `AgentEvent` stream.
@@ -44,7 +50,8 @@ even if the tests pass.
    run a turn on its own, so `config.json` — base URL, model, provider and the API
    key — is part of the env that goes into the chain and every device adopts it. A
    key that is not in the chain means that device cannot answer. What stays local
-   is `secrets/`: the node id and the peer token are per machine, and never travel.
+   is `secrets/`: the node id, the peer token and the per-device control
+   credential are per machine, and never travel.
    Never put a key in a commit, a log line or an error message — a key in a log
    line is a leaked key.
 8. **Everything happens in the app, on a screen.** A feature the owner can
@@ -60,7 +67,7 @@ even if the tests pass.
    rules, permissions and every switch in Settings. A setting changed on the
    phone is changed on the PC and the server.
 
-   Exactly two things are not synced:
+   Exactly two kinds of *user* state are not synced:
    - `~/.Roan/workspace/`, the local workspace folder of one machine;
    - anything outside `~/.Roan`.
 
@@ -68,10 +75,18 @@ even if the tests pass.
    state is synced. Do not keep something "per device" because it seemed safer
    or simpler, and do not store it in a place the chain does not carry. What a
    machine holds only while it runs (a running process, an open socket, a cache,
-   a log) is not state and is not what this rule is about. The id that tells
-   one device from another is how syncing works, not something that is synced;
-   it is the only thing in `secrets/`, and no key, token or sign-in ever goes
-   there.
+   a log) is not state and is not what this rule is about.
+
+   Two folders are the syncing mechanism itself, not user state, and are local
+   for that reason only: `secrets/` (this device's identity, the peer token and
+   the control credential — the things that tell devices apart and prove this
+   device to itself; syncing them would erase the distinction they exist to
+   make) and `state/` (this device's copy of the chain, `state/chain.db`, plus
+   per-device records such as the hooks-trust approval). Nothing the owner sets
+   or saves may live in either. Where the code still keeps owner state there —
+   connector tokens under `secrets/connectors/` are the known case — that is a
+   bug against this rule to fix, not a precedent to copy; no new key, token or
+   sign-in goes there.
 10. **Joining adopts the chain.** When you join a chain, that chain's data becomes
    yours: its sessions, its env, its skills. Your device does not merge its local
    state into the chain and does not push it up. The only way local data becomes
@@ -89,10 +104,12 @@ even if the tests pass.
 ```
 src/types.ts       AgentEvent union, ChatMessage, Tool, ToolContext
 src/tools.ts       read_file, write_file, list_dir, run_shell + path guard
-src/provider.ts    provider adapter re-export (real adapters live in src/providers/)
+src/provider.ts    OpenAI-compatible chat re-export (adapters live in src/providers/)
 src/agent.ts       the loop: model → tool → model, emits AgentEvent
 src/context/prompt.ts  system prompt; src/daemon/settings.ts  settings
-src/daemon/main.ts started by the app; no user-facing command
+src/daemon/main.ts started by the app; the daemon is split across
+                   main.ts (boot), turns.ts, requests.ts, replication.ts,
+                   state.ts and context.ts — main.ts alone is not the daemon
 ```
 
 The core has no renderer: UI code lives in `web/` and the app shell in `src-tauri/`.
@@ -108,7 +125,11 @@ changes, both change in the same commit.
 ```bash
 npm run typecheck   # tsc --noEmit, must be clean
 npm run build       # tsc -p tsconfig.json → dist/
-npm test            # node --test over dist/** (unit); tests/ need --import tsx
+npm test            # node --test over dist/** (unit, after build)
+npx tsx --test tests/*.test.ts             # source/walking suite
+npx tsx --test tests/integration/*.test.ts # integration (1 skipped: conflict semantics)
+npm --prefix web test                      # web suite (vitest)
+npm run ownership   # ownership map check; npm run status prints tree facts
 ```
 
 These are developer tools, not a product interface: nothing here is a command the
@@ -129,7 +150,8 @@ test or a script.
 - No `console.log` in the core. Output is events.
 - One concern per file. When a file passes ~200 lines, split it rather than adding a
   section.
-- New dependency? Ask first. `ws` is the only runtime dependency so far.
+- New dependency? Ask first. `ws` is the only runtime dependency of the daemon
+  so far (the web bundle has its own React/Tauri dependencies in `web/`).
 
 ## Do not
 

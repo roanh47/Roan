@@ -27,7 +27,12 @@ daemon or the app, each with tests.
 
 Deep research, side questions, message queueing, computer use, image
 generation, webhooks, connectors and the git panel are wired through the
-daemon too. What is written but not yet wired, reachable but unproven, or
+daemon too, as are desktop notifications, `roan://` deep links, start-at-login,
+the per-device control credential, deferred tool schemas, the audit screen,
+the tool rate-limit knob, read-aloud/dictation, the hooks and plugins screens,
+the git diff view, edit-and-branch and the conversation tree. Native delivery
+of notifications/deep links/autostart and real-device behaviour are still
+unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the
 single status list.
 
@@ -37,11 +42,12 @@ Three documents carry the detail:
   `control.ts` / `control-protocol.ts` / `main.ts`, plus the SDK's subset.
 - [docs/a2a.md](docs/a2a.md) — why there is no agent-to-agent protocol here, and
   what covers the same need (webhooks, peer replication, read-only connectors).
-- [docs/history/goals-progress.md](docs/history/goals-progress.md) — the ledger: feature by
-  feature, what was built and which proof or test it rests on.
+- [docs/history/goals-progress.md](docs/history/goals-progress.md) — the old
+  ledger, kept as history under a superseded banner; it is not current status.
 
-Per-concept status against every mainstream harness is in
-[docs/history/feature-groups.md](docs/history/feature-groups.md); the reasoning per verdict is
+Per-concept status against every mainstream harness was in
+[docs/history/feature-groups.md](docs/history/feature-groups.md), also
+superseded history; the current list is
 [docs/manager/truth.md](docs/manager/truth.md): one row per claim, with the code or device proof behind it.
 
 ## What it is
@@ -68,8 +74,11 @@ every node; the only thing that is local is the turn, and only while it runs.
 There is no dispatch to a central brain.
 
 **Tools are distributed, sessions are not.** The PC has your project folders, the
-server has your containers, the phone has what it can do itself. A tool call that
-can't run locally becomes a request to a node that can.
+server has your containers, the phone has what it can do itself. A tool call
+addressed to another node (`run_on_node`, an `@node:path` mention) becomes a
+request to that node; an ordinary call still runs where the turn runs — full
+per-call addressing is the design rule (AGENTS.md rule 5), not yet the whole
+implementation.
 
 **One writer per turn.** Only the node running the turn appends events, so the order
 is unambiguous without anyone being in charge. Two nodes can't start a turn at the
@@ -82,7 +91,9 @@ it, once per person.
 **Everything is synced.** Settings, keys, sign-ins, skills and memory are the
 same on every device: connect a service or change a setting once and it holds
 everywhere. Only the local `workspace/` folder, and anything outside `.Roan`,
-belongs to one device.
+belongs to one device; `secrets/` and `state/` are the syncing mechanism
+itself (this device's identity/credentials and its copy of the chain), not
+user state.
 
 ## Where Roan lives on a device
 
@@ -140,8 +151,8 @@ What is in it:
 ├── imported/            conversations brought in from elsewhere
 ├── synced-workspace/    files that should be on every device
 ├── workspace/           this device only: where Roan builds
-├── state/               how syncing works: this device's copy of the chain
-└── secrets/             how syncing works: the id that tells your devices apart
+├── state/               how syncing works: this device's copy of the chain (chain.db)
+└── secrets/             how syncing works: identity, peer token, control credential
 ```
 
 ### What is synced
@@ -158,8 +169,9 @@ Two things are not synced, and that is the whole list:
   belongs to that device.
 
 `state/` and `secrets/` are how the syncing itself works: each device's own copy
-of the chain, and the id that tells your devices apart. Nothing you set or save
-lives there, and you never open them.
+of the chain (`state/chain.db`), and the identity and credentials that tell
+your devices apart. Nothing you set or save is meant to live there, and you
+never open them.
 
 ### The two workspaces
 
@@ -183,10 +195,12 @@ More detail per file is in [docs/storage.md](docs/storage.md).
 ```
 src/types.ts       AgentEvent union, ChatMessage, Tool, ToolContext
 src/tools.ts       read_file, write_file, list_dir, run_shell + path guard
-src/provider.ts    OpenAI-compatible streaming client (SSE + tool calls)
+src/provider.ts    OpenAI-compatible chat re-export (adapters in src/providers/)
 src/agent.ts       the loop: model → tool → model, emits AgentEvent
-src/config.ts      environment variables and the system prompt
-src/daemon/main.ts the daemon the app starts; no user-facing command
+src/daemon/main.ts the daemon the app starts (split across turns.ts,
+                   requests.ts, replication.ts, state.ts, context.ts)
+cli/roan.ts        headless client over the control port (not the product UI)
+sdk/client.ts      typed control-port client
 ```
 
 ## First launch
@@ -195,7 +209,8 @@ You open the app, and the first screen offers two things: **create a chain**, or
 **join one** with a code from a device that already has it.
 
 Provider and model are picked in the app, from the live models.dev catalog
-(300+ providers); nothing is configured by environment variable.
+(with a bundled snapshot as the offline fallback); the app is the normal way
+to configure them, not environment variables.
 
 The daemon that keeps the chain in sync is started by the app. On Android it
 runs in a foreground service; on desktop it stops when the window closes.
@@ -216,7 +231,9 @@ What each part proves, and what is still open, is in
 
 ## Requirements for the full setup
 
-- Node 22+ on every machine that runs the agent.
+- The app itself: the desktop build carries its daemon as a sidecar and the
+  Android build carries it in-process (libnode), so an installed Roan does not
+  ask you to install Node. Running from a checkout needs Node 22+.
 - Tailscale, so the nodes can reach each other anywhere without a relay you operate.
 - Nothing else: `synced-workspace` files travel as chain events between nodes.
 
@@ -226,6 +243,7 @@ MIT.
 
 ## Running it
 
-The quickest way to a Roan you can open is the web UI on one machine:
-`scripts/webui.mjs` serves the bundle and proxies the socket to the daemon.
-See [docs/app/webui.md](docs/app/webui.md).
+The quickest way to a Roan you can open from a checkout is the web UI on one
+machine: the daemon itself serves the built bundle and the control socket on
+one port (`scripts/webui.mjs` is only a compatibility shim that prints the
+URL). See [docs/app/webui.md](docs/app/webui.md).
