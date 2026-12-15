@@ -275,6 +275,19 @@ evidence until this branch merges and is re-audited:
   peers, real browser CDP, desktop notifications/deep links/autostart,
   TTS/dictation, deferred tool schemas, Diff component mounting.
 
+### Round 2 batch A on `muse-r2-a` (2026-12-15, not yet merged)
+
+- Hooks screen (A20, T64 screen half): Settings → Hooks shows the synced
+  `hooks.json` commands, hash and per-device trust state from
+  `hooks_status`, warns that trusting runs them as shell commands on this
+  device, and needs a confirming second tap before `hooks_trust`;
+  `hooks_untrust` stops them here. `web/src/panels/HooksPanel.tsx` +
+  DOM tests against the frame shapes.
+- Plugins screen (T65): Settings → Plugins lists `plugins_list` reports —
+  id, kind, built-in vs home folder, loaded/failed with the loader error —
+  and states plugins run in-process. `web/src/panels/PluginsPanel.tsx` +
+  DOM tests. Plugin host isolation (T66) is unchanged.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).
