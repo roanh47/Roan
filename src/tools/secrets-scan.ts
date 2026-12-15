@@ -228,6 +228,47 @@ function toRelative(root: string, absPath: string): string {
   return path.relative(root, absPath).split(path.sep).join("/");
 }
 
+
+/**
+ * Scan one text (the content about to be written) with the same rules as
+ * the directory scan. Findings carry a redacted preview, never the value,
+ * so a caller can show them to the owner without leaking the secret again.
+ */
+export function scanTextForSecrets(text: string, file = "content"): SecretFinding[] {
+  return scanLines(compileRules(), text, file, Number.POSITIVE_INFINITY).findings;
+}
+
+function scanLines(
+  rules: CompiledRule[],
+  content: string,
+  file: string,
+  maxFindings: number,
+): { findings: SecretFinding[]; truncated: boolean } {
+  const findings: SecretFinding[] = [];
+  const lines = content.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (line === "") continue;
+    for (const rule of rules) {
+      for (const match of line.matchAll(rule.re)) {
+        const value = rule.secretGroup === 0 ? match[0] : match[1] ?? "";
+        if (value === "") continue;
+        if (rule.filter !== undefined && !rule.filter(value)) continue;
+        if (findings.length >= maxFindings) return { findings, truncated: true };
+        const start = (match.index ?? 0) + groupOffset(match, value);
+        findings.push({
+          file,
+          line: index + 1,
+          column: start + 1,
+          kind: rule.kind,
+          preview: redact(value),
+        });
+      }
+    }
+  }
+  return { findings, truncated: false };
+}
+
 /**
  * Scan a directory for suspected secrets. Unreadable, binary and oversized
  * files are counted as `skipped` and never make the scan crash.
@@ -255,7 +296,6 @@ export async function scanForSecrets(
 
   const counters: Counters = { skipped: 0 };
   const files = await collectFiles(absoluteRoot, signal, counters);
-  let stopped = false;
 
   for (const absPath of files) {
     if (signal?.aborted === true) {
@@ -275,34 +315,12 @@ export async function scanForSecrets(
     scanned += 1;
 
     const file = toRelative(absoluteRoot, absPath);
-    const lines = content.split(/\r?\n/);
-    for (let index = 0; index < lines.length; index += 1) {
-      const line = lines[index] ?? "";
-      if (line === "") continue;
-      for (const rule of rules) {
-        for (const match of line.matchAll(rule.re)) {
-          const value = rule.secretGroup === 0 ? match[0] : match[1] ?? "";
-          if (value === "") continue;
-          if (rule.filter !== undefined && !rule.filter(value)) continue;
-          if (findings.length >= maxFindings) {
-            truncated = true;
-            stopped = true;
-            break;
-          }
-          const start = (match.index ?? 0) + groupOffset(match, value);
-          findings.push({
-            file,
-            line: index + 1,
-            column: start + 1,
-            kind: rule.kind,
-            preview: redact(value),
-          });
-        }
-        if (stopped) break;
-      }
-      if (stopped) break;
+    const found = scanLines(rules, content, file, maxFindings - findings.length);
+    findings.push(...found.findings);
+    if (found.truncated) {
+      truncated = true;
+      break;
     }
-    if (stopped) break;
   }
 
   return {

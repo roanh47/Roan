@@ -4,6 +4,10 @@ import type { Event } from "../protocol/types.js";
 import type { Tool, ToolContext } from "../types.js";
 import { describeNodes, findNode, type NodeInfo } from "../chain/nodes.js";
 import { probe } from "./discovery.js";
+import { guardTool } from "../tools/guard.js";
+import { defaultPolicy, type Policy } from "../tools/policy.js";
+import type { AuditLog } from "../safety/audit-log.js";
+import type { Limiter } from "../safety/rate-limit.js";
 
 /**
  * Doing something on another machine — without turning the agent into a remote.
@@ -67,6 +71,34 @@ export interface RelayOptions {
   readonly cwd: string;
   readonly timeoutMs?: number;
   readonly log?: (message: string) => void;
+  /** This device's owner policy, re-checked here on the executor. */
+  readonly policy?: Policy | null;
+  /** This device's full-disk setting, so path checks match local calls. */
+  readonly fullDisk?: boolean;
+  readonly audit?: AuditLog;
+  readonly limiter?: Limiter;
+}
+
+/**
+ * The policy a relayed call is judged by on the machine that executes it.
+ *
+ * Nobody is sitting at this device to answer an approval question, so an
+ * `ask` cannot mean what it means locally. The delegation itself is the
+ * consent for ordinary work — the owner was asked at the origin for
+ * anything dangerous — so `ask` becomes `allow` here, while every hard
+ * refusal survives: a policy `deny`, a path outside the workspace, a
+ * dangerous shell line and secret-looking content are all refused by the
+ * guard (its question is answered "deny" below). A peer that bypasses the
+ * origin's guard therefore gains nothing the origin would have refused.
+ */
+function executorPolicy(options: RelayOptions): Policy {
+  const base = options.policy ?? defaultPolicy(options.cwd, { fullDisk: options.fullDisk === true });
+  const tools: Record<string, Policy["tools"][string]> = {};
+  for (const [name, decision] of Object.entries(base.tools)) {
+    tools[name] = decision === "ask" ? "allow" : decision;
+  }
+  for (const name of DELEGABLE_TOOLS) if (!(name in tools)) tools[name] = "allow";
+  return { ...base, tools, workspace: options.cwd };
 }
 
 /** Runs a request that came from another node and answers in the chain. */
@@ -86,8 +118,19 @@ export async function serveDelegation(
   }
 
   const context: ToolContext = { cwd: options.cwd };
+  // The same guard a local call passes, re-run here: the chain is trusted,
+  // but a request in it is not proof the origin judged it.
+  const guarded = guardTool(tool, {
+    ask: false,
+    askPermission: async () => "deny",
+    policy: executorPolicy(options),
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+    ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
+    onAudit: (entry) =>
+      log(`audit: #${String(entry.seq)} ${entry.tool} ${entry.decision} ${entry.reason} (relayed from ${request.from})`),
+  });
   try {
-    const output = await tool.run(request.args, context);
+    const output = await guarded.run(request.args, context);
     appendResult(options, request, true, output);
     log(`relay: ran ${request.tool} for ${request.from}`);
   } catch (error) {

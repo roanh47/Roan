@@ -1,14 +1,27 @@
 import type { Tool } from "../types.js";
 import { classifyCommand } from "./shell-allowlist.js";
 import { decide, type Policy } from "./policy.js";
+import {
+  auditPaths,
+  markToolOutput,
+  previewFor,
+  secretFindingsFor,
+  secretReason,
+} from "./guard-checks.js";
+import type { AuditDecision, AuditEntry, AuditLog } from "../safety/audit-log.js";
+import type { Limiter } from "../safety/rate-limit.js";
 
 /**
  * The one seam every tool call of a turn passes through.
  *
- * Three things happen here and nowhere else: a dangerous shell line always
- * asks the owner first, a tool the chain marked "ask" asks until an allow is
- * learned, and the `before_tool` / `after_tool` hooks fire around the call.
- * The tool itself stays unaware of all three.
+ * What happens here and nowhere else: the owner's policy decides, a
+ * dangerous shell line always asks, content that looks like a secret asks
+ * before it is written, a tool the chain marked "ask" asks until an allow
+ * is learned, a per-tool rate limit stops a runaway loop, every decision
+ * lands in the audit log, a dry-run preview rides along with the approval
+ * question, web output comes back marked as untrusted data, and the
+ * `before_tool` / `after_tool` hooks fire around the call. The tool itself
+ * stays unaware of all of it.
  */
 
 export type ApprovalAnswer = "allow" | "deny" | "timeout";
@@ -19,11 +32,14 @@ export interface GuardOptions {
   /**
    * Puts the question to the owner. A `reason` marks a one-off question about
    * this exact call: the answer must not be learned for the tool as a whole.
+   * A `preview` is the dry-run description of what the call would do; it is
+   * shown with the question but never changes whether an allow is learned.
    */
   readonly askPermission: (
     tool: string,
     args: Record<string, unknown>,
     reason?: string,
+    preview?: string,
   ) => Promise<ApprovalAnswer>;
   /** Fired right before the tool runs. A failure is the caller's to report. */
   readonly beforeTool?: (tool: string) => Promise<void>;
@@ -34,6 +50,14 @@ export interface GuardOptions {
    * the tool runs; an `ask` puts the file's reason in front of the owner.
    */
   readonly policy?: Policy;
+  /** Structured decision log; one entry per call, whatever was decided. */
+  readonly audit?: AuditLog;
+  /** Called with each audit entry, e.g. to write it to the daemon log. */
+  readonly onAudit?: (entry: AuditEntry) => void;
+  /** Per-tool rate limit; a call over the limit is refused, not queued. */
+  readonly limiter?: Limiter;
+  /** Clock for the limiter; tests pass their own. */
+  readonly now?: () => number;
 }
 
 /**
@@ -71,6 +95,25 @@ async function quiet(work: Promise<void> | undefined): Promise<void> {
 }
 
 export function guardTool(tool: Tool, options: GuardOptions): Tool {
+  const record = (
+    args: Record<string, unknown>,
+    decision: AuditDecision,
+    reason: string,
+  ): void => {
+    if (options.audit === undefined) return;
+    try {
+      const entry = options.audit.record({
+        tool: tool.name,
+        decision,
+        paths: auditPaths(args),
+        reason,
+      });
+      options.onAudit?.(entry);
+    } catch {
+      // The log is a record, never an arbiter: it must not stop a call.
+    }
+  };
+
   return {
     ...tool,
     async run(args, ctx) {
@@ -78,15 +121,47 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
       if (options.policy !== undefined) {
         const verdict = decide(options.policy, tool.name, args);
         if (verdict.decision === "deny") {
+          record(args, "deny", verdict.reason);
           throw new Error(`policy denies ${tool.name}: ${verdict.reason}`);
         }
         if (verdict.decision === "ask") policyReason = verdict.reason;
       }
-      const danger = dangerReason(tool.name, args);
-      if (danger !== null || options.ask || policyReason !== null) {
-        const answer = await options.askPermission(tool.name, args, danger ?? policyReason ?? undefined);
-        if (answer === "timeout") throw new Error("no approval arrived in time");
-        if (answer === "deny") throw new Error("the user refused this tool call");
+      if (options.limiter !== undefined) {
+        const taken = options.limiter.take(tool.name, (options.now ?? Date.now)());
+        if (!taken.ok) {
+          const reason =
+            `rate limit for ${tool.name}: ${String(options.limiter.perMinute)} calls per minute, ` +
+            `retry in ${String(Math.ceil(taken.waitMs / 1000))}s`;
+          record(args, "deny", reason);
+          throw new Error(reason);
+        }
+      }
+      const preview = await previewFor(tool.name, args, ctx.cwd);
+      const secrets = secretFindingsFor(tool.name, args);
+      const reasons = [
+        dangerReason(tool.name, args),
+        policyReason,
+        secrets.length > 0 ? secretReason(secrets) : null,
+      ].filter((reason): reason is string => reason !== null);
+      const reason = reasons.length > 0 ? reasons.join("; ") : undefined;
+      if (reason !== undefined || options.ask) {
+        const answer = await options.askPermission(
+          tool.name,
+          args,
+          reason,
+          preview ?? undefined,
+        );
+        if (answer === "timeout") {
+          record(args, "deny", `no approval arrived in time${reason === undefined ? "" : `: ${reason}`}`);
+          throw new Error("no approval arrived in time");
+        }
+        if (answer === "deny") {
+          record(args, "deny", `the user refused this tool call${reason === undefined ? "" : `: ${reason}`}`);
+          throw new Error("the user refused this tool call");
+        }
+        record(args, "ask", reason ?? preview?.split("\n")[0] ?? "the owner approved this tool call");
+      } else {
+        record(args, "allow", preview?.split("\n")[0] ?? "no confirmation needed");
       }
       await quiet(options.beforeTool?.(tool.name));
       let output: string;
@@ -97,7 +172,7 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
         throw error;
       }
       await quiet(options.afterTool?.(tool.name, true));
-      return output;
+      return markToolOutput(tool.name, args, output);
     },
   };
 }

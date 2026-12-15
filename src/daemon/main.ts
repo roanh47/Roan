@@ -42,6 +42,8 @@ import { createWindowsDriver } from "../computer/driver-windows.js";
 import { createMacDriver } from "../computer/driver-macos.js";
 import { unavailableDriver } from "../computer/tool.js";
 import { McpRuntime } from "./mcp-runtime.js";
+import { createAuditLog } from "../safety/audit-log.js";
+import { createLimiter } from "../safety/rate-limit.js";
 import { saveSettings } from "./settings-write.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
@@ -140,6 +142,10 @@ async function main(): Promise<void> {
   setFullDiskAccess(ctx.settings.access.fullDisk);
   // File tools may not write the agent home outside its workspaces.
   setAgentHome(paths.home);
+  // One decision log and rate limiter for this daemon run, shared by local
+  // turns and by relayed calls this device executes for a peer.
+  const audit = createAuditLog({ capacity: 500 });
+  const limiter = createLimiter({ perMinute: 300, burst: 60 });
 
   // Everything this device knows before the first token: its own memory files
   // and the skills on its own disk. Both are copies, never a fetch from a peer.
@@ -297,6 +303,10 @@ async function main(): Promise<void> {
       tools,
       cwd: paths.syncedWorkspace,
       log: (message) => log(message),
+      policy: ownerPolicy,
+      fullDisk: ctx.settings.access.fullDisk,
+      audit,
+      limiter,
     };
   };
 
@@ -314,6 +324,8 @@ async function main(): Promise<void> {
     computerGrants,
     computerDriver,
     ownerPolicy,
+    audit,
+    limiter,
     relayOptions,
     waitDeviceResult,
   });

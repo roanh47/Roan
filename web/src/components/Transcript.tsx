@@ -62,6 +62,8 @@ type Row =
       req: string;
       tool: string;
       reason: string | null;
+      /** Dry-run preview of what the call would do, when the daemon sent one. */
+      preview: string | null;
       resolved: "allow" | "deny" | null;
     }
   | { kind: "meta"; key: string; text: string };
@@ -270,12 +272,13 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
         break;
       }
       case "approval_request": {
-        const data = event.data as { req?: unknown; tool?: unknown; reason?: unknown } | null | undefined;
+        const data = event.data as { req?: unknown; tool?: unknown; reason?: unknown; preview?: unknown } | null | undefined;
         const req = typeof data?.req === "string" ? data.req : event.id;
         const tool = typeof data?.tool === "string" ? data.tool : "a tool";
         // A reason marks a one-off question about a dangerous call.
         const reason = typeof data?.reason === "string" && data.reason.length > 0 ? data.reason : null;
-        rows.push({ kind: "approval", key: event.id, req, tool, reason, resolved: null });
+        const preview = typeof data?.preview === "string" && data.preview.length > 0 ? data.preview : null;
+        rows.push({ kind: "approval", key: event.id, req, tool, reason, preview, resolved: null });
         break;
       }
       case "tool_approval": {
@@ -443,6 +446,11 @@ function RowView({
                 ? `${row.tool} — approved`
                 : `${row.tool} — denied`}
           </span>
+          {row.preview !== null && row.resolved === null ? (
+            <span className="approval__preview" style={{ display: "block", whiteSpace: "pre-wrap", fontSize: 12, opacity: 0.8 }}>
+              {row.preview}
+            </span>
+          ) : null}
           {row.resolved === null && onApprove !== undefined ? (
             <span className="approval__buttons">
               <button type="button" onClick={() => onApprove(row.req, true)}>

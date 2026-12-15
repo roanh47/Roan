@@ -37,6 +37,8 @@ import { randomUUID as uuid } from "node:crypto";
 import { readFile as readFileAsync } from "node:fs/promises";
 import { runHooks, type HookConfig } from "../hooks/run.js";
 import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
+import { createAuditLog, type AuditLog } from "../safety/audit-log.js";
+import { createLimiter, type Limiter } from "../safety/rate-limit.js";
 import { runMiniRoan } from "./mini.js";
 import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
 import { condense } from "../context/condense.js";
@@ -68,6 +70,9 @@ export interface TurnsDeps {
   ownerPolicy: Policy | null;
   /** The relay's options for `run_on_node`; null before a chain exists. */
   relayOptions: () => RelayOptions | null;
+  /** Shared decision log and rate limiter; main shares them with the relay. */
+  audit?: AuditLog;
+  limiter?: Limiter;
   /** Waits for a result that arrives on the chain from another device. */
   waitDeviceResult: (node: string, command: string, timeoutMs: number) => Promise<string>;
 }
@@ -123,6 +128,15 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     waitDeviceResult,
   } = deps;
 
+  // One decision log and one rate limiter for the daemon run, shared by
+  // every turn (and, through main, by relayed calls this device executes).
+  // The limit is a runaway-loop ceiling, not a budget: 300 calls a minute
+  // per tool, bursting to 60, is far above a person-paced turn.
+  const audit = deps.audit ?? createAuditLog({ capacity: 500 });
+  const limiter = deps.limiter ?? createLimiter({ perMinute: 300, burst: 60 });
+  const onAudit = (entry: { seq: number; tool: string; decision: string; reason: string }): void =>
+    log(`audit: #${String(entry.seq)} ${entry.tool} ${entry.decision} ${entry.reason}`);
+
   /** Messages typed while a turn runs: one queue per conversation, FIFO. */
   const queues = new Map<string, MessageQueue>();
   /** Questions the owner has not answered yet, keyed by request id. */
@@ -173,6 +187,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     tool: string,
     args: Record<string, unknown>,
     reason?: string,
+    preview?: string,
   ): Promise<ApprovalAnswer> => {
     if (ctx.session === null) return Promise.resolve("deny");
     const current = ctx.session;
@@ -181,7 +196,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       id: uuid(),
       node: current.identity.nodeId,
       type: "approval_request",
-      data: { req, tool, args, ...(reason !== undefined ? { reason, once: true } : {}) },
+      data: { req, tool, args, ...(reason !== undefined ? { reason, once: true } : {}), ...(preview !== undefined ? { preview } : {}) },
     });
     ctx.control?.broadcast({ t: "append", event: request });
     return new Promise((resolve) => {
@@ -264,10 +279,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     });
 
   /** Find a tool by purpose among the tools this turn actually has. */
-  const withToolSearch = (tools: readonly Tool[]): readonly Tool[] => [
-    ...tools,
-    createToolSearchTool(() => tools),
-  ];
+  const withToolSearch = (
+    tools: readonly Tool[],
+    guard: (tool: Tool, ask: boolean) => Tool,
+  ): readonly Tool[] => [...tools, guard(createToolSearchTool(() => tools), false)];
 
   /**
    * The tools for one turn. The chain decides what exists: rules turn tools
@@ -306,41 +321,47 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // An owner policy file narrows that further; a tool it does not name keeps
     // the chain's rules (so MCP and plugin tools are not denied by omission).
     const around = toolHooks(hooks, hookEnv);
-    const gatedPolicy =
-      ownerPolicy === null
-        ? undefined
-        : (() => {
-            const tools = { ...ownerPolicy.tools };
-            for (const tool of visible) if (!(tool.name in tools)) tools[tool.name] = "allow";
-            return { ...ownerPolicy, tools };
-          })();
-    const gated = visible.map((tool) => {
-      const rule = rules.get(tool.name);
-      const ask = rule !== undefined && rule.ask && !approved.has(tool.name);
+    // A tool the policy file does not name keeps the chain's rules instead
+    // of being denied by omission (MCP and plugin tools especially).
+    const policyFor = (name: string): Policy | undefined => {
+      if (ownerPolicy === null) return undefined;
+      if (name in ownerPolicy.tools) return ownerPolicy;
+      return { ...ownerPolicy, tools: { ...ownerPolicy.tools, [name]: "allow" } };
+    };
+    const guarded = (tool: Tool, ask: boolean): Tool => {
+      const policy = policyFor(tool.name);
       return guardTool(tool, {
         ask,
         askPermission,
         ...around,
-        ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }),
+        audit,
+        limiter,
+        onAudit,
+        ...(policy === undefined ? {} : { policy }),
       });
+    };
+    const gated = visible.map((tool) => {
+      const rule = rules.get(tool.name);
+      const ask = rule !== undefined && rule.ask && !approved.has(tool.name);
+      return guarded(tool, ask);
     });
     const relayNow = relayOptions();
-    if (relayNow === null) return withToolSearch(gated);
-    const every: Tool[] = [
+    if (relayNow === null) return withToolSearch(gated, guarded);
+    const everyRaw: Tool[] = [
       ...gated,
       // Guarded like the rest: a risky shell line for another device asks
       // here first, because here is where the owner can answer.
-      guardTool(
+      guarded(
         createRunOnNodeTool(relayNow, () => {
           if (ctx.session === null) return [];
           const current = ctx.session;
           return readNodes(current.store.read(current.identity.chainId, 1, 100_000));
         }),
-        { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
+        false,
       ),
       // Computer use: mouse and keyboard of this device, only for a
       // conversation the owner allowed, and only for a few minutes.
-      guardTool(
+      guarded(
         createComputerTool({
           session: () => hookEnv["ROAN_SESSION"] ?? "",
           grants: computerGrants,
@@ -367,7 +388,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
             return typeof answer.message.content === "string" ? answer.message.content : "";
           },
         }),
-        { ask: false, askPermission, ...around, ...(gatedPolicy === undefined ? {} : { policy: gatedPolicy }) },
+        false,
       ),
       // Deep research, image generation, charts and signed webhooks: modules
       // that existed with no door.
@@ -448,70 +469,82 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         },
       }),
     ];
+    // The tail of that list (research, github, webhook, recall, ...) used
+    // to bypass the guard entirely; it passes the same policy, audit log
+    // and rate limit now. The head is already guarded and must not be
+    // wrapped twice, or the owner would be asked twice.
+    const alreadyGuarded = gated.length + 2;
+    const every = everyRaw.map((tool, index) => (index < alreadyGuarded ? tool : guarded(tool, false)));
     const shared = every.filter((tool) => !unusable.has(tool.name));
-    return withToolSearch([
-      ...shared,
-      {
-        name: "delegate",
-        description:
-          "Hand a self-contained task to a Mini Roan: yourself, with the same skills, memory and tools, " +
-          "in a context of its own. Only its summary comes back. " +
-          "Use it for work that would flood this conversation.",
-        parameters: {
-          type: "object",
-          properties: {
-            task: { type: "string", description: "What the Mini Roan must do, complete enough to stand alone" },
-            cwd: { type: "string", description: "Folder to work in; the workspace by default" },
-            background: {
-              type: "boolean",
-              description:
-                "True to let it work while you carry on: you get its number now and its summary at the start of a later turn. Start several this way for work that can be done side by side.",
+    return withToolSearch(
+      [
+        ...shared,
+        guarded(
+          {
+            name: "delegate",
+            description:
+              "Hand a self-contained task to a Mini Roan: yourself, with the same skills, memory and tools, " +
+              "in a context of its own. Only its summary comes back. " +
+              "Use it for work that would flood this conversation.",
+            parameters: {
+              type: "object",
+              properties: {
+                task: { type: "string", description: "What the Mini Roan must do, complete enough to stand alone" },
+                cwd: { type: "string", description: "Folder to work in; the workspace by default" },
+                background: {
+                  type: "boolean",
+                  description:
+                    "True to let it work while you carry on: you get its number now and its summary at the start of a later turn. Start several this way for work that can be done side by side.",
+                },
+              },
+              required: ["task"],
+            },
+            async run(args, toolCtx) {
+              const task = String(args["task"] ?? "").trim();
+              if (task.length === 0) throw new Error("task is required");
+              const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
+              const background = args["background"] === true;
+              // A Mini Roan may run on a model of its own; empty means the main one.
+              const provider = (await auxProvider("mini")) ?? {
+                baseUrl: ctx.settings.baseUrl,
+                apiKey: ctx.settings.apiKey,
+                model: ctx.settings.model,
+                providerId: ctx.settings.provider,
+              };
+              const systemPrompt = await agentContext.prompt();
+              // Roan's own loop: the Mini Roan is the same agent and passes the
+              // same guard, in a context nobody else reads. It is registered
+              // either way, so the owner can watch it work and stop it.
+              const started = minis.start(task, background, (handle) => {
+                // Waited for, it also stops when the turn that asked is stopped;
+                // one in the background outlives the turn on purpose.
+                if (!background) {
+                  toolCtx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
+                }
+                return runMiniRoan(
+                  {
+                    provider,
+                    systemPrompt,
+                    tools: shared,
+                    cwd: dir,
+                    effort: ctx.settings.effort,
+                    signal: handle.signal,
+                    onActivity: handle.note,
+                  },
+                  task,
+                );
+              });
+              if (background) {
+                return `Mini Roan ${String(started.id)} is working on it in the background; its summary arrives at the start of a later turn`;
+              }
+              return await started.finished;
             },
           },
-          required: ["task"],
-        },
-        async run(args, toolCtx) {
-          const task = String(args["task"] ?? "").trim();
-          if (task.length === 0) throw new Error("task is required");
-          const dir = typeof args["cwd"] === "string" ? args["cwd"] : paths.syncedWorkspace;
-          const background = args["background"] === true;
-          // A Mini Roan may run on a model of its own; empty means the main one.
-          const provider = (await auxProvider("mini")) ?? {
-            baseUrl: ctx.settings.baseUrl,
-            apiKey: ctx.settings.apiKey,
-            model: ctx.settings.model,
-            providerId: ctx.settings.provider,
-          };
-          const systemPrompt = await agentContext.prompt();
-          // Roan's own loop: the Mini Roan is the same agent and passes the
-          // same guard, in a context nobody else reads. It is registered
-          // either way, so the owner can watch it work and stop it.
-          const started = minis.start(task, background, (handle) => {
-            // Waited for, it also stops when the turn that asked is stopped;
-            // one in the background outlives the turn on purpose.
-            if (!background) {
-              toolCtx.signal?.addEventListener("abort", () => minis.stop(started.id), { once: true });
-            }
-            return runMiniRoan(
-              {
-                provider,
-                systemPrompt,
-                tools: shared,
-                cwd: dir,
-                effort: ctx.settings.effort,
-                signal: handle.signal,
-                onActivity: handle.note,
-              },
-              task,
-            );
-          });
-          if (background) {
-            return `Mini Roan ${String(started.id)} is working on it in the background; its summary arrives at the start of a later turn`;
-          }
-          return await started.finished;
-        },
-      },
-    ]);
+          false,
+        ),
+      ],
+      guarded,
+    );
   };
 
   /**
