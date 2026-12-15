@@ -39,7 +39,8 @@ export function EffortPicker({
           aria-pressed={effort === level}
           onClick={() => onPick(level)}
           style={{
-            padding: "5px 12px",
+            padding: "8px 14px",
+            minHeight: 36,
             border: "1px solid var(--line-soft)",
             borderRadius: 999,
             background:

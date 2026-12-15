@@ -3417,3 +3417,133 @@ pre {
   font-weight: 600;
   font-size: calc(13.5px * var(--font-scale));
 }
+
+/* ------------------------------------------------- accessibility (round 6) */
+
+/* One disabled language everywhere: before, only a handful of classes
+   dimmed, so most disabled buttons looked pressable and kept the pointer
+   cursor. Opacity (not colour) so every variant dims the same way. */
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}
+button:disabled {
+  opacity: 0.5;
+}
+
+/* Hover feedback for pointer devices: the stylesheet had two :hover
+   rules in total, so desktop rows and buttons gave no sign they were
+   live. An inset wash works over any background a class already set;
+   scrims are excluded or the whole screen would tint. */
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled):not(.sheet__scrim):not(.rail__scrim):hover {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--fg) 7%, transparent);
+  }
+}
+
+/* Touch targets: several controls sat under the 24px WCAG AA floor
+   (attachment remove buttons at 18px) and most icon buttons under the
+   44px platform guideline. Where the visual size is part of the design,
+   the hit area grows invisibly instead of the drawing. */
+.composer__chip button {
+  position: relative;
+}
+.composer__photo button::after,
+.composer__chip button::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 999px;
+}
+.composer__send,
+.composer__plus,
+.composer__mic,
+.composer__think,
+.titlebar__menu,
+.titlebar__railtoggle,
+.sheet__close,
+.rail__edit,
+.todo__remove {
+  position: relative;
+}
+.composer__send::after,
+.composer__plus::after,
+.composer__mic::after,
+.composer__think::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+}
+.titlebar__menu::after,
+.titlebar__railtoggle::after,
+.sheet__close::after,
+.rail__edit::after,
+.todo__remove::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+}
+.answer__action {
+  min-height: 32px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.todo__check {
+  width: 32px;
+  height: 32px;
+}
+.explorer__crumbstep {
+  min-height: 32px;
+  padding: 6px 6px;
+}
+.connbanner__close {
+  min-width: 36px;
+  min-height: 36px;
+}
+.rail__archivetoggle {
+  min-height: 36px;
+}
+
+/* The composer field opts out of the outline; its ring is the focus sign,
+   so make it unmissable rather than a one-step border colour change. */
+.composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Windows forced-colours (high contrast) mode: keep the focus ring and
+   the meaning-carrying colours (accent swatches, chart series) instead
+   of letting the palette flatten them. */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .appearance__swatch,
+  .chart__svg {
+    forced-color-adjust: none;
+  }
+}
+
+/* Small screens and large text: rows wrap instead of squeezing their
+   labels off the edge, and the title bar keeps room for its title. */
+@media (max-width: 480px) {
+  .titlebar {
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .titlebar__model {
+    max-width: 22vw;
+  }
+  .panel__item,
+  .panel__row {
+    flex-wrap: wrap;
+  }
+  .panel__actions {
+    flex-wrap: wrap;
+  }
+}

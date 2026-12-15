@@ -1017,3 +1017,16 @@ remain unverified throughout.
   is the page `h1` (panels were orphan `h2`s) and `<main>` names the
   settings page instead of always "Conversation". Proof:
   `web/src/components/a11y.dom.test.tsx`.
+- States, targets, small screens: disabled was styled on a handful of
+  classes only and hover on two rules in the whole sheet; both are now
+  one global language (dim + not-allowed; inset wash on hover-capable
+  pointers, scrims excluded). Attachment remove buttons were 18px —
+  under the 24px WCAG AA floor — and most icon buttons under 44px; hit
+  areas now grow invisibly where the visual size is the design, and
+  answer actions, todo checks, breadcrumbs, banner close, queue remove
+  and effort pills grew for real. Composer focus ring strengthened;
+  forced-colours mode keeps the focus ring, swatches and chart series;
+  ≤480px rows wrap and the title bar keeps room for its title. Reduced
+  motion was already global (animations, transitions, scroll, drawer)
+  and is unchanged. Proof: stylesheet section "accessibility (round 6)";
+  layout on a real small screen remains unverified.

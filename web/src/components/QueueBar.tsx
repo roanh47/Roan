@@ -72,6 +72,8 @@ const TEXT: CSSProperties = {
 const REMOVE: CSSProperties = {
   flex: "none",
   padding: "0 4px",
+  minWidth: 32,
+  minHeight: 32,
   border: "none",
   background: "transparent",
   color: "var(--faint)",
