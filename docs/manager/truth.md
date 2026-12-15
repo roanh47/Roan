@@ -153,6 +153,36 @@ Rules of this list:
   live model/providers, real school network. Residual risks: legacy
   shared-token migration window, simultaneous invite redemption race,
   revocation cannot unshare history already held.
+- Round 8 batch C on `r8-c` (2026-12-15, classmate simulation):
+  `tests/integration/classmate.test.ts` walks one school day through two
+  real daemon processes (fresh laptop + phone homes, stub model, distinct
+  loopback aliases standing in for tailnet addresses, discovery off):
+  create chain + model config on the laptop, invite-join the phone
+  (config and key travelled, roster both ways), laptop off while the
+  phone answers a class turn alone, laptop back and exact convergence
+  with the same conversation on both, homework tool turn whose file
+  rides into the phone's synced workspace, backup → move on alone →
+  restore (pre-restore chain parked, daemon restarts into the backup,
+  phone rejoins cleanly), then revoke the lost phone while away: its
+  return is refused at hello, its turn never lands, the laptop keeps
+  answering, and a laptop restart does not resurrect the link. One
+  writer at a time throughout, so nothing depends on S50. The simulation
+  caught a revocation leak the mesh could not: revoking a device that
+  was away left the revoker's outbound client redialling it (a
+  disconnected link has no handshake name for `dropPeer` to match), and
+  roster seeding after a restart folded the roster without `node_revoke`
+  events — either way the remaining device pushed the lost phone the
+  whole chain, post-revocation events included. Fixed in
+  `src/daemon/peers.ts` (seeded links remember their node and are cut by
+  it; an outbound link that connects to a revoked node closes before
+  seeding, via `refusePeer`) and `src/daemon/replication.ts` (seeding
+  folds `node_revoke`, passes the node to `addPeer`, wires
+  `refusePeer`); unit proof `src/daemon/peers-revoke.test.ts`. Gate:
+  typecheck, build, 1,743 unit, 14 integration + 1 skipped (S50),
+  ownership check. Not pushed. Unverified: real phone/laptop, Tailscale
+  or school network, native shells, live model — loopback aliases are
+  not a tailnet, and both-restart reconnect on plain 127.0.0.1
+  announcements still relies on discovery by design.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
