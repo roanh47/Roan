@@ -50,6 +50,8 @@ import { skillUsage, skillVerdict } from "../skills/usage.js";
 import { isConnectionId, loadConnectionToken, removeConnectionToken, saveConnectionSignIn, saveConnectionToken } from "./connection-tokens.js";
 import { authorizeUrl, createPkce, createState, discover, exchangeCode, refreshToken, registerClient, type OAuthClient, type OAuthEndpoints } from "../mcp/oauth.js";
 import { isAuxSlot, withAuxModel } from "./auxiliary.js";
+import { hooksStatus, trustHooks, untrustHooks } from "../hooks/trust.js";
+import { parseMcpConfig } from "./mcp-config.js";
 import { McpRuntime } from "./mcp-runtime.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
@@ -628,8 +630,9 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         return;
       }
       if (kind === "mcp_list") {
-        // The file is what travels; nothing starts servers from it
-        // yet, and the screen says so instead of implying it does.
+        // The file is what travels. It is parsed and summarised here so
+        // the screen shows real servers and real errors; starting servers
+        // from it is the MCP runtime's job, and `started` stays honest.
         const file = join(paths.home, "mcp.json");
         let text = "";
         try {
@@ -637,7 +640,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         } catch {
           text = "{\n  \"servers\": {}\n}\n";
         }
-        reply({ path: file, text, started: false });
+        const report = parseMcpConfig(text);
+        reply({ path: file, text, started: false, servers: report.servers, errors: report.errors });
         return;
       }
       if (kind === "mcp_save") {
@@ -653,6 +657,11 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ error: "that is not valid JSON" });
           return;
         }
+        const report = parseMcpConfig(text);
+        if (report.errors.length > 0) {
+          reply({ error: report.errors.join("; "), errors: report.errors });
+          return;
+        }
         await writeFileAsync(join(paths.home, "mcp.json"), `${JSON.stringify(parsed, null, 2)}\n`, { mode: 0o600 });
         if (ctx.session !== null) {
           const current = ctx.session;
@@ -664,6 +673,23 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }).catch(() => undefined);
         }
         reply({ ok: true });
+        return;
+      }
+      if (kind === "hooks_status") {
+        reply(await hooksStatus(paths.home, paths.state));
+        return;
+      }
+      if (kind === "hooks_trust") {
+        try {
+          reply({ ok: true, ...(await trustHooks(paths.home, paths.state)) });
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      if (kind === "hooks_untrust") {
+        await untrustHooks(paths.state);
+        reply({ ok: true, ...(await hooksStatus(paths.home, paths.state)) });
         return;
       }
       if (kind === "providers_list") {

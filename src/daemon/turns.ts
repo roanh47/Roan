@@ -36,6 +36,7 @@ import { setFullDiskAccess } from "../tools.js";
 import { randomUUID as uuid } from "node:crypto";
 import { readFile as readFileAsync } from "node:fs/promises";
 import { runHooks, type HookConfig } from "../hooks/run.js";
+import { hooksStatus, loadTrustedHooks } from "../hooks/trust.js";
 import { guardTool, type ApprovalAnswer, type GuardOptions } from "../tools/guard.js";
 import { runMiniRoan } from "./mini.js";
 import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
@@ -139,19 +140,19 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     ctx.control?.broadcast({ t: "queue", session: sessionId, items: queues.get(sessionId)?.toArray() ?? [] });
   };
 
-  /** Hooks come from a file next to the agent, so they travel with the env. */
+  /**
+   * Hooks travel with the synced env, but they only run on a device after
+   * the owner trusted the exact file content there (see hooks/trust.ts).
+   */
   const loadHooks = async (): Promise<HookConfig | null> => {
-    try {
-      const raw = await readFileAsync(join(paths.home, "hooks.json"), "utf8");
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const clean: Record<string, string[]> = {};
-      for (const [point, value] of Object.entries(parsed)) {
-        if (Array.isArray(value)) clean[point] = value.filter((item): item is string => typeof item === "string");
+    const hooks = await loadTrustedHooks(paths.home, paths.state);
+    if (hooks === null) {
+      const status = await hooksStatus(paths.home, paths.state);
+      if (status.present && !status.trusted) {
+        log("hooks: hooks.json is present but not trusted on this device; not running it");
       }
-      return clean;
-    } catch {
-      return null;
     }
+    return hooks;
   };
 
   /**
