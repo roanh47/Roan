@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { MemoryReview } from "./MemoryReview.js";
 
 /**
  * Memory: what Roan keeps between conversations.
  *
- * Two lists. "About you" is who you are and how you like things done. "What
- * Roan learned" is facts about your machines and projects. Roan writes both
- * itself; here you read them, correct them and remove what is wrong. A wrong
- * memory is worse than none, so this page exists.
+ * The review queue first: facts distilled from finished chats wait there,
+ * synced but not remembered, until the owner approves one. Then two lists.
+ * "About you" is who you are and how you like things done. "What Roan
+ * learned" is the approved facts. A wrong memory is worse than none, so
+ * this page exists.
  */
 type Target = "user" | "memory";
 
@@ -150,6 +152,7 @@ export function MemoryPanel({ client }: { client: ChainClient }): ReactElement {
         <h2 className="panel__title">Memory</h2>
       </header>
       <p className="panel__sub">What Roan remembers between chats. Correct or remove anything that is wrong.</p>
+      <MemoryReview client={client} />
       <MemoryList client={client} target="user" />
       <MemoryList client={client} target="memory" />
     </section>

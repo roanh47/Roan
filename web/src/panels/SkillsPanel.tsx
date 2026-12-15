@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { SkillProposals, type SkillAnswer, type SkillProposalRow } from "../components/SkillProposals.js";
+import { SkillBundleCard } from "./SkillBundleCard.js";
 
 /**
  * Skills: the procedures Roan knows, how often each is used, and your own.
@@ -33,6 +35,7 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<SkillProposalRow[]>([]);
 
   const refresh = useCallback((): void => {
     void client
@@ -44,9 +47,36 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
       .catch(() => setStatus("could not read the skills"));
   }, [client]);
 
+  const refreshProposals = useCallback((): void => {
+    void client
+      .request<{ ok?: boolean; proposals?: SkillProposalRow[] }>("skill_proposals")
+      .then((answer) => {
+        if (answer.ok === true) setProposals(answer.proposals ?? []);
+      })
+      .catch(() => undefined);
+  }, [client]);
+
   useEffect(() => {
     refresh();
-  }, [refresh]);
+    refreshProposals();
+  }, [refresh, refreshProposals]);
+
+  async function answerProposal(
+    id: string,
+    approve: boolean,
+    options?: { edited?: { name: string; description: string; body: string }; replace?: boolean },
+  ): Promise<SkillAnswer> {
+    const answer = await client.request<SkillAnswer & { proposals?: SkillProposalRow[] }>(
+      approve ? "skill_approve" : "skill_reject",
+      { id, ...options },
+    );
+    if (answer.ok === true) {
+      if (answer.proposals !== undefined) setProposals(answer.proposals);
+      else refreshProposals();
+      refresh();
+    }
+    return answer;
+  }
 
   function open(skill: SkillRow): void {
     void client
@@ -103,6 +133,7 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
         Procedures Roan reads when a task calls for one. It proposes new ones from its own work; you can write your own.
       </p>
       {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
+      <SkillProposals proposals={proposals} onAnswer={answerProposal} />
 
       {draft !== null ? (
         <div className="panel__form">
@@ -180,6 +211,14 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
         {skills === null ? <li className="panel__empty">Loading…</li> : null}
         {skills !== null && skills.length === 0 ? <li className="panel__empty">No skills yet.</li> : null}
       </ul>
+      <SkillBundleCard
+        client={client}
+        skillNames={(skills ?? []).map((skill) => skill.name)}
+        onChanged={() => {
+          refresh();
+          refreshProposals();
+        }}
+      />
     </section>
   );
 }
