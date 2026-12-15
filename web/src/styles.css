@@ -11,100 +11,49 @@
    `--keyboard-inset` written by the shell. Nothing else declares colours.
    ========================================================================== */
 
+/* Catppuccin only. The pre-boot default is Mocha (darkest) + pink;
+   applyAppearance writes the chosen flavour/accent variables live.
+   Derived tokens are mixes of official Mocha tokens (see catppuccin.ts). */
 :root {
   color-scheme: dark;
-  --bg: #0e1013;
-  --surface: #16191e;
-  --surface-2: #1e222a;
-  --line: #242932;
-  --line-soft: #1d2128;
-  --fg: #e9ecef;
-  --text: #e9ecef;
-  --muted: #9aa3ad;
-  /* --faint carries real text, so it holds AA (4.5:1) on every surface
-     in both themes; contrast.test.ts computes it from this file. */
-  --faint: #828c98;
-  --sunken: #0a0c0f;
-  --accent: #7ee2b8;
-  --accent-ink: #0d1310;
-  --danger: #ff8f8f;
-  --danger-ink: #1d0f0f;
-  --warn: #f0c674;
-  --accent-dim: #3b4b44;
-  --banner-bg: #1a1712;
+  --ctp-rosewater: #f5e0dc; --ctp-flamingo: #f2cdcd; --ctp-pink: #f5c2e7;
+  --ctp-mauve: #cba6f7; --ctp-red: #f38ba8; --ctp-maroon: #eba0ac;
+  --ctp-peach: #fab387; --ctp-yellow: #f9e2af; --ctp-green: #a6e3a1;
+  --ctp-teal: #94e2d5; --ctp-sky: #89dceb; --ctp-sapphire: #74c7ec;
+  --ctp-blue: #89b4fa; --ctp-lavender: #b4befe; --ctp-text: #cdd6f4;
+  --ctp-subtext1: #bac2de; --ctp-subtext0: #a6adc8; --ctp-overlay2: #9399b2;
+  --ctp-overlay1: #7f849c; --ctp-overlay0: #6c7086; --ctp-surface2: #585b70;
+  --ctp-surface1: #45475a; --ctp-surface0: #313244; --ctp-base: #1e1e2e;
+  --ctp-mantle: #181825; --ctp-crust: #11111b;
+  --bg: #1e1e2e;
+  --surface: #181825;
+  --surface-2: #313244;
+  --line: #585b70;
+  --line-soft: #45475a;
+  --fg: #cdd6f4;
+  --text: #cdd6f4;
+  --muted: #bac2de;
+  --faint: #b3bad3;
+  --sunken: #11111b;
+  --accent: #f5c2e7;
+  --accent-text: #e7c9e9;
+  --accent-ink: #11111b;
+  --accent-dim: #7a5f7d;
+  --bubble-out: #eac0e6;
+  --bubble-out-ink: #11111b;
+  --bubble-in: #313244;
+  --bubble-in-ink: #cdd6f4;
+  --danger: #eda9bc;
+  --danger-fill: #f38ba8;
+  --danger-ink: #11111b;
+  --warn: #f0dfbd;
+  --banner-bg: #181825;
+  --shadow: #11111b;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "Roboto Mono", Menlo, Consolas, monospace;
   --font: ui-sans-serif, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif;
   --radius: 14px;
-  /* Text-size setting: every font-size below multiplies by this. */
   --font-scale: 1;
   --radius-lg: 22px;
-}
-
-/* Light theme: the same tokens, the other way round. Only `data-theme` on the
-   root switches them; no component declares a colour of its own. */
-:root[data-theme="light"] {
-  color-scheme: light;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #eef1f5;
-  --line: #d5dbe4;
-  --line-soft: #e4e8ee;
-  --fg: #14171c;
-  --text: #14171c;
-  --muted: #59616c;
-  --faint: #646e7a;
-  --sunken: #edf0f4;
-  --accent: #147553;
-  --accent-ink: #ffffff;
-  --danger: #b42318;
-  --danger-ink: #ffffff;
-  --warn: #8a5a00;
-  --accent-dim: #9fcdb9;
-  --banner-bg: #fdf6e6;
-}
-
-/* Accent colour families: the synced `accent` setting picks one via
-   `data-accent` on the root. Green is the default set above; each family
-   only overrides the accent tokens, in both themes. */
-:root[data-accent="blue"] {
-  --accent: #7cc4ff;
-  --accent-ink: #0a1622;
-  --accent-dim: #33475c;
-}
-:root[data-accent="purple"] {
-  --accent: #c4a7ff;
-  --accent-ink: #1a1030;
-  --accent-dim: #4a3f66;
-}
-:root[data-accent="orange"] {
-  --accent: #ffb26b;
-  --accent-ink: #2a1503;
-  --accent-dim: #5c4630;
-}
-:root[data-accent="rose"] {
-  --accent: #ff9eb5;
-  --accent-ink: #2b0d16;
-  --accent-dim: #5c3644;
-}
-:root[data-theme="light"][data-accent="blue"] {
-  --accent: #0b5cad;
-  --accent-ink: #ffffff;
-  --accent-dim: #b9d4ee;
-}
-:root[data-theme="light"][data-accent="purple"] {
-  --accent: #6d28c9;
-  --accent-ink: #ffffff;
-  --accent-dim: #d9c8f5;
-}
-:root[data-theme="light"][data-accent="orange"] {
-  --accent: #a84e08;
-  --accent-ink: #ffffff;
-  --accent-dim: #f3d3ae;
-}
-:root[data-theme="light"][data-accent="rose"] {
-  --accent: #be185d;
-  --accent-ink: #ffffff;
-  --accent-dim: #f5c2d4;
 }
 
 *,
@@ -153,7 +102,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
 
@@ -256,10 +205,10 @@ pre {
   gap: 10px;
   width: min(calc(100vw - 24px), 520px);
   padding: 9px 10px 9px 14px;
-  border: 1px solid rgba(240, 198, 116, 0.35);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
   border-radius: var(--radius);
   background: var(--banner-bg);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow) 45%, transparent);
   color: var(--fg);
 }
 
@@ -510,7 +459,7 @@ pre {
 }
 
 .md__link {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
 }
@@ -653,7 +602,7 @@ pre {
 
 .md__diagram-node {
   fill: var(--surface-2);
-  stroke: var(--accent);
+  stroke: var(--accent-text);
   stroke-width: 1.5;
 }
 
@@ -715,7 +664,7 @@ pre {
 
 .answer__action:active {
   color: var(--fg);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 /* The collapsed block of internal steps: same shape as one tool, so the eye
@@ -800,7 +749,7 @@ pre {
 }
 
 .tool__state--ok {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tool__state--bad {
@@ -840,7 +789,7 @@ pre {
   margin: 2px 0;
   padding: 8px 12px;
   border-radius: 10px;
-  background: rgba(255, 143, 143, 0.07);
+  background: color-mix(in srgb, var(--danger-fill) 7%, transparent);
   color: var(--danger);
   font-size: calc(13px * var(--font-scale));
   user-select: text;
@@ -862,7 +811,7 @@ pre {
      (or visualViewport) writes --keyboard-inset. */
   padding: 6px 12px
     calc(14px + var(--keyboard-inset, 0px));
-  background: linear-gradient(to top, var(--bg) 70%, rgba(14, 16, 19, 0));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
 }
 
 /* The turn indicator sits between chat and input: what runs, and the stop. */
@@ -887,7 +836,7 @@ pre {
 
 .dock__stop {
   padding: 5px 16px;
-  border: 1px solid rgba(255, 143, 143, 0.45);
+  border: 1px solid color-mix(in srgb, var(--danger-fill) 45%, transparent);
   border-radius: 999px;
   color: var(--danger);
   font-size: calc(12px * var(--font-scale));
@@ -952,7 +901,7 @@ pre {
   padding: 7px 0;
   border: 0;
   background: transparent;
-  caret-color: var(--accent);
+  caret-color: var(--accent-text);
   font-size: calc(16px * var(--font-scale));
   line-height: 24px;
   resize: none;
@@ -995,7 +944,7 @@ pre {
 .rail__scrim {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: color-mix(in srgb, var(--shadow) 55%, transparent);
   border: 0;
   z-index: 20;
 }
@@ -1131,7 +1080,7 @@ pre {
    rail row, since the card itself only renders in that chat. */
 .rail__approval {
   margin-left: 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(11px * var(--font-scale));
   font-weight: 600;
   white-space: nowrap;
@@ -1151,13 +1100,13 @@ pre {
 
 .rail__edit:active {
   background: var(--surface-2);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* The one-line answer to "what is this". */
 .onboarding__slogan {
   margin: -6px 0 14px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(14px * var(--font-scale));
   font-weight: 650;
   letter-spacing: 0.02em;
@@ -1165,7 +1114,7 @@ pre {
 
 .panel__slogan {
   margin: 2px 0 0;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(12.5px * var(--font-scale));
   font-weight: 650;
 }
@@ -1340,7 +1289,7 @@ pre {
 
 .approval[data-resolved="allow"] .approval__text::after {
   content: " ✓";
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .approval[data-resolved="deny"] .approval__text::after {
@@ -1389,7 +1338,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(13px * var(--font-scale));
 }
 
@@ -1660,7 +1609,7 @@ pre {
 }
 
 .panel__row--active {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
@@ -1745,7 +1694,7 @@ pre {
 }
 
 .panel__key--set {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .panel__actionsrow {
@@ -1792,7 +1741,7 @@ pre {
 
 .panel__tab--active {
   color: var(--fg);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
 }
 
 .panel__item {
@@ -1939,7 +1888,7 @@ pre {
   margin: 8px 0 0;
   padding: 9px 12px;
   border-radius: 10px;
-  background: rgba(255, 143, 143, 0.07);
+  background: color-mix(in srgb, var(--danger-fill) 7%, transparent);
   color: var(--danger);
   font-size: calc(13px * var(--font-scale));
 }
@@ -2066,7 +2015,7 @@ pre {
 .sheet__scrim {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: color-mix(in srgb, var(--shadow) 55%, transparent);
   border: 0;
 }
 
@@ -2258,7 +2207,7 @@ pre {
 
 .composer__mic--on {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .composer__menu {
@@ -2275,7 +2224,7 @@ pre {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow) 45%, transparent);
 }
 
 .composer {
@@ -2412,7 +2361,7 @@ pre {
   padding: 1px 7px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(10.5px * var(--font-scale));
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2467,7 +2416,7 @@ pre {
 
 .explorer__root--active {
   color: var(--fg);
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
@@ -2517,7 +2466,7 @@ pre {
 }
 
 .explorer__rows:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 1px;
 }
 
@@ -2549,7 +2498,7 @@ pre {
 }
 
 .explorer__row--selected {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 6%, transparent);
 }
 
@@ -2586,8 +2535,8 @@ pre {
 }
 
 .explorer__chip--synced {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent-text);
 }
 
 .explorer__chip--local {
@@ -2774,7 +2723,7 @@ pre {
 }
 
 .composer__think--high {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .composer__think:disabled {
@@ -2800,7 +2749,7 @@ pre {
 }
 
 .titlebar__effort--high {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Appearance: one row per choice, the hint wraps and the button stays small,
@@ -2867,7 +2816,7 @@ pre {
   height: 24px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(13px * var(--font-scale));
 }
 
@@ -2922,7 +2871,7 @@ pre {
   min-width: 0;
 }
 .appnotice--error {
-  border-color: rgba(255, 143, 143, 0.45);
+  border-color: color-mix(in srgb, var(--danger-fill) 45%, transparent);
 }
 .bubble__queued {
   display: block;
@@ -2956,7 +2905,7 @@ pre {
 .panel__textarea:focus-visible,
 .onboarding__input:focus-visible,
 .commandpalette__query:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 1px;
 }
 
@@ -3016,8 +2965,8 @@ pre {
   flex-wrap: wrap;
 }
 .composer--dragover {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(126, 226, 184, 0.18);
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .composer__tray {
   flex: 1 1 100%;
@@ -3064,7 +3013,7 @@ pre {
   padding: 8px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 12px;
-  color: var(--danger, #e88);
+  color: var(--danger);
   font-size: 12.5px;
   line-height: 1.45;
 }
@@ -3118,7 +3067,7 @@ pre {
 }
 .rail__hitcount {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -3140,7 +3089,7 @@ pre {
 }
 /* The message a search jump landed on. */
 .transcript__target {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-text);
   outline-offset: 3px;
   border-radius: 12px;
 }
@@ -3211,15 +3160,57 @@ pre {
   font-size: calc(13.5px * var(--font-scale));
 }
 
-/* Appearance page: accent swatches. The swatch colours mirror the accent
-   token sets above (dark side; the dot only has to read as its colour). */
+/* Appearance: Catppuccin flavour cards, accent swatches, live preview.
+   Swatch/card colours are inline official palette values from
+   catppuccin.ts, so they preview the flavour itself, not the current one. */
+.appearance__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  margin: 6px 0 14px;
+  border: 1px solid;
+  border-radius: 18px;
+}
+.appearance__preview-in,
+.appearance__preview-out {
+  max-width: 78%;
+  padding: 7px 12px;
+  border-radius: 18px;
+  font-size: calc(13.5px * var(--font-scale));
+}
+.appearance__preview-in { align-self: flex-start; border-bottom-left-radius: 6px; }
+.appearance__preview-out { align-self: flex-end; border-bottom-right-radius: 6px; }
+.appearance__flavors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+  margin: 6px 0 14px;
+}
+.appearance__flavor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid;
+  border-radius: 16px;
+  text-align: left;
+}
+.appearance__flavor--selected {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.appearance__flavorname { font-weight: 650; font-size: calc(14px * var(--font-scale)); }
+.appearance__flavorhint { font-size: calc(11.5px * var(--font-scale)); }
+.appearance__flavordots { display: flex; gap: 4px; margin-top: 8px; }
+.appearance__flavordots span { width: 12px; height: 12px; border-radius: 50%; }
 .appearance__accents {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   margin: 6px 0 14px;
 }
-
 .appearance__accent {
   display: inline-flex;
   align-items: center;
@@ -3231,23 +3222,17 @@ pre {
   color: var(--text);
   font-size: calc(13.5px * var(--font-scale));
 }
-
 .appearance__accent--selected {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+  outline: 1px solid var(--accent-text);
 }
-
 .appearance__swatch {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #7ee2b8;
+  background: var(--accent);
 }
-
-.appearance__swatch--blue { background: #7cc4ff; }
-.appearance__swatch--purple { background: #c4a7ff; }
-.appearance__swatch--orange { background: #ffb26b; }
-.appearance__swatch--rose { background: #ff9eb5; }
 
 /* Model picker sections, keyboard highlight and the favorite star. */
 .sheet__section {
@@ -3324,7 +3309,7 @@ pre {
 }
 
 .rail__clearsearch {
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   text-decoration: underline;
 }
@@ -3368,7 +3353,7 @@ pre {
   font-weight: 700;
 }
 
-.doctor__check--pass .doctor__mark { color: var(--accent); }
+.doctor__check--pass .doctor__mark { color: var(--accent-text); }
 .doctor__check--fail .doctor__mark { color: var(--danger); }
 .doctor__check--warn .doctor__mark { color: var(--warn); }
 .doctor__check--info .doctor__mark { color: var(--faint); }
@@ -3397,7 +3382,7 @@ pre {
   font-weight: 650;
 }
 
-.tailnet__headline--good { color: var(--accent); }
+.tailnet__headline--good { color: var(--accent-text); }
 .tailnet__headline--working { color: var(--warn); }
 .tailnet__headline--attention { color: var(--fg); }
 
@@ -3409,8 +3394,8 @@ pre {
 }
 
 .tailnet__os--current {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
 }
 
 .tailnet__steps {
@@ -3430,7 +3415,7 @@ pre {
   padding: 2px 9px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: calc(11.5px * var(--font-scale));
   font-weight: 650;
 }
@@ -3453,7 +3438,7 @@ pre {
 
 .updatebanner__open {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 650;
 }
 
@@ -3532,7 +3517,7 @@ pre {
 }
 
 .setupguide__step--done .setupguide__mark {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .setupguide__body {
@@ -3668,7 +3653,7 @@ button:disabled {
 /* The composer field opts out of the outline; its ring is the focus sign,
    so make it unmissable rather than a one-step border colour change. */
 .composer:focus-within {
-  border-color: var(--accent);
+  border-color: var(--accent-text);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
@@ -3711,4 +3696,137 @@ button:disabled {
   height: auto;
   align-self: flex-start;
   border-radius: 8px;
+}
+
+/* ------------------------------------------------ iMessage surface */
+/* Message-thread layout in Catppuccin: accent bubbles out, surface
+   bubbles in, grouped corners, timestamps closing a group, tool and
+   approval cards riding the same left-hand flow. */
+.transcript__list { gap: 3px; }
+.bubble {
+  position: relative;
+  max-width: min(78%, 620px);
+  padding: 8px 14px 7px;
+  border-radius: 20px;
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1.45;
+}
+.bubble--out {
+  align-self: flex-end;
+  background: var(--bubble-out);
+  color: var(--bubble-out-ink);
+  border-bottom-right-radius: 6px;
+}
+.bubble--in {
+  align-self: flex-start;
+  background: var(--bubble-in);
+  color: var(--bubble-in-ink);
+  border-bottom-left-radius: 6px;
+  white-space: normal;
+}
+.bubble--first { margin-top: 10px; }
+.bubble--single { margin-top: 10px; }
+.bubble--out.bubble--first, .bubble--out.bubble--middle { border-bottom-right-radius: 20px; }
+.bubble--out.bubble--middle, .bubble--out.bubble--last { border-top-right-radius: 6px; }
+.bubble--in.bubble--first, .bubble--in.bubble--middle { border-bottom-left-radius: 20px; }
+.bubble--in.bubble--middle, .bubble--in.bubble--last { border-top-left-radius: 6px; }
+.bubble .md__icode { background: color-mix(in srgb, var(--bg) 45%, transparent); }
+.bubble--out .answer__action {
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.bubble__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: calc(10.5px * var(--font-scale));
+  opacity: 0.85;
+}
+.bubble--out .bubble__meta { justify-content: flex-end; }
+.bubble__time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bubble__reaction {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--line-soft);
+}
+.bubble__tapbacks {
+  display: inline-flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.bubble:hover .bubble__tapbacks,
+.bubble:focus-within .bubble__tapbacks { opacity: 1; }
+.bubble__tapback {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  color: inherit;
+  font-size: calc(11px * var(--font-scale));
+}
+.bubble__tapback[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  outline: 1px solid currentColor;
+}
+.bubble--typing {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin-top: 10px;
+  padding: 12px 16px;
+}
+.bubble--typing span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: typing 1.2s ease-in-out infinite;
+}
+.bubble--typing span:nth-child(2) { animation-delay: 0.15s; }
+.bubble--typing span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+.tool, .approval, .thought { align-self: flex-start; margin-top: 6px; }
+.approval { border-radius: 18px; border-bottom-left-radius: 6px; max-width: min(88%, 640px); }
+.notice { align-self: flex-start; border-radius: 18px; border-bottom-left-radius: 6px; max-width: min(88%, 640px); }
+.composer {
+  border-radius: 999px;
+  background: var(--surface);
+  border-color: var(--line-soft);
+}
+.rail__session {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: normal;
+}
+.rail__avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--bubble-out);
+  color: var(--bubble-out-ink);
+  font-weight: 650;
+}
+.rail__sessiontext { display: flex; flex-direction: column; min-width: 0; }
+.rail__sessiontitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-weight: 600;
+}
+.rail__sessionsub { color: var(--faint); font-size: calc(11.5px * var(--font-scale)); }
+@media (prefers-reduced-motion: reduce) {
+  .bubble--typing span { animation: none; }
+  .bubble__tapbacks { transition: none; }
 }

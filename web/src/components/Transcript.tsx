@@ -39,18 +39,20 @@ interface TranscriptProps {
 }
 
 /**
- * The conversation, drawn the way a person reads a chat: your words in a quiet
- * bubble on the right, Roan's answer as plain text on the left, a tool as one
- * small line that opens for the details. Bookkeeping stays out of the way —
- * three or more tool calls in a row are the agent's internal steps and collapse
- * into one toggle. Node names, clocks and bookkeeping are behind the details
- * toggle, never in your face.
+ * The conversation as a message thread: your bubbles on the right in the
+ * Catppuccin accent, Roan's bubbles on the left, consecutive messages
+ * grouped with tight corners, a timestamp closing each group, and tool
+ * cards, approvals and diffs riding in the same flow. Bookkeeping stays
+ * out of the way — three or more tool calls in a row collapse into one
+ * toggle. Tapback reactions are this-device-only for now (the chain has
+ * no reaction event yet) and say so.
  */
 
 type ToolRow = {
   kind: "tool";
   key: string;
   seq: number;
+  ts: number;
   name: string;
   args: string;
   output: string;
@@ -63,6 +65,7 @@ type Row =
       key: string;
       text: string;
       seq: number;
+      ts: number;
       images: { mime: string; data: string }[];
       /** Names of attached text files; the content rides in the chain. */
       attachmentNames: string[];
@@ -72,6 +75,7 @@ type Row =
       key: string;
       text: string;
       seq: number;
+      ts: number;
       actions: boolean;
       /** Tokens this answer cost, when the turn closed with a usage record. */
       usage?: TokenUsage;
@@ -80,24 +84,26 @@ type Row =
     }
   | ToolRow
   /** A chart tool result: drawn, with its table, never folded into steps. */
-  | { kind: "chart"; key: string; seq: number; spec: ChartSpec; output: string }
+  | { kind: "chart"; key: string; seq: number; ts: number; spec: ChartSpec; output: string }
   /** An MCP App tool result: sandboxed frame, never folded into steps. */
-  | { kind: "app"; key: string; seq: number; app: McpAppData; args: string; output: string }
-  | { kind: "steps"; key: string; seq: number; tools: ToolRow[] }
+  | { kind: "app"; key: string; seq: number; ts: number; app: McpAppData; args: string; output: string }
+  | { kind: "steps"; key: string; seq: number; ts: number; tools: ToolRow[] }
   | {
       kind: "notice";
       key: string;
       seq: number;
+      ts: number;
       text: string;
       /** A user message precedes it, so the failed turn can be retried. */
       retry: boolean;
     }
   /** What the model thought before it answered; folded shut until opened. */
-  | { kind: "thought"; key: string; seq: number; text: string }
+  | { kind: "thought"; key: string; seq: number; ts: number; text: string }
   | {
       kind: "approval";
       key: string;
       seq: number;
+      ts: number;
       req: string;
       tool: string;
       reason: string | null;
@@ -105,11 +111,12 @@ type Row =
       preview: string | null;
       resolved: "allow" | "deny" | null;
     }
-  | { kind: "meta"; key: string; seq: number; text: string };
+  | { kind: "meta"; key: string; seq: number; ts: number; text: string };
 
 interface OpenTool {
   key: string;
   seq: number;
+  ts: number;
   name: string;
   args: string;
 }
@@ -176,7 +183,7 @@ function groupSteps(rows: Row[]): Row[] {
     if (run.length < STEPS_GROUP_MIN) {
       out.push(...run);
     } else {
-      out.push({ kind: "steps", key: `steps-${run[0]?.key ?? "0"}`, seq: run[0]?.seq ?? 0, tools: run });
+      out.push({ kind: "steps", key: `steps-${run[0]?.key ?? "0"}`, seq: run[0]?.seq ?? 0, ts: run[0]?.ts ?? 0, tools: run });
     }
     run = [];
   };
@@ -226,7 +233,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
   // for its result and they are drawn as one line.
   const flush = (): void => {
     for (const tool of open) {
-      rows.push({ kind: "tool", key: tool.key, seq: tool.seq, name: tool.name, args: tool.args, output: "", ok: null });
+      rows.push({ kind: "tool", key: tool.key, seq: tool.seq, ts: tool.ts, name: tool.name, args: tool.args, output: "", ok: null });
     }
     open.length = 0;
   };
@@ -241,6 +248,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
           kind: "user",
           key: event.id,
           seq: event.seq,
+          ts: event.ts,
           // A slash command is shown as it was typed; the model got the prompt.
           text: isRecord(data) && typeof data["typed"] === "string" ? data["typed"] : textOf(data),
           // Legacy single `image` and multi-photo `images` read the same.
@@ -257,8 +265,10 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         // reads better than a fragment per delta.
         if (last !== undefined && last.kind === "assistant") {
           last.text = last.text.length > 0 ? `${last.text}\n${text}` : text;
+          last.ts = event.ts;
         } else {
-          rows.push({ kind: "assistant", key: event.id, text, seq: event.seq, actions: false });
+          rows.push({ kind: "assistant", key: event.id, text, seq: event.seq,
+          ts: event.ts, actions: false });
         }
         break;
       }
@@ -283,7 +293,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
       }
       case "tool_call": {
         const tool = toolOf(data);
-        open.push({ key: event.id, seq: event.seq, name: tool.name, args: tool.args });
+        open.push({ key: event.id, seq: event.seq, ts: event.ts, name: tool.name, args: tool.args });
         break;
       }
       case "tool_result": {
@@ -300,18 +310,20 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
           const chart = call.name === "chart" && ok ? parseChartSpec(call.args) : null;
           const app = ok ? appOf(data) : null;
           if (app !== null) {
-            rows.push({ kind: "app", key: call.key, seq: call.seq, app, args: call.args, output });
+            rows.push({ kind: "app", key: call.key, seq: call.seq, ts: call.ts, app, args: call.args, output });
           } else if (chart !== null && chart.ok) {
-            rows.push({ kind: "chart", key: call.key, seq: call.seq, spec: chart.spec, output });
+            rows.push({ kind: "chart", key: call.key, seq: call.seq, ts: call.ts, spec: chart.spec, output });
           } else {
-            rows.push({ kind: "tool", key: call.key, seq: call.seq, name: call.name, args: call.args, output, ok });
+            rows.push({ kind: "tool", key: call.key, seq: call.seq, ts: call.ts, name: call.name, args: call.args, output, ok });
           }
         } else {
           const app = ok ? appOf(data) : null;
           if (app !== null) {
-            rows.push({ kind: "app", key: event.id, seq: event.seq, app, args: "", output });
+            rows.push({ kind: "app", key: event.id, seq: event.seq,
+          ts: event.ts, app, args: "", output });
           } else {
-            rows.push({ kind: "tool", key: event.id, seq: event.seq, name: tool.name, args: "", output, ok });
+            rows.push({ kind: "tool", key: event.id, seq: event.seq,
+          ts: event.ts, name: tool.name, args: "", output, ok });
           }
         }
         break;
@@ -324,12 +336,14 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         // A failed turn often writes the same error twice (the adapter and the
         // loop both report it). One line is the truth; two look like two bugs.
         if (last !== undefined && last.kind === "notice" && last.text === text) break;
-        rows.push({ kind: "notice", key: event.id, seq: event.seq, text, retry: sawUserMessage });
+        rows.push({ kind: "notice", key: event.id, seq: event.seq,
+          ts: event.ts, text, retry: sawUserMessage });
         break;
       }
       case "session": {
         flush();
-        rows.push({ kind: "meta", key: event.id, seq: event.seq, text: "new chat" });
+        rows.push({ kind: "meta", key: event.id, seq: event.seq,
+          ts: event.ts, text: "new chat" });
         break;
       }
       case "reasoning": {
@@ -337,7 +351,8 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         const text = textOf(data).trim();
         if (text.length === 0) break;
         flush();
-        rows.push({ kind: "thought", key: event.id, seq: event.seq, text });
+        rows.push({ kind: "thought", key: event.id, seq: event.seq,
+          ts: event.ts, text });
         break;
       }
       case "approval_request": {
@@ -348,7 +363,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         const reason = typeof data?.reason === "string" && data.reason.length > 0 ? data.reason : null;
         const preview = typeof data?.preview === "string" && data.preview.length > 0 ? data.preview : null;
         const row: Extract<Row, { kind: "approval" }> = {
-          kind: "approval", key: event.id, seq: event.seq, req, tool, reason, preview, resolved: null,
+          kind: "approval", key: event.id, seq: event.seq, ts: event.ts, req, tool, reason, preview, resolved: null,
         };
         rows.push(row);
         indexApproval(row);
@@ -384,6 +399,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
           kind: "meta",
           key: event.id,
           seq: event.seq,
+          ts: event.ts,
           text: label.length > 0 && label !== "checkpoint" ? `checkpoint · ${label}` : "checkpoint",
         });
         break;
@@ -400,12 +416,14 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         if (before !== null && after !== null) {
           parts.push(`~${String(Math.round(before / 100) / 10)}k → ~${String(Math.round(after / 100) / 10)}k tokens`);
         }
-        rows.push({ kind: "meta", key: event.id, seq: event.seq, text: parts.join(" · ") });
+        rows.push({ kind: "meta", key: event.id, seq: event.seq,
+          ts: event.ts, text: parts.join(" · ") });
         break;
       }
       case "workspace": {
         const path = isRecord(data) && typeof data["path"] === "string" ? data["path"] : "";
-        if (path.length > 0) rows.push({ kind: "meta", key: event.id, seq: event.seq, text: path });
+        if (path.length > 0) rows.push({ kind: "meta", key: event.id, seq: event.seq,
+          ts: event.ts, text: path });
         break;
       }
       default:
@@ -414,6 +432,38 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
   }
   flush();
   return markLastAnswer(groupSteps(rows));
+}
+
+export type MessageGroupPosition = "single" | "first" | "middle" | "last";
+
+/** Consecutive same-side messages within five minutes read as one group. */
+export function groupPositions(rows: readonly Row[]): Map<string, MessageGroupPosition> {
+  const positions = new Map<string, MessageGroupPosition>();
+  const side = (row: Row): "user" | "assistant" | null =>
+    row.kind === "user" ? "user" : row.kind === "assistant" ? "assistant" : null;
+  rows.forEach((row, index) => {
+    const mine = side(row);
+    if (mine === null) return;
+    const near = (other: Row | undefined): boolean =>
+      other !== undefined && side(other) === mine && Math.abs(other.ts - row.ts) <= 5 * 60_000;
+    const before = near(rows[index - 1]);
+    const after = near(rows[index + 1]);
+    positions.set(row.key, before && after ? "middle" : before ? "last" : after ? "first" : "single");
+  });
+  return positions;
+}
+
+/** "14:32" today, "Tue 14:32" this week, else a short date; "" for no stamp. */
+export function messageTime(ts: number, now: number = Date.now()): string {
+  if (!Number.isFinite(ts) || ts <= 0) return "";
+  const date = new Date(ts);
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const day = (value: Date): string => value.toDateString();
+  if (day(date) === day(new Date(now))) return time;
+  if (now - ts < 7 * 24 * 60 * 60_000) {
+    return `${date.toLocaleDateString([], { weekday: "short" })} ${time}`;
+  }
+  return `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
 }
 
 /** Rows drawn at once; earlier ones wait behind "Show earlier messages". */
@@ -441,6 +491,17 @@ export function Transcript({
   // rows expand on request, and an unresolved approval is never hidden
   // behind the window — it is pinned above it until answered.
   const [windowSize, setWindowSize] = useState(TRANSCRIPT_WINDOW);
+  const positions = useMemo(() => groupPositions(rows), [rows]);
+  // Tapbacks have no chain event yet, so they live in this screen only
+  // and are labelled as such; nothing pretends they synced.
+  const [reactions, setReactions] = useState<ReadonlyMap<string, string>>(new Map());
+  const react = (key: string, mark: string): void =>
+    setReactions((old) => {
+      const next = new Map(old);
+      if (next.get(key) === mark) next.delete(key);
+      else next.set(key, mark);
+      return next;
+    });
   const hiddenCount = Math.max(0, rows.length - windowSize);
   const tail = hiddenCount === 0 ? rows : rows.slice(hiddenCount);
   const pinnedApprovals =
@@ -530,9 +591,20 @@ export function Transcript({
               onEditMessage={onEditMessage}
               onReadAloud={onReadAloud}
               speakingText={speakingText}
+              position={positions.get(row.key) ?? "single"}
+              reaction={reactions.get(row.key) ?? null}
+              onReact={react}
             />
           ))
         )}
+
+        {turn !== null ? (
+          <div className="bubble bubble--in bubble--typing" role="status" aria-label="Roan is typing">
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+            <span aria-hidden="true" />
+          </div>
+        ) : null}
 
         {pending.map((item) => (
           <div className="bubble bubble--out bubble--pending" key={item.id}>
@@ -556,8 +628,14 @@ function RowView({
   onEditMessage,
   onReadAloud,
   speakingText,
+  position = "single",
+  reaction = null,
+  onReact,
 }: {
   row: Row;
+  position?: MessageGroupPosition;
+  reaction?: string | null;
+  onReact?: (key: string, mark: string) => void;
   /** The message a search jump landed on: highlighted until the next jump. */
   target?: boolean;
   turn: ReturnType<typeof openTurn>;
@@ -572,7 +650,7 @@ function RowView({
   switch (row.kind) {
     case "user":
       return (
-        <div className={target ? "bubble bubble--out transcript__target" : "bubble bubble--out"} data-row-key={row.key}>
+        <div className={`bubble bubble--out bubble--${position}${target ? " transcript__target" : ""}`} data-row-key={row.key} data-group={position}>
           {row.images.map((entry, index) => (
             <img
               className="bubble__photo"
@@ -598,6 +676,7 @@ function RowView({
               Edit
             </button>
           ) : null}
+          <BubbleMeta row={row} position={position} reaction={reaction} onReact={onReact} />
         </div>
       );
     case "thought":
@@ -649,7 +728,7 @@ function RowView({
       );
     case "assistant":
       return (
-        <div className={target ? "answer transcript__target" : "answer"} data-row-key={row.key}>
+        <div className={`answer bubble bubble--in bubble--${position}${target ? " transcript__target" : ""}`} data-row-key={row.key} data-group={position}>
           {row.text.length > 0 ? (
             <Markdown source={row.text} />
           ) : (
@@ -699,6 +778,7 @@ function RowView({
               ) : null}
             </div>
           ) : null}
+          <BubbleMeta row={row} position={position} reaction={reaction} onReact={onReact} />
         </div>
       );
     case "tool":
@@ -774,6 +854,55 @@ function RowView({
         </p>
       );
   }
+}
+
+
+const TAPBACKS = ["♥", "👍", "👎", "?", "!!"] as const;
+
+/** Timestamp closing a group, plus this-device-only tapback reactions. */
+function BubbleMeta({
+  row,
+  position,
+  reaction,
+  onReact,
+}: {
+  row: Extract<Row, { kind: "user" | "assistant" }>;
+  position: MessageGroupPosition;
+  reaction: string | null;
+  onReact?: (key: string, mark: string) => void;
+}): ReactElement {
+  const time = position === "last" || position === "single" ? messageTime(row.ts) : "";
+  return (
+    <span className="bubble__meta">
+      {reaction !== null ? (
+        <span className="bubble__reaction" aria-label={`Your reaction on this device: ${reaction}`}>
+          {reaction}
+        </span>
+      ) : null}
+      {onReact !== undefined ? (
+        <span className="bubble__tapbacks" role="group" aria-label="React on this device only">
+          {TAPBACKS.map((mark) => (
+            <button
+              key={mark}
+              type="button"
+              className="bubble__tapback"
+              aria-pressed={reaction === mark}
+              aria-label={`React ${mark} on this device only`}
+              title="Reaction stays on this device; it does not sync yet"
+              onClick={() => onReact(row.key, mark)}
+            >
+              {mark}
+            </button>
+          ))}
+        </span>
+      ) : null}
+      {time.length > 0 ? (
+        <time className="bubble__time" dateTime={new Date(row.ts).toISOString()}>
+          {time}
+        </time>
+      ) : null}
+    </span>
+  );
 }
 
 function ToolView({ tool, target = false }: { tool: ToolRow; target?: boolean }): ReactElement {

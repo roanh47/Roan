@@ -241,8 +241,18 @@ export function Rail({
                         onClick={() => onSelect(session.id)}
                         title={`${session.title} — ${String(session.messages)} messages${depth > 0 ? " (branch)" : ""}`}
                       >
-                        {session.pinned === true ? "⚑ " : ""}
-                        {depth > 0 ? `↳ ${session.title}` : session.title}
+                        <span className="rail__avatar" aria-hidden="true">
+                          {(session.title.trim()[0] ?? "R").toUpperCase()}
+                        </span>
+                        <span className="rail__sessiontext">
+                          <span className="rail__sessiontitle">
+                            {session.pinned === true ? "⚑ " : ""}
+                            {depth > 0 ? `↳ ${session.title}` : session.title}
+                          </span>
+                          <span className="rail__sessionsub">
+                            {String(session.messages)} messages
+                          </span>
+                        </span>
                         {(pendingApprovals?.get(session.id) ?? 0) > 0 ? (
                           <>
                             <span className="rail__approval" aria-hidden="true" title="An approval is waiting in this chat">
