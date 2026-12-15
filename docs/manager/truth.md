@@ -762,3 +762,15 @@ Every new setting is synced (rule 9); no new dependency.
   both themes; hard-coded green rgba values became `color-mix` on
   `--accent`). Proof: `src/daemon/settings.test.ts` (appearance cases),
   `web/src/appearance.test.ts`. Real-device rendering unverified.
+- Model picker favorites/recents: synced `favoriteModels`/`recentModels`
+  settings as provider+model pairs (`src/daemon/model-prefs.ts`; malformed
+  entries and duplicates dropped on read, recents capped at 8 newest
+  first). `model_prefs` reads/stars; every pick path records the recent
+  (`provider_pick`, `session_model_set`, `model_set` — the last also had a
+  Dutch error string, now English per rule 11). The sheet groups
+  Favorites / Recent / All models (each model once, ids the provider no
+  longer lists hidden), arrows+Enter drive the highlight from the search
+  field, and a query with no match says so. Proof:
+  `src/daemon/model-prefs.test.ts`, `web/src/components/ModelSheet.test.tsx`
+  (8 tests). Cross-device arrival of a star is the ordinary env sync,
+  unverified on two devices here.

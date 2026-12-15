@@ -2948,3 +2948,42 @@ pre {
 .appearance__swatch--purple { background: #c4a7ff; }
 .appearance__swatch--orange { background: #ffb26b; }
 .appearance__swatch--rose { background: #ff9eb5; }
+
+/* Model picker sections, keyboard highlight and the favorite star. */
+.sheet__section {
+  margin: 14px 4px 6px;
+  color: var(--faint);
+  font-size: calc(11.5px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sheet__item {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.sheet__item .sheet__row {
+  flex: 1;
+  min-width: 0;
+}
+
+.sheet__row--highlighted {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.sheet__star {
+  flex: none;
+  width: 40px;
+  border-radius: 12px;
+  color: var(--faint);
+  font-size: calc(17px * var(--font-scale));
+  line-height: 1;
+}
+
+.sheet__star--on {
+  color: var(--warn);
+}

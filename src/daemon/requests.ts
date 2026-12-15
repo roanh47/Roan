@@ -8,6 +8,7 @@ import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { isAccentSetting, isFontSizeSetting, isThemeSetting, loadSettings } from "./settings.js";
+import { withFavorite, withRecent } from "./model-prefs.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
@@ -1187,6 +1188,10 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           baseUrl: account.baseUrl,
           ...(account.apiKey.length > 0 ? { apiKey: account.apiKey } : {}),
           ...(model.length > 0 ? { model } : {}),
+          // The picker remembers the pick on every device (rule 9).
+          ...(model.length > 0
+            ? { recentModels: withRecent(ctx.settings.recentModels, { provider: account.id, model }) }
+            : {}),
         });
         ctx.settings = await loadSettings(paths);
         if (ctx.session !== null) {
@@ -1326,7 +1331,37 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           data: { session: wanted, model },
         });
         ctx.control?.broadcast({ t: "append", event });
+        // A conversation pick is still a pick: the picker on every device
+        // lists it under Recent (synced setting, rule 9).
+        await saveShared({
+          recentModels: withRecent(ctx.settings.recentModels, {
+            provider: ctx.settings.provider,
+            model,
+          }),
+        });
         reply({ ok: true, session: wanted, model });
+        return;
+      }
+      if (kind === "model_prefs") {
+        // The picker's memory: starred models and recent picks, synced
+        // like every setting. Without a model it is a question; with
+        // { provider, model, favorite } it stars or unstars one model.
+        const provider = typeof data["provider"] === "string" ? data["provider"].trim() : "";
+        const model = typeof data["model"] === "string" ? data["model"].trim() : "";
+        if (provider.length > 0 && model.length > 0 && typeof data["favorite"] === "boolean") {
+          await saveShared({
+            favoriteModels: withFavorite(
+              ctx.settings.favoriteModels,
+              { provider, model },
+              data["favorite"],
+            ),
+          });
+        }
+        reply({
+          ok: true,
+          favorites: ctx.settings.favoriteModels,
+          recents: ctx.settings.recentModels,
+        });
         return;
       }
       if (kind === "model_set") {
@@ -1334,10 +1369,14 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         const model = typeof data["model"] === "string" ? data["model"] : "";
         const entry = (await loadCatalog()).providers[provider];
         if (entry === undefined || model.length === 0) {
-          reply({ error: "onbekende provider" });
+          reply({ error: "unknown provider" });
           return;
         }
-        const saved = await saveSettings(paths, { model, baseUrl: entry.api });
+        const saved = await saveSettings(paths, {
+          model,
+          baseUrl: entry.api,
+          recentModels: withRecent(ctx.settings.recentModels, { provider, model }),
+        });
         // Picking a model in the app has to take effect in this process; the
         // settings were read once at boot.
         ctx.settings = await loadSettings(paths);

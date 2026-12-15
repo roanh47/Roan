@@ -9,12 +9,18 @@ import {
   type VoiceSettings,
 } from "./voice-settings.js";
 import {
+  FAVORITE_MODELS_CAP,
+  RECENT_MODELS_CAP,
+  parseModelRefs,
+  type ModelRef,
+} from "./model-prefs.js";
+import {
   DEFAULT_TOOL_RATE_LIMIT,
   parseToolRateLimit,
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -112,6 +118,10 @@ export interface Settings {
    * is per machine, the switch is not). A phone has no login to start at.
    */
   readonly autostart: boolean;
+  /** Models the owner starred in the picker; synced like every setting. */
+  readonly favoriteModels: readonly ModelRef[];
+  /** Models picked most recently, newest first; synced like every setting. */
+  readonly recentModels: readonly ModelRef[];
   /** Read-aloud and dictation: switches plus optional speech servers. */
   readonly voice: VoiceSettings;
   /**
@@ -138,6 +148,8 @@ const DEFAULTS: Settings = {
   computerGrants: {},
   notifications: true,
   autostart: false,
+  favoriteModels: [],
+  recentModels: [],
   voice: DEFAULT_VOICE_SETTINGS,
   toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
 };
@@ -195,6 +207,8 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
       notifications: parsed["notifications"] !== false,
       autostart: parsed["autostart"] === true,
+      favoriteModels: parseModelRefs(parsed["favoriteModels"], FAVORITE_MODELS_CAP),
+      recentModels: parseModelRefs(parsed["recentModels"], RECENT_MODELS_CAP),
       voice: parseVoiceSettings(parsed["voice"]),
       toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
     };

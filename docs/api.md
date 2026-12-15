@@ -236,6 +236,7 @@ Everything else is a request/reply kind handled by `onRequest` in
 | `provider_remove` | `id` | `{ ok: true }` |
 | `provider_pick` | `id`, `model?` | `{ ok: true, provider, model }` or `{ error: "unknown provider" }` |
 | `models_list` | `id` | `{ models, error? }` or `{ error: "unknown provider" }` |
+| `model_prefs` | `provider?`, `model?`, `favorite?` | `{ ok, favorites, recents }` — the synced starred/recent models; with all three fields it stars or unstars one |
 | `models_search` | `query?` | `{ models: { provider, providerName, model, modelName, context? }[], total, source }` (at most 200) |
 | `settings_save` | any of `apiKey`, `baseUrl`, `model`, `provider` | `{ ok: true, model, provider, keySet }` or `{ error: "nothing to save" }`; the key is never echoed |
 | `model_set` | `provider`, `model` | `{ ok: true, model, baseUrl }` or `{ error }` |

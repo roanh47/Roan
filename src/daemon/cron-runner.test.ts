@@ -48,6 +48,8 @@ test("two runners on one chain fire a due job once between them", async () => {
         accent: "green",
         computerGrants: {},
         roleModels: {},
+        favoriteModels: [],
+        recentModels: [],
         notifications: true,
         autostart: false,
         voice: {

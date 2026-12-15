@@ -18,6 +18,12 @@ import { parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 import { parseRoleModels, type RolePins } from "../providers/roles.js";
 import { parseVoiceSettings, type VoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit, type ToolRateLimitSettings } from "../safety/rate-limit.js";
+import {
+  FAVORITE_MODELS_CAP,
+  RECENT_MODELS_CAP,
+  parseModelRefs,
+  type ModelRef,
+} from "./model-prefs.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -41,6 +47,8 @@ const SETTINGS_KEYS = [
   "computerGrants",
   "notifications",
   "autostart",
+  "favoriteModels",
+  "recentModels",
   "voice",
   "toolRateLimit",
 ] as const satisfies readonly (keyof Settings)[];
@@ -73,6 +81,10 @@ export interface SettingsPatch {
   computerGrants?: Record<string, number>;
   notifications?: boolean;
   autostart?: boolean;
+  /** The whole starred list; the caller toggles one entry with `withFavorite`. */
+  favoriteModels?: readonly ModelRef[];
+  /** The whole recent list, newest first; the caller records one pick. */
+  recentModels?: readonly ModelRef[];
   /** The whole voice object; the caller merges one field at a time. */
   voice?: VoiceSettings;
   /** The whole rate-limit object. */
@@ -158,6 +170,14 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "computerGrants") {
       patch.computerGrants = parseComputerGrants(value);
+      continue;
+    }
+    if (key === "favoriteModels") {
+      patch.favoriteModels = parseModelRefs(value, FAVORITE_MODELS_CAP);
+      continue;
+    }
+    if (key === "recentModels") {
+      patch.recentModels = parseModelRefs(value, RECENT_MODELS_CAP);
       continue;
     }
     if (key === "voice") {
