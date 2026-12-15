@@ -2,7 +2,32 @@
 
 Four layers: one talks to the user's screen, three do not. This page describes
 what `src/` implements today; where the code is thinner than `PLAN.md`, the
-sentence names the half that exists.
+sentence names the half that exists. Every device runs the same stack; there
+is no center to draw in the middle:
+
+```mermaid
+flowchart TB
+  subgraph device["One device (PC, server or phone — all equal)"]
+    shell["Shell: Tauri desktop / Android libnode<br/>one web UI codebase, bundled in the app"]
+    daemon["Daemon (src/daemon/)<br/>boot · turns · requests · replication<br/>peers · relay · invites · control socket"]
+    core["Core loop (src/agent.ts)<br/>model → tool → model, AgentEvent out"]
+    chain[("Chain store (src/chain/)<br/>SQLite state/chain.db, append-only")]
+    env["Env + synced-workspace<br/>(~/.Roan, travels as chain events)"]
+    shell -- "control frames on /ws<br/>(docs/api.md)" --> daemon
+    daemon --> core
+    daemon -- "append / read" --> chain
+    daemon -- "publish / adopt" --> env
+    core -- "provider call, key from env" --> provider["Model provider"]
+  end
+  subgraph peer["Another device, same stack"]
+    peerDaemon["Its daemon + its copy of the chain"]
+  end
+  daemon <-- "peer frames on /peer: hello / events / append<br/>delegated tool_call / tool_result events<br/>(docs/protocol.md, direct over Tailscale/LAN)" --> peerDaemon
+```
+
+The turn runs in the daemon of the device where the user typed; the chain —
+not any machine — is what every device holds in full. A device that is off
+catches up from any peer when it returns.
 
 ## The four layers
 
@@ -18,7 +43,9 @@ retried once before it is reported. It imports nothing from `src/chain/` or
 
 **Chain.** `src/chain/store.ts`. Owns ordering and durability: one SQLite file
 holds every chain on the node, and an event is a row whose position is `seq`.
-`EventStore` exposes `append`, `read`, `head` and `chains` — no update, no delete.
+`EventStore` appends (single and batch, idempotent by id) and reads
+(`read`, `readTypes`, `readContaining`, `eventById`, `idAt`, `head`,
+`chains`, `integrity`) — no update, no delete.
 
 **Sync / transport.** `src/sync/replicate.ts` against the interfaces in
 `src/sync/types.ts`. Owns catch-up and live fan-out between one local store and one
@@ -27,13 +54,20 @@ the events after `haveSeq`, and each later append goes out as an `append` frame.
 never opens a socket; the transport is only `send`, `close`, `onMessage`, `onClose`.
 
 **App.** The daemon, split across `src/daemon/main.ts` (boot),
-`turns.ts` (turn assembly), `requests.ts` (control request handlers),
-`replication.ts` (peer links), `state.ts`, `context.ts`, `control.ts` and
+`turns.ts` (turn assembly), `requests.ts` (control request handlers, with
+`connector-frames.ts` / `memory-frames.ts` / `skill-frames.ts` /
+`voice-frames.ts`), `replication.ts` and `peers.ts` (peer links),
+`relay.ts` (delegated tools), `invites.ts` + `peer-authorize.ts` (who may
+sync), `env-sync.ts`, `workspace-sync.ts`, `state.ts`, `context.ts`,
+`control.ts` + `control-http.ts` (the one port: UI, `/ws`, `/peer`, `/log`,
+`/healthz`, pairing, deep-link forwarding, inbound webhook) and
 `turn-runner.ts`. Owns identity, paths, the local socket the UI talks to, and
 one turn's execution: the control server appends the user's message and calls
 `runTurn`, which takes the turn lock, replays the chain into the core and
 appends what the turn produces. The control socket requires the per-device
-credential in `secrets/control-token` (see `docs/security.md`).
+credential in `secrets/control-token` (see `docs/security.md`). The shells
+are `src-tauri/` (desktop, daemon as sidecar; Android, daemon in-process via
+libnode in a foreground service) around the one `web/` UI.
 
 ## The boundary
 
@@ -75,9 +109,13 @@ tail is re-read and the loser gets `busy`, not a second turn. `runTurn` turns
 owner. A turn with no owner activity for the TTL — five minutes by default — is
 abandoned and may be superseded.
 
-**Conflicts are not resolved by picking a side.** If two nodes hold different ids
-at the same `seq`, `replicate.ts` records a `seq-id-mismatch` conflict, stops the
-session and closes the transport; nothing overwrites the local event.
+**Conflicts are not resolved by picking a side.** If two nodes hold different
+ids at the same `seq`, each keeps its own event where it is and rebases the
+other branch behind its head, so every event survives on every node — in
+mirrored order (the honest price of two writers on one append-only line;
+whether that mirror is final is the owner's open decision, S50 in
+`docs/manager/truth.md`). Nothing overwrites a local event and the link stays
+live; `docs/protocol.md` has the full rule.
 
 ## Where a turn runs, where tools run
 
@@ -97,29 +135,40 @@ browser, computer, MCP, plugins, research, generation, webhooks, connectors,
 delegate, memory/skills, git). A failing tool becomes `tool_end` with
 `ok: false`; its message returns to the model and the turn continues.
 
-The distributed half is wired, narrowly. `run_on_node` sends a `tool_req` over
-the peer link and the target serves it through the same guard (a relayed call
-is re-checked on the executor); an addressed `@node:path` mention is fetched
-the same way. That is the explicit addressing path today — an ordinary tool
+The distributed half is wired, narrowly. `run_on_node` appends a delegated
+`tool_call` event naming the executor; replication carries it (transitively,
+so a partial mesh still delivers), the target serves it through the same
+guard — a relayed call is re-checked on the executor, hard refusals survive —
+and answers with a delegated `tool_result` event. Only `read_file`,
+`write_file`, `list_dir`, `run_shell`, `stat` and `hash` are delegable; an
+addressed `@node:path` mention is fetched the same way. The `tool_req` /
+`tool_res` wire frames exist in the codec but nothing produces them today
+(`docs/protocol.md`). That is the explicit addressing path — an ordinary tool
 call still runs on the turn's node, which is the open half of AGENTS.md
 rule 5. The daemon mounts the peer listener on `/peer` of its one port
-(`startPeerServer` via `src/daemon/peers.ts`) and dials joined peers, with
-Tailscale discovery; sync runs through `replicate()` over those links.
+(`src/daemon/peers.ts`) and dials joined peers, with Tailscale discovery;
+sync runs through `replicate()` over those links, one live link per peer.
 
 ## Joining a chain
 
 **Creating** calls `createIdentity` (`src/daemon/identity.ts`), which writes a
-`nodeId`, a `chainId` and a 32-byte token; the invite code (v2) carries the
-chain id, token, every dialable host, the one port, and the head the inviter
-holds. Creating twice answers the existing chain instead of minting a second.
+`nodeId`, a `chainId` and this device's own 32-byte secret. Creating twice
+answers the existing chain instead of minting a second. Invites are minted
+explicitly (`invite_create`): a one-time v3 code carrying the chain id, an
+invite id + secret (only its hash enters the chain, with a 15-minute expiry),
+every dialable host, the one port, and the head the inviter holds — no
+chain-wide token, and reading state never mints one.
 
-**Joining** decodes that code, creates a fresh local `nodeId`, keeps the code's
-`chainId` and token, saves the identity, opens the store, starts replication
-and dials every host in the code. Join adopts: nothing local is merged in or
-pushed up; the chain's history, env and synced workspace arrive through sync
-and are applied before this device publishes its own env. Joining a *different*
-chain while already on one is refused — leave first, which archives the old
-identity and database under timestamped names.
+**Joining** decodes that code, creates a fresh local `nodeId` with its own
+device secret, keeps the code's `chainId`, saves the identity, opens the
+store, starts replication and dials every host in the code; the peer hello
+redeems the invite and registers the secret's hash (`device_credential`)
+before any chain data flows. Revoking a device (`node_revoke`) refuses its
+hello from then on and cuts its live links. Join adopts: nothing local is
+merged in or pushed up; the chain's history, env and synced workspace arrive
+through sync and are applied before this device publishes its own env.
+Joining a *different* chain while already on one is refused — leave first,
+which archives the old identity and database under timestamped names.
 
 **Parking before replacing.** `src/env/apply.ts` makes the local env exactly the
 chain's env: it parks the current env with `parkEnv`, writes the snapshot's

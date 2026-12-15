@@ -1227,3 +1227,31 @@ remain unverified throughout.
   motion was already global (animations, transitions, scroll, drawer)
   and is unchanged. Proof: stylesheet section "accessibility (round 6)";
   layout on a real small screen remains unverified.
+
+### Round 8 batch E on `r8-e` (2026-12-15, docs completeness, not yet merged)
+
+- Frame references verified against code by a new gate,
+  `scripts/check-docs.mjs` (`npm run check:docs`,
+  `tests/docs-coverage.test.ts`, red-proven on a fixture): 127/127
+  control request kinds, 12/12 client→daemon and 11/11 daemon→client
+  control frames in `docs/api.md`; 6/6 peer transport frames and 38/38
+  chain event types in `docs/protocol.md`; 27/27 SDK exports/methods;
+  51 relative markdown links in 59 files resolve, anchors included.
+  Stale claims fixed in the same pass: `mcp_save` documented but
+  handler-less (removed; `mcp_discover` documented), 21 undocumented
+  request kinds, greeting backlog whole-chain paged (not first
+  10,000), v3 one-time invites (not v2), unknown event types/envelope
+  fields preserved (not rejected/dropped), relay chain-mediated via
+  delegated `tool_call`/`tool_result` (`tool_req`/`tool_res` defined
+  but unproduced), peer auth order and close codes, and the
+  `version.ts`/`event-budget.ts`/`size.ts` ghosts removed.
+- Architecture/README pass in the same batch: mermaid diagram of the
+  current shell/daemon/core/chain/peer stack in
+  `docs/architecture.md` (conflict mirror, chain-mediated relay and
+  v3 invite joining corrected there too), README screens described in
+  words (no screenshot placeholders existed), the "direct, encrypted"
+  diagram claim qualified (Tailscale encrypts; a LAN link is plain
+  WebSocket + device credential), remote-tools status row corrected
+  off `tool_req`/`tool_res`, `docs/README.md` protocol/api index lines
+  unswapped, and the SDK README example now presents the control
+  credential it previously omitted (the daemon would have refused it).

@@ -15,13 +15,13 @@ is not listed here does not belong here.
 |---|---|
 | `architecture.md` | the whole: daemon per device, chain, app as frontend |
 | `chain.md` | the chain: events, order, tombstones, sync |
-| `protocol.md` | the frames between app and daemon |
+| `protocol.md` | the peer wire between nodes: transport frames, chain event types, who may sync, the tool relay |
 | `daemon.md` | the daemon: port, environment variables, lifecycle |
 | `storage.md` | where state lives (`~/.Roan`, workspace, chain.db) |
 | `security.md` | permissions, approvals, secrets, sudo |
 | [`decisions.md`](decisions.md) | owner-decision briefs: current state, options, recommendation, what stays blocked (nothing in it is decided or implemented) |
 | `providers.md` | models, providers, keys |
-| `api.md` | the HTTP/WS surface |
+| `api.md` | the local control port frame by frame (app ↔ daemon on one machine), plus the SDK subset |
 | `a2a.md` | why there is no agent-to-agent protocol, and what covers the need |
 
 ## The app

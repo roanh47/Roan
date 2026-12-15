@@ -35,6 +35,7 @@ npx tsx --test tests/*.test.ts
 npx tsx --test tests/integration/*.test.ts
 npm --prefix web test
 npm run ownership
+npm run check:docs
 ```
 
 `build` comes first: `npm test` executes `dist/`, so editing a test and running
