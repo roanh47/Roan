@@ -307,6 +307,12 @@ were not changed.
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts`; `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence; round 5 batch B adds synced `setupGuideDismissed`, `modelConfigured` in state, `setup_guide` frame, and provider error recovery wording (bad key / missing model / unreachable, unreachable stays retryable) with unit tests in `src/daemon/settings.test.ts` + `src/providers/retry.test.ts` | setup guide + onboarding recovery UI landed in the same batch (`web/src/onboarding.ts`, `SetupGuide`, gated create/join, join recovery hints; web tests); pairing timeout/recovery + no-peers guidance and empty-state setup hint landed in the same batch; walked by `tests/walking-onboarding.test.ts` (default-not-configured, refused join, bad key, unreachable, pairing wrong/right/replay, synced dismissal, first turn against the stub); real-device first run still open |
 | S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket, whatever the page origin; filter + fetch) | native shell on a real device |
+| S18 | share-sheet intake | UNPROVEN | `tests/walking-routes.test.ts` (S18 exactly once); web share-inbox hook test | Android share sheet on a real phone |
+| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/useDeepLink.ts`; single-instance forwarding round 3 (`src/daemon/instance-link.test.ts`) | clicked link landing in the app on a real OS |
+| S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
+| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
+| S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; `web/src/contrast.test.ts` (AA tokens, both themes/accents); `web/src/components/a11y.dom.test.tsx` (slash-menu keyboard, distinct names); aria/role usage; reduced-motion; round 6 batch E audit | no a11y device pass (screen reader, real phone) |
+| S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket) | native shell on a real device |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | PROVEN | `web/src/panels/JobsPanel.test.tsx`; `tests/walking-tools.test.ts` (S45/S46 frames) | — |
 | S46 | cron schedules fire turns | PROVEN | `tests/walking-cron.test.ts` (round 6: job saved by frame fires on a tick through the full daemon — claim events, titled conversations, prompts in the model requests, answers on the chain, one-shot switches itself off, second tick refires nothing); `src/daemon/cron-runner.test.ts` (claim event, two runners fire once); `web/src/panels/SchedulesPanel.test.tsx` | firing while the app is closed on a real phone/desktop unproven |
@@ -1113,3 +1119,48 @@ Every new setting is synced (rule 9); no new dependency.
   formatters, auto-lint/test, read-only sets, per-project trust, GUI
   control of another node, Roan as MCP server, task board, auto-review,
   crash reporting, release channels) were not built in this batch.
+### Round 6 batch E on `r6-e` (2026-12-15, not yet merged)
+
+Accessibility/responsive second pass + visual consistency audit of every
+web screen (keyboard/focus order, aria, contrast tokens dark/light,
+hover/focus/disabled/empty/error states, small screens, reduced motion,
+touch targets). No new dependency; real screen reader and real device
+remain unverified throughout.
+
+- Contrast + light theme: `--faint` carried real text at 2.9–3.8:1 in
+  both themes (60+ uses: hints, timestamps, placeholders) and now holds
+  WCAG AA 4.5:1 on every surface; light orange accent darkened off
+  4.43:1 on `--surface-2`. Three surfaces hardcoded near-black
+  backgrounds (code blocks, desktop rail, composer plan hint), putting
+  light-theme dark ink on black; they use the new `--sunken`/`--surface`
+  tokens. Chart colours darkened to hold 3:1 graphical contrast on both
+  theme backgrounds. Proof: `web/src/contrast.test.ts` computes every
+  text/surface pair, accent family and chart colour from the shipped
+  stylesheet and refuses hardcoded surface colours outside tokens.
+- Names, roles, live regions: placeholder-only inputs (providers,
+  schedules, goals, checkpoints, workspace search) gained real labels;
+  repeated list buttons (Remove/Edit/Stop/Delete/Use/on/ask-first across
+  skills, commands, connections, jobs, minis, tools, memory, schedules,
+  appearance) name their row; the schedule on/off and provider rows
+  report `aria-pressed`/`aria-expanded`. Every dynamic panel status/note
+  line is now `role="status"` (32 lines were silent). Composer menus
+  claimed `role="menu"` with plain buttons inside — now labelled groups;
+  slash options are no longer Tab stops and the field announces the
+  highlighted one via `aria-activedescendant`; the hidden file picker
+  left the tab order; attached photos have alt text. The title bar title
+  is the page `h1` (panels were orphan `h2`s) and `<main>` names the
+  settings page instead of always "Conversation". Proof:
+  `web/src/components/a11y.dom.test.tsx`.
+- States, targets, small screens: disabled was styled on a handful of
+  classes only and hover on two rules in the whole sheet; both are now
+  one global language (dim + not-allowed; inset wash on hover-capable
+  pointers, scrims excluded). Attachment remove buttons were 18px —
+  under the 24px WCAG AA floor — and most icon buttons under 44px; hit
+  areas now grow invisibly where the visual size is the design, and
+  answer actions, todo checks, breadcrumbs, banner close, queue remove
+  and effort pills grew for real. Composer focus ring strengthened;
+  forced-colours mode keeps the focus ring, swatches and chart series;
+  ≤480px rows wrap and the title bar keeps room for its title. Reduced
+  motion was already global (animations, transitions, scroll, drawer)
+  and is unchanged. Proof: stylesheet section "accessibility (round 6)";
+  layout on a real small screen remains unverified.

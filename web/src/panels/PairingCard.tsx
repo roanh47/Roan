@@ -135,7 +135,7 @@ export function PairingCard({ client }: { client: ChainClient }): ReactElement {
           </button>
         </>
       )}
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

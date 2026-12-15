@@ -86,6 +86,7 @@ export function AppearancePage({
             <button
               type="button"
               className="panel__secondary"
+              aria-label={`Use ${option.label.toLowerCase()} theme`}
               disabled={choice === option.value}
               onClick={() => {
                 setChoice(option.value);
@@ -148,7 +149,7 @@ export function AppearancePage({
           </button>
         ))}
       </div>
-      {status !== null ? <p className="panel__sub">{status}</p> : null}
+      {status !== null ? <p className="panel__sub" role="status">{status}</p> : null}
     </section>
   );
 }

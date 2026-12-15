@@ -4,6 +4,9 @@ import type { ReactElement } from "react";
 import { formatNumber, type ChartSpec } from "../../../src/charts/spec.js";
 
 /**
+ * Colours hold 3:1 against both the dark and the light background
+ * (graphical-object contrast); the table below carries the numbers.
+ *
  * A chart spec drawn as hand-rolled SVG — bar, line or pie, no chart library
  * and no dependency. The numbers are also a real table under the drawing, so
  * the data survives screen readers, narrow screens and a spec a pie cannot
@@ -12,13 +15,13 @@ import { formatNumber, type ChartSpec } from "../../../src/charts/spec.js";
 
 export const CHART_COLORS = [
   "#4f8ff7",
-  "#f76f4f",
-  "#3fbf7f",
-  "#f7c44f",
+  "#e36649",
+  "#36a26c",
+  "#ad8937",
   "#9b6ff7",
-  "#4fd4f7",
+  "#3794ad",
   "#f74fa0",
-  "#a8bf3f",
+  "#839531",
 ] as const;
 
 const WIDTH = 560;

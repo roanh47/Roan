@@ -172,7 +172,7 @@ export function ConnectionsPanel({ client }: { client: ChainClient }): ReactElem
       <p className="panel__sub">
         Services Roan can use for you. Connect one here and all your devices can use it.
       </p>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
       {browserSignIn !== null ? (
         <p className="panel__status" role="status">
           Finish signing in to {browserSignIn.label} in your browser, on this device. If no window opened,{" "}
@@ -216,6 +216,7 @@ export function ConnectionsPanel({ client }: { client: ChainClient }): ReactElem
                   type="button"
                   className="panel__primary"
                   disabled={busy || (tokens[connection.id] ?? "").trim().length === 0}
+                  aria-label={`Sign in to ${connection.label}`}
                   onClick={() => signIn(connection)}
                 >
                   Sign in
@@ -227,11 +228,11 @@ export function ConnectionsPanel({ client }: { client: ChainClient }): ReactElem
                 </button>
               ) : null}
               {connection.signedIn ? (
-                <button type="button" className="panel__secondary" onClick={() => signOut(connection)}>
+                <button type="button" className="panel__secondary" aria-label={`Sign out of ${connection.label}`} onClick={() => signOut(connection)}>
                   Sign out
                 </button>
               ) : null}
-              <button type="button" className="panel__secondary" onClick={() => remove(connection)}>
+              <button type="button" className="panel__secondary" aria-label={`Remove ${connection.label}`} onClick={() => remove(connection)}>
                 Remove
               </button>
             </span>

@@ -100,7 +100,7 @@ export function WebhookCard({ client }: { client: ChainClient }): ReactElement {
           </button>
         ) : null}
       </div>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

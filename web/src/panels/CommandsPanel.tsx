@@ -58,7 +58,7 @@ export function CommandsPanel({
         Type <strong>/name</strong> in a message to send the prompt. Put <strong>$args</strong> in the prompt where
         the rest of your message should go.
       </p>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       <div className="panel__form">
         <input
@@ -70,7 +70,7 @@ export function CommandsPanel({
           autoComplete="off"
           onChange={(event) => setName(event.target.value)}
         />
-        {problem !== null ? <p className="panel__status">{problem}</p> : null}
+        {problem !== null ? <p className="panel__status" role="status">{problem}</p> : null}
         <textarea
           className="panel__input panel__textarea"
           aria-label="Command prompt"
@@ -94,6 +94,7 @@ export function CommandsPanel({
               <button
                 type="button"
                 className="panel__secondary"
+                aria-label={`Edit command /${command.name}`}
                 onClick={() => {
                   setName(command.name);
                   setPrompt(command.prompt);
@@ -104,6 +105,7 @@ export function CommandsPanel({
               <button
                 type="button"
                 className="panel__secondary"
+                aria-label={`Remove command /${command.name}`}
                 onClick={() => send("command_remove", { name: command.name }, `/${command.name} removed`)}
               >
                 Remove

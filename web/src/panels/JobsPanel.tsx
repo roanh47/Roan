@@ -55,7 +55,7 @@ export function JobsPanel({ client }: { client: ChainClient }): ReactElement {
         <h2 className="panel__title">Background jobs</h2>
       </header>
       <p className="panel__sub">Commands Roan started on this device and left running.</p>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
       <ul className="panel__list">
         {(jobs ?? []).map((job) => (
           <li key={job.id} className="panel__item">
@@ -69,12 +69,13 @@ export function JobsPanel({ client }: { client: ChainClient }): ReactElement {
                 type="button"
                 className="panel__secondary"
                 aria-expanded={open === job.id}
+                aria-label={`${open === job.id ? "Hide" : "Show"} output of ${job.command}`}
                 onClick={() => setOpen(open === job.id ? null : job.id)}
               >
                 {open === job.id ? "Hide output" : "Show output"}
               </button>
               {job.status === "running" ? (
-                <button type="button" className="panel__secondary" onClick={() => load("job_stop", { id: job.id })}>
+                <button type="button" className="panel__secondary" aria-label={`Stop job ${job.command}`} onClick={() => load("job_stop", { id: job.id })}>
                   Stop
                 </button>
               ) : null}

@@ -76,7 +76,7 @@ export function AuditPanel({ client }: { client: ChainClient }): ReactElement {
         Tool decisions on this device, newest first. This log stays on this machine; other devices keep
         their own.
       </p>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
       <input
         className="panel__input"
         aria-label="Filter the audit log"

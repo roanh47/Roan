@@ -102,7 +102,7 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
       <p className="panel__sub">
         Procedures Roan reads when a task calls for one. It proposes new ones from its own work; you can write your own.
       </p>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       {draft !== null ? (
         <div className="panel__form">
@@ -157,7 +157,7 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
               {skill.files > 0 ? ` · ${String(skill.files)} extra ${skill.files === 1 ? "file" : "files"}` : ""}
             </span>
             <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="panel__secondary" onClick={() => open(skill)}>
+              <button type="button" className="panel__secondary" aria-label={`Open skill ${skill.name}`} onClick={() => open(skill)}>
                 Open
               </button>
               {confirming === skill.name ? (
@@ -170,7 +170,7 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
                   </button>
                 </>
               ) : (
-                <button type="button" className="panel__secondary" onClick={() => setConfirming(skill.name)}>
+                <button type="button" className="panel__secondary" aria-label={`Remove skill ${skill.name}`} onClick={() => setConfirming(skill.name)}>
                   Remove
                 </button>
               )}

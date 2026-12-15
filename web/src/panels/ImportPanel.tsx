@@ -106,7 +106,7 @@ export function ImportPanel({ candidates, plan, onImport, status }: Props): Reac
         ))}
       </ul>
 
-      {status !== undefined && status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== undefined && status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       <div className="panel__form">
         <label className="panel__sub">

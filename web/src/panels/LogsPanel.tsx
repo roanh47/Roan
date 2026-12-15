@@ -51,7 +51,7 @@ export function LogsPanel({ url }: { url: string }): ReactElement {
         <h2 className="panel__title">Logs</h2>
       </header>
       <p className="panel__sub">What Roan on this device wrote while it worked. Newest at the bottom.</p>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
       <input
         className="panel__input"
         aria-label="Filter the log"

@@ -187,7 +187,7 @@ export function NotificationsPanel({ client }: { client: ChainClient }): ReactEl
         ) : null}
       </div>
       <p className="panel__sub">These choices apply to all your devices, like every setting.</p>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

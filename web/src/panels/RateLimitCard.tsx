@@ -90,7 +90,7 @@ export function RateLimitCard({ client }: { client: ChainClient }): ReactElement
           : `Each tool may run ${String(current.limit)} times per ${String(current.windowSeconds)} seconds, ` +
             `bursting to ${String(current.burst)}. Past that the call is refused, not queued.`}
       </p>
-      {note !== null ? <p className="panel__note">{note}</p> : null}
+      {note !== null ? <p className="panel__note" role="status">{note}</p> : null}
       <div className="panel__form">
         {field("Calls per window", "limit")}
         {field("Window (seconds)", "windowSeconds")}

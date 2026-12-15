@@ -170,7 +170,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
         {source !== null ? <span className="panel__src"> · {source}</span> : null}
       </p>
 
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       <span className="panel__label">Your providers</span>
       <ul className="panel__list">
@@ -179,6 +179,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
             <button
               type="button"
               className={account.id === active ? "panel__row panel__row--active" : "panel__row"}
+              aria-expanded={expanded === account.id}
               onClick={() => setExpanded(expanded === account.id ? null : account.id)}
             >
               <span className="panel__path">{account.label}</span>
@@ -190,6 +191,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
               <div className="panel__form">
                 <input
                   className="panel__input"
+                  aria-label={`${account.label} API key`}
                   placeholder={`${account.label} API key`}
                   value={keyDrafts[account.id] ?? ""}
                   type="password"
@@ -222,6 +224,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
                     type="button"
                     className="panel__remove"
                     disabled={busy}
+                    aria-label={`Remove ${account.label}`}
                     onClick={() => void removeAccount(account)}
                   >
                     Remove
@@ -239,6 +242,8 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
       <span className="panel__label">Add a provider</span>
       <input
         className="panel__input"
+        type="search"
+        aria-label="Search providers"
         placeholder={`Search ${String(presets.length)} providers`}
         value={search}
         onChange={(event) => setSearch(event.target.value)}
@@ -254,6 +259,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
           </span>
           <input
             className="panel__input"
+            aria-label={`${adding.label} API key`}
             placeholder={adding.keyHint.length > 0 ? adding.keyHint : "API key"}
             value={addKey}
             type="password"
@@ -263,7 +269,8 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
             onChange={(event) => setAddKey(event.target.value)}
           />
           <div className="panel__actionsrow">
-            <button type="button" className="panel__primary" disabled={busy} onClick={() => void addPreset(adding, addKey)}>
+            <button type="button" className="panel__primary" disabled={busy} aria-label={`Add ${adding.label}`}
+              onClick={() => void addPreset(adding, addKey)}>
               Add
             </button>
             <button
@@ -310,12 +317,14 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
           <span className="panel__subtitle">A provider that is not on the list</span>
           <input
             className="panel__input"
+            aria-label="Provider name"
             placeholder="Name, e.g. My server"
             value={custom.label}
             onChange={(event) => setCustom({ ...custom, label: event.target.value })}
           />
           <input
             className="panel__input"
+            aria-label="Provider base URL"
             placeholder="http://192.168.1.20:1234/v1"
             value={custom.baseUrl}
             spellCheck={false}
@@ -324,6 +333,7 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
           />
           <input
             className="panel__input"
+            aria-label="Provider API key (empty for a local server)"
             placeholder="API key (empty for a local server)"
             value={custom.apiKey}
             type="password"
@@ -332,7 +342,8 @@ export function ProvidersPanel({ client, current, onProviderAdded }: Props): Rea
             onChange={(event) => setCustom({ ...custom, apiKey: event.target.value })}
           />
           <div className="panel__actionsrow">
-            <button type="button" className="panel__primary" disabled={busy} onClick={() => void addCustom()}>
+            <button type="button" className="panel__primary" disabled={busy} aria-label="Add custom provider"
+              onClick={() => void addCustom()}>
               Add
             </button>
             <button

@@ -134,6 +134,7 @@ export function SlashMenu({
     // otherwise it is a plain list the composer's own handler drives.
     <div
       className="slashmenu"
+      id="slashmenu-list"
       role="listbox"
       aria-label="Slash commands"
       tabIndex={-1}
@@ -147,6 +148,7 @@ export function SlashMenu({
           id={`slashmenu-option-${command.name}`}
           className="slashmenu__row"
           role="option"
+          tabIndex={-1}
           aria-selected={index === active}
           data-name={command.name}
           data-index={index}

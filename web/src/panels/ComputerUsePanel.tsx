@@ -34,14 +34,14 @@ export function ComputerUsePanel({
         minutes, from any of your devices; it switches off by itself.
       </p>
 
-      {session === null ? <p className="panel__status">Open a chat first.</p> : null}
+      {session === null ? <p className="panel__status" role="status">Open a chat first.</p> : null}
       {state === null && session !== null ? <p className="panel__sub">Checking…</p> : null}
       {state !== null && state.ok !== true ? (
-        <p className="panel__status">{state.error ?? "could not read the state"}</p>
+        <p className="panel__status" role="status">{state.error ?? "could not read the state"}</p>
       ) : null}
 
       {state?.ok === true && state.available !== true ? (
-        <p className="panel__status">{state.reason ?? "This device cannot be controlled."}</p>
+        <p className="panel__status" role="status">{state.reason ?? "This device cannot be controlled."}</p>
       ) : null}
 
       {state?.ok === true && state.available === true ? (
