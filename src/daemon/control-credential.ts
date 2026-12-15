@@ -57,7 +57,12 @@ export async function loadOrCreateControlToken(paths: RoanPaths): Promise<string
   const file = controlTokenFile(paths);
   try {
     const existing = (await readFile(file, "utf8")).trim();
-    if (isControlToken(existing)) return existing;
+    if (isControlToken(existing)) {
+      // A file another writer (the shell, an older version) left loose is
+      // tightened on adoption, not trusted at whatever mode it arrived in.
+      await chmod(file, 0o600).catch(() => undefined);
+      return existing;
+    }
   } catch {
     // Missing is the normal first start; anything else, regenerate below.
   }

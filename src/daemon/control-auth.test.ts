@@ -12,7 +12,7 @@ import {
   loadOrCreateControlToken,
   presentedControlToken,
 } from "./control-credential.js";
-import { isAllowedControlOrigin } from "./control-http.js";
+import { isAllowedControlHost, isAllowedControlOrigin } from "./control-http.js";
 import type { RoanPaths } from "./paths.js";
 
 const home = mkdtempSync(path.join(tmpdir(), "roan-control-auth-"));
@@ -153,5 +153,20 @@ describe("control socket auth", () => {
     assert.equal(isAllowedControlOrigin("http://roan-pc.tailnet.ts.net:6769"), true);
     assert.equal(isAllowedControlOrigin("https://example.com"), false);
     assert.equal(isAllowedControlOrigin("not a url"), false);
+    assert.equal(isAllowedControlOrigin("file://localhost"), false);
+    assert.equal(isAllowedControlOrigin("evil://127.0.0.1"), false);
+  });
+
+  it("host policy: only names for this device pass (DNS rebinding)", () => {
+    assert.equal(isAllowedControlHost("127.0.0.1:6769"), true);
+    assert.equal(isAllowedControlHost("localhost:6769"), true);
+    assert.equal(isAllowedControlHost("[::1]:6769"), true);
+    assert.equal(isAllowedControlHost("100.64.0.2:6769"), true);
+    assert.equal(isAllowedControlHost("roan-pc.tailnet.ts.net:6769"), true);
+    assert.equal(isAllowedControlHost("evil.example:6769"), false);
+    assert.equal(isAllowedControlHost("127.0.0.1.evil.example"), false);
+    assert.equal(isAllowedControlHost("user@127.0.0.1"), false);
+    assert.equal(isAllowedControlHost(undefined), false);
+    assert.equal(isAllowedControlHost(""), false);
   });
 });

@@ -87,6 +87,17 @@ the address, kept for the tab session). That is a deliberate change:
 tailnet peers no longer have implicit control of a device. `/log` is
 likewise loopback-or-credential now.
 
+Loopback address alone never earns the injection or the log: the Host
+header must also name this device (loopback, localhost, tailnet address
+or `*.ts.net`; `isAllowedControlHost`). A DNS-rebound foreign page
+arrives from a loopback address too, and without the Host check it
+would be handed the credential in its page even though its Origin
+could never open the socket. `/healthz` answers only `{ok, ui}` — it
+used to include the dist path. Static serving resolves symlinks and
+refuses a link that points outside `web/dist`. An existing
+`secrets/control-token` or `identity.json` left at a loose mode is
+tightened to `0600` when adopted.
+
 Honest limits: a process running as the owner can read the file or fetch
 the loopback page, so this does not defend against the owner's own
 account being compromised. It defends against other OS users, sandboxed

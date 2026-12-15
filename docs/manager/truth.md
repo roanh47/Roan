@@ -65,6 +65,11 @@ Rules of this list:
   conflict semantics), 251 web, web build, ownership check (616 files).
   One source test (C41 rewind workspace restore) flaked once under parallel
   load and passed on rerun alone and in the full source suite. Not pushed.
+- Round 5 batch D on `r5-d` (2026-12-15, security re-audit): DNS-rebinding
+  Host gate on credential injection and `/log`, origin scheme check,
+  `/healthz` path leak removed, dist symlink confinement, loose
+  control-token/identity modes tightened on adoption. Proof:
+  `src/daemon/control-http.test.ts`, `control-auth.test.ts`.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

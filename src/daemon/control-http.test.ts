@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -181,5 +181,46 @@ test("the loopback page carries the control credential, assets do not", async ()
   } finally {
     await control.close();
     await cleanup();
+  }
+});
+
+test("a rebound foreign Host gets the page without the credential, and no log", async () => {
+  const { root, cleanup } = await fixture();
+  const control = await server(root);
+  try {
+    const page = await new Promise<string>((resolve, reject) => {
+      const socket = connect({ host: "127.0.0.1", port: control.port });
+      let text = "";
+      socket.setEncoding("utf8");
+      socket.on("connect", () =>
+        socket.write("GET / HTTP/1.1\r\nhost: evil.example\r\nconnection: close\r\n\r\n"),
+      );
+      socket.on("data", (chunk: string) => { text += chunk; });
+      socket.on("end", () => resolve(text));
+      socket.on("error", reject);
+    });
+    assert.ok(!page.includes("test-control-token"), "credential leaked to a rebound host");
+    const health = await get(control.port, "/healthz");
+    assert.ok(!health.body.includes(root), "healthz leaked the dist path");
+  } finally {
+    await control.close();
+    await cleanup();
+  }
+});
+
+test("a symlink inside the dist cannot serve files outside it", async () => {
+  const { root, cleanup } = await fixture();
+  const outside = await mkdtemp(join(tmpdir(), "roan-outside-"));
+  await writeFile(join(outside, "secret.txt"), "outside-the-dist");
+  await symlink(join(outside, "secret.txt"), join(root, "leak.txt"));
+  const control = await server(root);
+  try {
+    const leak = await get(control.port, "/leak.txt");
+    assert.notEqual(leak.status, 200);
+    assert.ok(!leak.body.includes("outside-the-dist"));
+  } finally {
+    await control.close();
+    await cleanup();
+    await rm(outside, { recursive: true, force: true });
   }
 });

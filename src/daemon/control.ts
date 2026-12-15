@@ -14,6 +14,7 @@ import {
 import {
   createWebHandler,
   defaultWebDist,
+  isAllowedControlHost,
   isAllowedControlOrigin,
   isLoopbackAddress,
   isTailnetAddress,
@@ -229,9 +230,14 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     // The page carries the credential only to this device's own browser.
     // A tailnet browser loads the UI without it and presents the token it
     // was given; the shell hands its webview the value directly.
-    injectControlToken: (req) => (isLoopbackAddress(req.socket.remoteAddress) ? options.controlToken : null),
+    // Loopback address alone is not enough: a DNS-rebound foreign page
+    // also arrives from loopback, so the Host must name this device too.
+    injectControlToken: (req) =>
+      isLoopbackAddress(req.socket.remoteAddress) && isAllowedControlHost(req.headers["host"])
+        ? options.controlToken
+        : null,
     logAllowed: (req) =>
-      isLoopbackAddress(req.socket.remoteAddress) ||
+      (isLoopbackAddress(req.socket.remoteAddress) && isAllowedControlHost(req.headers["host"])) ||
       controlTokenMatches(presentedControlToken(req), options.controlToken),
   });
   const server = createServer((req, res) => {
