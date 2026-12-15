@@ -161,7 +161,12 @@ right on every node. There is a split there you shouldn't ignore.
 
 **Everything the owner sets travels in the chain — including the model key.**
 Skills, MCP definitions, tool settings, config, provider keys and sign-ins are
-the env: they travel as ordinary events, just like conversations. They are the
+the env: they travel as ordinary events, just like conversations. A project in
+the synced workspace carries its own instructions the same way: `AGENTS.md` /
+`CLAUDE.md` files load into the system prompt nested from the workspace root
+down to the working folder (outermost first, capped, symlinks skipped), and a
+`skills/` folder at the workspace root merges with the home skills, the home
+skill winning a name clash. They are the
 same everywhere, versioned, and reversible, without a second sync mechanism.
 That reverses the original split in this plan ("a key doesn't belong in the
 chain"): a device that cannot call the model cannot run a turn, and a node

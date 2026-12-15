@@ -599,7 +599,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
                       model: ctx.settings.model,
                       providerId: ctx.settings.provider,
                     };
-                    const systemPrompt = await agentContext.prompt();
+                    const systemPrompt = await agentContext.prompt(dir);
                     // Roan's own loop: the Mini Roan is the same agent and passes the
                     // same guard, in a context nobody else reads. It is registered
                     // either way, so the owner can watch it work and stop it.

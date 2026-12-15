@@ -38,9 +38,18 @@ from another device. (The shell spawns the sidecar itself; the old detached-daem
 6. `loadSettings(paths)` — provider settings from `config.json`. Every turn
    runs on Roan's own loop (`src/agent.ts`); there is no other engine.
 7. The agent's context: `MemoryStore`, `SkillLibrary`, `allTools()` +
-   `contextTools()`, and an `McpRuntime`. `agentContext.prompt()` rebuilds the
-   system prompt per turn from `SOUL.md`, `AGENTS.md`, memory, user profile and
-   the skill index.
+   `contextTools()`, and an `McpRuntime`. `agentContext.prompt(cwd)` rebuilds
+   the system prompt per turn from `SOUL.md`, the home `AGENTS.md`, the
+   project's own instruction files, memory, user profile and the skill
+   index. Project instructions are the `AGENTS.md` / `CLAUDE.md` files in
+   the synced workspace, loaded nested from the workspace root down to the
+   turn's folder (outermost first, `AGENTS.md` before `CLAUDE.md` in one
+   folder, capped per file and in total, symlinks skipped —
+   `src/context/project.ts`). A project may also ship skills in `skills/`
+   at the synced-workspace root; they merge with the home skills and a home
+   skill wins a name clash. A conversation's prompt is held still for its
+   lifetime, so an edited instruction file is picked up by the next
+   conversation.
 8. `loadIdentity(paths)` — with `secrets/identity.json` the session is
    `{ identity, store: EventStore.open(paths.database) }`; without it `session`
    stays `null` and `DaemonState.onboarding` is `true`.

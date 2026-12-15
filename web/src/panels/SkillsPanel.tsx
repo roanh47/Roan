@@ -12,6 +12,8 @@ interface SkillRow {
   name: string;
   description: string;
   files: number;
+  /** "project" for a skill shipped in the synced workspace's skills/. */
+  origin?: string;
   uses: number;
   verdict: string;
 }
@@ -150,6 +152,7 @@ export function SkillsPanel({ client }: { client: ChainClient }): ReactElement {
             <span className="panel__path">{skill.name}</span>
             <span className="panel__sub">{skill.description}</span>
             <span className="panel__sub">
+              {skill.origin === "project" ? "from the project · " : ""}
               {skill.verdict}
               {skill.files > 0 ? ` · ${String(skill.files)} extra ${skill.files === 1 ? "file" : "files"}` : ""}
             </span>

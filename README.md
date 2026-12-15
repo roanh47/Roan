@@ -150,7 +150,8 @@ What is in it:
 ├── skills/              procedures that load only when relevant
 ├── mcp/                 connections and their sign-ins
 ├── imported/            conversations brought in from elsewhere
-├── synced-workspace/    files that should be on every device
+├── synced-workspace/    files that should be on every device; its AGENTS.md /
+│                        CLAUDE.md and skills/ are the project's own instructions
 ├── workspace/           this device only: where Roan builds
 ├── state/               how syncing works: this device's copy of the chain (chain.db)
 └── secrets/             how syncing works: identity, peer token, control credential

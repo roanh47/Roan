@@ -33,6 +33,7 @@ import { loadOwnerPolicy } from "./owner-policy.js";
 import { setAgentHome, setFullDiskAccess } from "../tools.js";
 import { MiniRegistry } from "./mini-registry.js";
 import { placesPrompt } from "../context/places.js";
+import { loadProjectInstructions } from "../context/project.js";
 import { loadConnectionSignIn, loadConnectionToken, saveConnectionSignIn } from "./connection-tokens.js";
 import { refreshToken } from "../mcp/oauth.js";
 import { settingsGrantStore } from "../computer/synced-grants.js";
@@ -156,7 +157,12 @@ async function main(): Promise<void> {
   // Everything this device knows before the first token: its own memory files
   // and the skills on its own disk. Both are copies, never a fetch from a peer.
   const memory = new MemoryStore(paths.home);
-  const skills = new SkillLibrary(join(paths.home, "skills"));
+  const skills = new SkillLibrary({
+    home: join(paths.home, "skills"),
+    // A project ships its own skills in skills/ at the synced-workspace
+    // root, next to its AGENTS.md; the owner's home skill wins a clash.
+    project: join(paths.syncedWorkspace, "skills"),
+  });
   /**
    * Saves settings and publishes them: everything is synced, so a change made
    * here has to reach the other devices of the chain.
@@ -240,7 +246,7 @@ async function main(): Promise<void> {
     memory,
     skills,
     tools,
-    prompt: async () =>
+    prompt: async (cwd?: string) =>
       buildSystemPrompt({
         // Roan is told where things go on this device, with its real paths:
         // nothing about a folder name says "this one is copied everywhere".
@@ -251,6 +257,9 @@ async function main(): Promise<void> {
         })}`,
         soul: await readGuideFile(paths, "SOUL.md"),
         rules: await readGuideFile(paths, "AGENTS.md"),
+        // The project's own AGENTS.md / CLAUDE.md from the synced
+        // workspace, nested from the turn's folder up to the root.
+        project: (await loadProjectInstructions(paths.syncedWorkspace, cwd ?? paths.syncedWorkspace)).text,
         user: await memory.render("user"),
         memory: await memory.render("memory"),
         skills: await skills.index(),

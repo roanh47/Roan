@@ -23,7 +23,7 @@ import { formatSummary, summarize } from "../chain/summary.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { readSessions } from "../chain/sessions.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { removeNode } from "./membership.js";
@@ -543,6 +543,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             name: skill.name,
             description: skill.description,
             files: skill.files.length,
+            origin: skill.origin,
           })),
           root: join(paths.home, "skills"),
         });
@@ -587,7 +588,16 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             reply({ ok: false, error: "that is not a skill name" });
             return;
           }
-          await rm(join(paths.home, "skills", slug), { recursive: true, force: true });
+          // Remove the copy that actually runs: a project skill lives in
+          // the synced workspace, a home skill in the home. Deleting only
+          // the home path would leave a project skill listed and running.
+          const found = (await skills.list()).find((skill) => skill.name === slug);
+          const roots = [join(paths.home, "skills"), join(paths.syncedWorkspace, "skills")];
+          if (found !== undefined && roots.some((root) => found.dir.startsWith(root + sep))) {
+            await rm(found.dir, { recursive: true, force: true });
+          } else {
+            await rm(join(paths.home, "skills", slug), { recursive: true, force: true });
+          }
           publish();
           reply({ ok: true, name: slug });
           return;
@@ -603,6 +613,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
               name: skill.name,
               description: skill.description,
               files: skill.files.length,
+              origin: skill.origin,
               uses: use?.uses ?? 0,
               lastUsed: use?.lastUsed ?? null,
               verdict: skillVerdict(use, Date.now()),
