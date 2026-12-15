@@ -11,8 +11,15 @@ Every shape below was read from the code, not designed here:
 - `src/daemon/control-protocol.ts` — the typed control frames (`state`,
   `create_chain`, `join_chain`, `peers`) and the join code.
 - `src/daemon/requests.ts` — the `onRequest` handler: every other request kind
-  and its reply; `src/daemon/state.ts` builds `state()`.
+  and its reply, delegating to `connector-frames.ts`, `memory-frames.ts`,
+  `skill-frames.ts` and `voice-frames.ts`; `src/daemon/state.ts` builds
+  `state()`.
 - `sdk/client.ts` — the client half of the subset an embedder needs.
+
+`node scripts/check-docs.mjs` (also `tests/docs-coverage.test.ts`) extracts
+every frame and kind below from those files and fails when one is
+undocumented, when a documented kind has no handler, when a stated count
+drifts, or when any relative markdown link in the repo breaks.
 
 Where the code has no answer, this document says so instead of inventing one.
 
@@ -23,8 +30,8 @@ Where the code has no answer, this document says so instead of inventing one.
 | URL | `ws://127.0.0.1:6769/ws` (`/` still works; both speak the same frames) | `control.ts`, `web/src/chain.ts` |
 | Port | `ROAN_PORT`, default `6769` (alias `ROAN_CONTROL_PORT`) | `main.ts`, `context.ts` |
 | Host | `ROAN_HOST`, default `0.0.0.0` (alias `ROAN_CONTROL_HOST`); the UI dials loopback/tailnet on it | `context.ts` |
-| Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz`, `POST /instance/link` single-instance deep-link forwarding (loopback + credential; broadcasts a `deep_link` frame), `POST /pair` one-time pairing-code redemption (origin-checked, rate-limited) | `control-http.ts`, `control.ts` |
-| Transport | plain WebSocket text frames, JSON only | `control.ts` |
+| Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz`, `POST /instance/link` single-instance deep-link forwarding (loopback + credential; broadcasts a `deep_link` frame), `POST /pair` one-time pairing-code redemption (origin-checked, rate-limited), `POST /webhook` signed inbound webhook (404 until an inbound secret is set), `/oauth/callback` connection sign-in return | `control-http.ts`, `control.ts`, `webhook-inbound.ts`, `requests.ts` |
+| Transport | plain WebSocket text frames, JSON only, at most 16 MiB per frame (`maxPayload`) | `control.ts` |
 | Auth | per-device credential in `secrets/control-token`, presented as WebSocket subprotocol `["roan-control", token]` (or bearer header, or `?control=`); unauthenticated upgrades get 401, foreign browser origins 403; non-loopback callers are also refused unless tailnet or `ROAN_ALLOW_REMOTE_CONTROL=1` | `control.ts`, `control-credential.ts` |
 | TLS | none | — |
 
@@ -34,10 +41,14 @@ path or by a handshake:
 - **control frames** — plain `JSON.stringify` of the objects in this document.
 - **chain frames** — `hello`, `events`, `append`, encoded by
   `src/protocol/codec.ts` (`encodeFrame`), which validates them against protocol
-  version `1` and drops unknown fields.
+  version `1`. Unknown fields on a frame are dropped; unknown fields on an
+  event envelope, and event types this build does not know, are preserved
+  verbatim so a newer device never poison-pills an older one's sync
+  (`docs/protocol.md`).
 
 A frame that is not a JSON object is dropped silently (`control.ts` returns on a
-parse failure); nothing is sent back to say so.
+parse failure); nothing is sent back to say so. A handler that throws is
+answered with `control_error` and the daemon keeps running.
 
 ## 2. Connect greeting
 
@@ -48,12 +59,14 @@ With a chain:
 ```
 { t: "hello", v: 1, chain, node, haveSeq }     // encodeFrame, v is the literal 1
 { t: "state", data: DaemonState }
-{ t: "events", events: Event[] }               // only if the store has events
+{ t: "events", events: Event[] }               // repeated; the whole backlog
 ```
 
-`haveSeq` is `state.head`. The backlog is `store.read(chain, 1, 10_000)` — the
-first ten thousand events, not the ones the client is missing — and the frame is
-omitted when the chain is empty.
+`haveSeq` is `state.head`. The backlog is the whole chain from seq 1, paged
+200 events per read and split into `events` frames of roughly 1 MiB of JSON
+(a single larger event travels alone); no `events` frame is sent when the
+chain is empty. It is not a delta: a reconnecting client is re-greeted with
+everything and dedupes by event id.
 
 Without a chain (onboarding):
 
@@ -69,8 +82,8 @@ every broadcast and every `sendState()`.
 | `t` | Shape | When |
 | --- | --- | --- |
 | `state` | `{ t, data: DaemonState }` | Greeting, an answered `state` request, and pushes after create/join, a provider pick, a node or session rename, an archive or a delete (§4.4) |
-| `chain` | `{ t, chain, node, invite?, head?, targetHead? }` | Answer to `create_chain` / `join_chain`; `invite` after create (or a repeated create), `head`/`targetHead` after join |
-| `control_error` | `{ t, message }` | `create_chain` / `join_chain` / `node_remove` refused |
+| `chain` | `{ t, chain, node, invite?, inviteExpiresAt?, head?, targetHead? }` | Answer to `create_chain` / `join_chain`; `invite` after create only when one is outstanding (minting is explicit, §5), `head`/`targetHead` after join |
+| `control_error` | `{ t, message }` | `create_chain` / `join_chain` / `node_remove` refused, an oversized `append` text, a greeting that could not read the chain, or a frame handler that threw |
 | `reply` | `{ t, id, data }` | Answer to a request/reply kind; `id` echoes the request's `req` |
 | `stream` | `{ t, session, kind: "assistant" \| "reasoning", text }` | Live text/reasoning fragments during a turn |
 | `queue` | `{ t, session, items }` | Messages queued while a turn runs |
@@ -78,6 +91,8 @@ every broadcast and every `sendState()`.
 | `jobs_finished` | job fields | Background jobs ended |
 | `notify` | `{ t, kind, title, body, session? }` | OS notification for turn/job/approval/question; local only, never chained |
 | `new_session` | `{ t, session? }` | The conversation `new_session` just opened |
+| `deep_link` | `{ t, link: string \| null }` | A second app copy forwarded a `roan://` link (or a plain relaunch, `link: null`) via `POST /instance/link` |
+| `hello` / `events` / `append` | chain frames (above) | Greeting, backlog, and every newly stored event broadcast to all windows |
 
 `DaemonState`, from `state()` in `state.ts` (typed in `control-protocol.ts`):
 
@@ -88,10 +103,18 @@ every broadcast and every `sendState()`.
 | `node` | `string \| null` | This machine's node id |
 | `head` | `number` | `store.head(chain)`; `0` with no chain |
 | `peers` | `string[]` | Node ids connected right now |
-| `nodes` | `{ node, name, host, port, live? }[]` | Every node that ever announced itself, newest fact per node |
-| `invite` | `string \| null` | The `v2` join code another device pastes in; `null` before a chain |
+| `nodes` | `{ node, name, host, port, live?, lastSeen? }[]` | Devices the chain shows now, newest fact per node; `node_remove` tombstones are left out, a re-announcement brings a device back |
+| `revokedNodes` | `{ node, name }[]?` | Devices a `node_revoke` took out for good |
+| `selfRevoked` | `boolean?` | This very device was revoked by another member |
+| `invite` | `string \| null` | The outstanding `v3` join code another device pastes in; `null` when none is minted (or it expired/was revoked/redeemed) and before a chain. Reading state never mints one |
+| `inviteExpiresAt` | `number \| null?` | When the outstanding invite stops working, epoch ms |
+| `invites` | `{ id, expiresAt, status, createdBy, redeemedBy }[]?` | Every invite this chain knows, newest last; secrets are never in here |
 | `model` | `string?` | Current model |
 | `provider` | `string?` | Current provider id |
+| `modelConfigured` | `boolean?` | A provider/model was chosen (not the untouched first-run default) |
+| `setupGuideDismissed` | `boolean?` | The synced first-run setup-guide dismissal |
+| `permissionMode` | `"ask" \| "accept-edits" \| "open"?` | The synced permission preset |
+| `keybindings` | `Record<string, string>?` | Synced keybinding overrides (action → chord) |
 | `sync` | `{ targetHead, upToDate, test?, grants?, peers? }?` | Join progress, sync self-test, device grants, per-link peer detail |
 | `theme` | `"dark" \| "light" \| "system"?` | The synced appearance setting |
 | `fontSize` | `"small" \| "normal" \| "large" \| "xlarge"?` | The synced text-size setting |
@@ -122,15 +145,21 @@ that is connected or spoke recently.
 ```
 
 - `create_chain` is idempotent: with a chain already present it answers the
-  existing `chain`, `node` and `invite` and writes nothing (`onCreate` in
-  `main.ts`).
-- `join_chain` decodes the code (`decodeJoinCode`), writes a new identity,
-  starts replication, dials every host in the code, and answers
-  `{ t: "chain", chain, node, head, targetHead? }` with **no** `invite`.
-  Repeating the same join is idempotent: the same node id answers again.
-- A bad code makes the promise reject, which surfaces as `control_error` with
-  the decoder's message (`this is not a Roan invite code`, `invite code has no
-  usable port`, …).
+  existing `chain` and `node` (plus `invite`/`inviteExpiresAt` only while an
+  invite is outstanding) and writes nothing (`onCreate` in `requests.ts`).
+  Minting an invite is its own request (`invite_create`, §5); creating a
+  chain does not mint one as a side effect.
+- `join_chain` decodes the code (`decodeJoinCode`), writes a new identity
+  with its own device secret, starts replication, dials every host in the
+  code, and answers `{ t: "chain", chain, node, head, targetHead? }` with
+  **no** `invite`. The peer hello redeems the one-time invite and registers
+  the device secret's hash in the chain (`docs/protocol.md`); no invite
+  carries a chain-wide token.
+- The code is `v3`: chain, invite id + secret, hosts best-first, port, head,
+  expiry. `v1`/`v2` codes (permanent shared token, never expired) are
+  refused with the reason. A bad code makes the promise reject, which
+  surfaces as `control_error` with the decoder's message (`this is not a
+  Roan invite code`, `invite code has no usable port`, …).
 - Joining a *different* chain while already on one is refused with
   `control_error`: leave first (`leave_chain` archives the old identity and
   database), then join. Nothing is silently overwritten.
@@ -148,7 +177,7 @@ other field is ignored — the daemon writes chain, seq, node and ts itself.
 
 | Field | Rule |
 | --- | --- |
-| `data.text` | Required. A blank or missing text is dropped **silently**, no error frame |
+| `data.text` | Required. A blank or missing text is dropped **silently**, no error frame; over 1,000,000 characters it is refused with `control_error` naming the limit |
 | `data.session` | Optional; which conversation the message belongs to |
 | `data.image` | Optional `{ mime, data }` — one photo, the original field; both strings and `data` between 1 and 1,599,999 characters, else ignored while `text` still lands |
 | `data.images` | Optional list of `{ mime, data }` for several photos (at most 4); read instead of `image` when present and non-empty. One photo is stored back as `image`, several as `images` |
@@ -178,7 +207,7 @@ afterwards, so a `state` frame may arrive without anyone asking.
 ### 4.5 One-shot requests
 
 Everything else is a request/reply kind handled by `onRequest` in
-`requests.ts` (87 kinds):
+`requests.ts` and its frame modules (127 request kinds):
 
 ```
 → { t: "<kind>", req: "<correlation id>", …request data }
@@ -250,7 +279,7 @@ Everything else is a request/reply kind handled by `onRequest` in
 
 | Kind | Request data | Reply data |
 | --- | --- | --- |
-| `mcp_save` | `text` (whole file) | `{ ok: true }` or `{ error }` — validated before it is written |
+| `mcp_discover` | — | `{ ok: true, servers }` — MCP servers other agents configured on this device, offered for import (`alreadyConfigured` marked, env/header secrets never read into the reply); adding one goes through `mcp_server_save` |
 | `mcp_server_save` | `id`, `label?`, `transport?: "stdio" \| "http"`, `url?`, `command?`, `enabled?` | `{ ok: true, id }` or `{ ok: false, error }`; appends an `mcp_server` event |
 | `mcp_server_delete` | `id` | `{ ok: true, id }` or `{ ok: false, error }`; appends a removal event |
 | `tools_list` | — | `{ tools: { name, description }[] }` |
@@ -294,17 +323,20 @@ convention as above and are read from `requests.ts` where a client needs them.
 | Area | Kinds |
 | --- | --- |
 | Turns | `side_question`, `queue_remove`, `user_answer`, `edit_branch`, `session_model_set` |
-| Safety | `audit_list`, `tool_rate_limit`, `hooks_status`, `hooks_trust`, `hooks_untrust`, `access` |
+| Safety | `audit_list`, `tool_rate_limit`, `hooks_status`, `hooks_trust`, `hooks_untrust`, `access`, `permission_mode` (`mode?`: ask / accept-edits / open, synced; no mode only reports) |
+| Devices/invites | `invite_create` (mints a one-time v3 invite: `{ ok, invite, inviteId, expiresAt }`), `invite_revoke` (`id`), `node_revoke` (`node`: permanent, cuts live links; unlike the `node_remove` frame), `control_pairing_create` (one-time browser pairing code + urls, this reply only, never logged/chained), `control_pairing_cancel`, `tailnet_status` (`{ ok, tailnet }` detection report; ok even when Tailscale is absent, read-only, works before a chain) |
+| Backup/import | `backup_status`, `backup_settings` (`enabled?`, `schedule?`, `keep?` — with fields saves the synced schedule, without only reports), `backup_now` (writes a bundle on this device), `restore_backup` (`path`, `confirm: true` required; current chain parked aside, daemon restarts), `import_session` (`text` or `path`: one exported conversation back in as a new session) |
 | Models | `fallback_model`, `role_models`, `auxiliary` |
 | Connections | `connections_list`, `connection_sign_in`, `connection_token_set`, `connection_token_clear`, `github_token_status`, `github_token_set`, `github_token_remove` (the built-in GitHub tools token; status is `signedIn` boolean only) |
 | Integrations | `webhook_config_status`, `webhook_config_save`, `webhook_secret_set`, `webhook_secret_remove` (outbound), `webhook_inbound_status`, `webhook_inbound_secret_set`, `webhook_inbound_secret_remove` (inbound), `generate_config_status`, `generate_config_save`, `generate_key_set`, `generate_key_remove` (secrets are set/remove/status only, never echoed) |
-| Skills/memory | `skills_overview`, `skill_read`, `skill_save`, `skill_delete`, `memory_view`, `memory_edit` |
+| Skills/memory | `skills_overview`, `skill_read`, `skill_save`, `skill_delete`, `memory_view`, `memory_edit`, `memory_review` (the candidate queue: `{ ok, pending, decided, synced }`), `memory_decide` (`id`, `decision: "approved" \| "rejected"`, optional edited `text`), `skill_proposals`, `skill_approve` (`id`, optional `edited`, `replace: true` to confirm over an existing skill), `skill_reject` (`id`), `skill_export` (`names?`: a portable bundle), `skill_import` (`text`; `dryRun: true` returns the checked plan — collisions, flagged scripts/hooks — and writes nothing; flagged entries need `allowFlagged: true`, collisions `replace: true`) |
+| Platform keys | `keybindings` (no fields: report; `action` + `chord` set/unbind/reset one, `reset: true` clears all; synced, conflicts refused by name) |
 | Jobs/minis | `jobs_list`, `job_stop`, `minis_list`, `mini_stop` |
 | Computer | `computer_state`, `computer_allow`, `computer_stop`, `device_grant` |
 | Git | `git_status` (files plus staged/unstaged diff, `diffError` when the diff fails), `git_commit` |
 | Platform | `platform_settings` (notifications, autostart, notificationPrefs: per-kind switches + quietStart/quietEnd), `appearance_set` (theme, fontSize, accent; `theme_set` is the older name), `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
 | Updates/doctor | `update_check`, `update_download`, `doctor`, `health`, `net_probe`, `sync_test` |
-| Misc | `plugins_list`, `todo_set`, `setup_guide` (first-run checklist dismissal, synced; `state` also carries `modelConfigured` and `setupGuideDismissed`) |
+| Misc | `plugins_list`, `todo_set`, `setup_guide` (first-run checklist dismissal, synced) |
 
 ## 6. What the code does not do
 
@@ -316,9 +348,9 @@ Named so a client does not wait for them:
   `{ error: "unknown request: peers" }` — and only if the frame carries `req`.
   Peer ids come from `state.peers` instead.
 - **A client `hello` does not drive catch-up.** A tokenless app hello is
-  answered with `hello` + `state`; the backlog is always the greeting's first
-  10,000 events, whatever `haveSeq` the client claims. A peer hello (with a
-  token) on `/ws` is refused — peers belong on `/peer`.
+  answered with `hello` + `state` only (no backlog re-send); whatever
+  `haveSeq` the client claims is ignored. A peer hello (with a token) on
+  `/ws` is refused — peers belong on `/peer`.
 - **No TLS, no per-client identity beyond the device credential.** The
   control token proves "this device's app", not which window; a same-user
   process can read the file, so it is not a boundary against the owner's
@@ -333,8 +365,9 @@ Named so a client does not wait for them:
   push a fresh `state` for it. Ask for `state` if you need the new head.
 - **The frames are not independently versioned.** Control frames carry no `v`;
   only the chain frames do (literal `1`).
-- **The greeting backlog is capped.** A chain past 10,000 events greets with
-  the first 10,000; later events arrive as live `append` frames.
+- **The greeting backlog is whole, not a delta.** Every connect replays the
+  chain from seq 1 in ~1 MiB `events` frames; there is no "send only what I
+  miss" request on this port, so a client dedupes by id.
 
 ## 7. The SDK
 
@@ -354,6 +387,18 @@ const result = await client.export("chain");     // { ok, path, shared, count } 
 const plan = await client.request("plan_mode", { enabled: true });
 client.close();
 ```
+
+The exported surface, all of it: `connect`, `ControlClient`,
+`ControlClientError`, `ControlClientErrorCode`, `ControlClientOptions`,
+`DEFAULT_TIMEOUT_MS` (15 000), `WebSocketLike`, `WebSocketFactory`, and the
+frame/state types `DaemonState`, `DaemonNode`, `DaemonSession`,
+`StateFrame`, `ChainFrame`, `ControlErrorFrame`, `ReplyFrame`,
+`ChainEvent`, `AppendInput`, `AppendPayload`, `ExportReply`, `ExportOk`,
+`ExportFailure`. The SDK's `DaemonState`/`ChainFrame`/`AppendPayload` types
+are a subset of the wire shapes above (no `sync`, appearance,
+`permissionMode`, `keybindings`, invite list, `images`/`attachments`, or
+`inviteExpiresAt`/`head`/`targetHead`): extra fields still arrive at
+runtime, they are just not typed. `ControlClient` also exposes its `url`.
 
 | Member | Behaviour |
 | --- | --- |
