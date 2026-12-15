@@ -51,7 +51,12 @@ unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the
 single status list.
 
-Three documents carry the detail:
+New here, with a laptop and a phone and no server? Start with the
+[user guide](docs/guide/README.md): install, first run, pairing the two
+devices, school networks and Tailscale, everyday use, backup and restore,
+the privacy model, and troubleshooting — in the app's own screen names.
+
+Three documents carry the technical detail:
 
 - [CHANGELOG.md](CHANGELOG.md) — generated from commit subjects
   (`npm run changelog`); regenerate it before a release.

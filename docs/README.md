@@ -3,6 +3,12 @@
 One place per topic. `docs/README.md` (this file) is the index; a file that
 is not listed here does not belong here.
 
+## Using Roan
+
+| File | What it covers |
+|---|---|
+| `guide/README.md` | the user guide: install, first run, pairing laptop + phone, school networks/Tailscale, everyday use, backup/restore/export, privacy, troubleshooting FAQ (pages under `guide/`) |
+
 ## What Roan is and how it works
 
 | File | What it covers |
