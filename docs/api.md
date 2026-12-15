@@ -207,7 +207,7 @@ afterwards, so a `state` frame may arrive without anyone asking.
 ### 4.5 One-shot requests
 
 Everything else is a request/reply kind handled by `onRequest` in
-`requests.ts` and its frame modules (127 request kinds):
+`requests.ts` and its frame modules (129 request kinds):
 
 ```
 → { t: "<kind>", req: "<correlation id>", …request data }
@@ -257,6 +257,7 @@ Everything else is a request/reply kind handled by `onRequest` in
 | `checkpoints_list` | — | `{ checkpoints: { seq, label, ts, session? }[] }`, newest first |
 | `session_archive` | `id`, `archived?` | `{ ok: true }` or `{ ok: false, error }`; appends a `session` event |
 | `session_delete` | `id` | `{ ok: true }`; appends a `session` event with `deleted: true` |
+| `session_pin` | `id`, `pinned?` | `{ ok: true }` or `{ ok: false, error }`; appends a `session` event, pinned conversations list first in the rail |
 | `compact` | `session?`, `action: "preview" \| "apply"`, `previewId?` | preview: `{ ok, previewId, summary, summarised, kept, tokensBefore, tokensAfter }` (estimates, nothing stored); apply: `{ ok, covers, tokensBefore, tokensAfter }`, appends a `compaction` event |
 | `context_meter` | `session?` | `{ ok, session, model, provider, usedTokens, windowTokens, percent, estimated }`; window/percent null when the model is uncatalogued |
 
@@ -323,7 +324,7 @@ convention as above and are read from `requests.ts` where a client needs them.
 | Area | Kinds |
 | --- | --- |
 | Turns | `side_question`, `queue_remove`, `user_answer`, `edit_branch`, `session_model_set` |
-| Safety | `audit_list`, `tool_rate_limit`, `hooks_status`, `hooks_trust`, `hooks_untrust`, `access`, `permission_mode` (`mode?`: ask / accept-edits / open, synced; no mode only reports) |
+| Safety | `audit_list`, `tool_rate_limit`, `hooks_status`, `hooks_trust`, `hooks_untrust`, `access`, `permission_mode` (`mode?`: ask / accept-edits / open, synced; no mode only reports), `editing_rules` (no fields: report; `postEditCommand` / `readOnlyPaths` save the synced post-edit check + read-only globs, enforced by the guard) |
 | Devices/invites | `invite_create` (mints a one-time v3 invite: `{ ok, invite, inviteId, expiresAt }`), `invite_revoke` (`id`), `node_revoke` (`node`: permanent, cuts live links; unlike the `node_remove` frame), `control_pairing_create` (one-time browser pairing code + urls, this reply only, never logged/chained), `control_pairing_cancel`, `tailnet_status` (`{ ok, tailnet }` detection report; ok even when Tailscale is absent, read-only, works before a chain) |
 | Backup/import | `backup_status`, `backup_settings` (`enabled?`, `schedule?`, `keep?` — with fields saves the synced schedule, without only reports), `backup_now` (writes a bundle on this device), `restore_backup` (`path`, `confirm: true` required; current chain parked aside, daemon restarts), `import_session` (`text` or `path`: one exported conversation back in as a new session) |
 | Models | `fallback_model`, `role_models`, `auxiliary` |
