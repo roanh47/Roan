@@ -13,7 +13,8 @@ Roan is its own harness. Its inspiration is Hermes Agent.
 │ tools: files   │◄──►│ tools: services│◄──►│ tools: itself  │
 │ the chain      │    │ the chain      │    │ the chain      │
 └────────────────┘    └────────────────┘    └────────────────┘
-                     direct, encrypted
+        direct peer links (encrypted by Tailscale;
+        plain WebSocket + device credential on a LAN)
 ```
 
 ## What is in this branch (0.1.9)
@@ -65,12 +66,36 @@ New here, with a laptop and a phone and no server? Start with the
 devices, school networks and Tailscale, everyday use, backup and restore,
 the privacy model, and troubleshooting — in the app's own screen names.
 
-Three documents carry the technical detail:
+## What you see
+
+No screenshots here; the screens, in words. First launch is one screen with
+two choices — **create a chain** or **join one** with a code (typed or
+scanned) — then a short setup guide (pick a model, add a second device,
+send a first message). After that the app opens into the conversation: a
+drawer of chats on one side, the transcript with tool cards, approvals and
+diffs in the middle, and the composer at the bottom (slash menu, model and
+effort pickers, attachments, dictation). Everything else is a screen, not a
+command: Settings is searchable and holds Models & keys, Sync (devices,
+invites as QR + code, revoke), Tailscale & school networks, Appearance,
+Voice, Notifications, Backup, and About/Doctor; panels cover workspace
+files, git, schedules, goals, skills and memory review, tools and hooks,
+connections and integrations, jobs, audit, usage and checkpoints; branched
+conversations nest in the drawer. The same screens, from the same UI codebase, on desktop
+and phone — the phone layout folds the drawer and panels away instead of
+dropping features. A crash lands on a recovery screen (reload, try again,
+copy diagnostics), never a blank app.
+
+The technical detail lives in:
 
 - [CHANGELOG.md](CHANGELOG.md) — generated from commit subjects
   (`npm run changelog`); regenerate it before a release.
-- [docs/api.md](docs/api.md) — the control port frame by frame, read from
-  `control.ts` / `control-protocol.ts` / `main.ts`, plus the SDK's subset.
+- [docs/api.md](docs/api.md) — the control port frame by frame (127 request
+  kinds), read from the daemon code, plus the SDK's subset;
+  `npm run check:docs` proves every frame/kind/event type is documented.
+- [docs/protocol.md](docs/protocol.md) — the peer wire: 6 transport frames,
+  38 chain event types, who may sync, and the chain-mediated tool relay.
+- [docs/architecture.md](docs/architecture.md) — the layers and the diagram:
+  shell, daemon, core loop, chain, peer links.
 - [docs/a2a.md](docs/a2a.md) — why there is no agent-to-agent protocol here, and
   what covers the same need (webhooks, peer replication, read-only connectors).
 - [docs/history/goals-progress.md](docs/history/goals-progress.md) — the old
@@ -237,7 +262,8 @@ src/tools.ts       read_file, write_file, list_dir, run_shell + path guard
 src/provider.ts    OpenAI-compatible chat re-export (adapters in src/providers/)
 src/agent.ts       the loop: model → tool → model, emits AgentEvent
 src/daemon/main.ts the daemon the app starts (split across turns.ts,
-                   requests.ts, replication.ts, state.ts, context.ts)
+                   requests.ts, replication.ts, peers.ts, relay.ts,
+                   invites.ts, state.ts, context.ts, control.ts)
 cli/roan.ts        headless client over the control port (not the product UI)
 sdk/client.ts      typed control-port client
 ```
@@ -260,7 +286,7 @@ runs in a foreground service; on desktop it stops when the window closes.
 |------|-------|
 | Core loop, streaming, tools | **working** — `src/agent.ts`, `src/tools.ts` |
 | The chain (events, storage, catch-up) | **working** — SQLite in `~/.Roan/state/`, replication over the peer port |
-| Remote tools between nodes | **working** — `run_on_node` over `tool_req`/`tool_res` |
+| Remote tools between nodes | **working** — `run_on_node` as delegated `tool_call`/`tool_result` chain events, re-checked on the executor; six delegable tools |
 | Desktop app (msi/dmg/AppImage) | **working** — Tauri shell, daemon as a sidecar; all three built by CI; real Windows/macOS launches not proven yet |
 | Phone app (apk) | **working** — daemon in the apk via `libnode`, foreground service; the start on a real phone is not proven yet |
 | Distribution (binaries, npm) | **partial** — v0.1.9 published with msi, dmg, AppImage and apk; the `roan` CLI bin installs from a checkout or packed tarball (`cli/README.md`), but there is no npm registry package |

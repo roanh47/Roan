@@ -1227,3 +1227,13 @@ remain unverified throughout.
   delegated `tool_call`/`tool_result` (`tool_req`/`tool_res` defined
   but unproduced), peer auth order and close codes, and the
   `version.ts`/`event-budget.ts`/`size.ts` ghosts removed.
+- Architecture/README pass in the same batch: mermaid diagram of the
+  current shell/daemon/core/chain/peer stack in
+  `docs/architecture.md` (conflict mirror, chain-mediated relay and
+  v3 invite joining corrected there too), README screens described in
+  words (no screenshot placeholders existed), the "direct, encrypted"
+  diagram claim qualified (Tailscale encrypts; a LAN link is plain
+  WebSocket + device credential), remote-tools status row corrected
+  off `tool_req`/`tool_res`, `docs/README.md` protocol/api index lines
+  unswapped, and the SDK README example now presents the control
+  credential it previously omitted (the daemon would have refused it).
