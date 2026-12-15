@@ -51,6 +51,13 @@ export function runsInApp(): boolean {
   return "__TAURI_INTERNALS__" in scope || "__TAURI__" in scope;
 }
 
+/** True in the desktop app, where the updater plugin can install.
+ * Android is an app too, but its package installer owns updates there. */
+export function runsInDesktopApp(): boolean {
+  if (!runsInApp()) return false;
+  return !/android|iphone|ipad/i.test(navigator.userAgent);
+}
+
 /** Version of the app that is running now, or null in the browser. */
 export async function appVersion(): Promise<string | null> {
   if (!runsInApp()) return null;
@@ -120,15 +127,15 @@ export async function installUpdate(onProgress?: (done: number, total: number | 
   const update = await check();
   if (!update) throw new Error("there is no update to install");
 
-  let totaal: number | null = null;
-  let gehaald = 0;
+  let total: number | null = null;
+  let downloaded = 0;
   await update.downloadAndInstall((event) => {
     if (event.event === "Started") {
-      totaal = event.data.contentLength ?? null;
-      onProgress?.(0, totaal);
+      total = event.data.contentLength ?? null;
+      onProgress?.(0, total);
     } else if (event.event === "Progress") {
-      gehaald += event.data.chunkLength;
-      onProgress?.(gehaald, totaal);
+      downloaded += event.data.chunkLength;
+      onProgress?.(downloaded, total);
     }
   });
 

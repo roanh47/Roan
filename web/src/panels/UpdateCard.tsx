@@ -5,6 +5,7 @@ import {
   describeUpdateCheck,
   installUpdate,
   runsInApp,
+  runsInDesktopApp,
   type UpdateCheck,
 } from "../update";
 
@@ -34,6 +35,7 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
+  const [downloadFallback, setDownloadFallback] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -76,22 +78,40 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
     }
   }
 
+  async function downloadViaDaemon(): Promise<void> {
+    if (daemon === undefined) return;
+    setProgress("Downloading...");
+    const answer = await daemon.request<DaemonCheck>("update_download");
+    const notes = answer.plan?.notes ?? [];
+    if (answer.download?.ok === true) {
+      setProgress(
+        `Downloaded to ${String(answer.download.path ?? "")} — open it to finish the update.`,
+      );
+    } else {
+      const reason = answer.download?.reason ?? (notes.join("; ") || "unknown reason");
+      setInstallError("Download failed: " + String(reason));
+      setProgress(null);
+    }
+  }
+
   async function install(): Promise<void> {
     if (check?.status !== "available") return;
 
     setBusy(true);
     setInstallError(null);
     try {
+      // In the desktop app the signed updater feed installs and
+      // relaunches in place. Everywhere else (browser, Android) the
+      // daemon downloads the verified installer and the owner opens it.
+      if (runsInDesktopApp() && !downloadFallback) {
+        await installUpdate((done, total) => {
+          const mb = (n: number): string => (n / 1_048_576).toFixed(1);
+          setProgress(total === null ? `${mb(done)} MB` : `${mb(done)} of ${mb(total)} MB`);
+        });
+        return;
+      }
       if (daemon !== undefined) {
-        setProgress("Downloading...");
-        const answer = await daemon.request<DaemonCheck>("update_download");
-        const notes = answer.plan?.notes ?? [];
-        if (answer.download?.ok === true) {
-          setProgress(`Downloaded to ${String(answer.download.path ?? "")}`);
-        } else {
-          const reason = answer.download?.reason ?? (notes.join("; ") || "unknown reason");
-          setInstallError("Download failed: " + String(reason));
-        }
+        await downloadViaDaemon();
         setBusy(false);
         return;
       }
@@ -100,7 +120,18 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
         setProgress(total === null ? `${mb(done)} MB` : `${mb(done)} of ${mb(total)} MB`);
       });
     } catch (error: unknown) {
-      setInstallError("Install failed: " + (error instanceof Error ? error.message : String(error)));
+      // A feed that cannot install this platform must not dead-end the
+      // owner: offer the daemon download as the next tap.
+      if (runsInDesktopApp() && daemon !== undefined && !downloadFallback) {
+        setDownloadFallback(true);
+        setInstallError(
+          "In-app install failed: " +
+            (error instanceof Error ? error.message : String(error)) +
+            " You can download the installer instead.",
+        );
+      } else {
+        setInstallError("Install failed: " + (error instanceof Error ? error.message : String(error)));
+      }
       setBusy(false);
       setProgress(null);
     }
@@ -122,7 +153,11 @@ export function UpdateCard({ daemon }: { daemon?: UpdateDaemon } = {}): ReactEle
           </button>
           {check?.status === "available" ? (
             <button className="button button--primary" type="button" onClick={() => void install()} disabled={busy}>
-              {busy ? (progress ?? "Installing...") : `Update to ${check.update.version}`}
+              {busy
+                ? (progress ?? "Installing...")
+                : downloadFallback
+                  ? "Download the installer instead"
+                  : `Update to ${check.update.version}`}
             </button>
           ) : null}
         </div>
