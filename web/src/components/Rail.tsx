@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { TodoEntry } from "../../../src/chain/todos.js";
 import type { ChainEvent, SessionSummary } from "../chain.js";
-import { searchSessions } from "../search.js";
+import { SessionSearchIndex } from "../search.js";
 import { sessionTree } from "../conversation.js";
 
 export interface RailProps {
@@ -99,7 +99,18 @@ export function Rail({
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const searching = query.trim().length > 0;
-  const hits = searching ? searchSessions(events, sessions, archivedSessions, query) : [];
+  // One index for the drawer's life: appended events index incrementally,
+  // a keystroke never re-scans the chain.
+  const searchIndex = useRef<SessionSearchIndex | null>(null);
+  if (searching) {
+    // Built on the first search, not on first paint; appended events
+    // then index incrementally and a keystroke never re-scans the chain.
+    if (searchIndex.current === null) searchIndex.current = new SessionSearchIndex();
+    searchIndex.current.update(events);
+  }
+  const hits = searching && searchIndex.current !== null
+    ? searchIndex.current.search(sessions, archivedSessions, query)
+    : [];
   return (
     <>
       {menuOpen ? (

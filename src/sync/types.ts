@@ -83,6 +83,15 @@ export interface NodeStore {
   since(from: number): Event[];
   /** Appends; see the invariants above. */
   append(event: Event): AppendOutcome;
+  /**
+   * Optional fast path: append a contiguous run starting at `head() + 1`
+   * in one store transaction. Replication only offers it a run it has
+   * already checked for contiguity, duplicates and chain; anything else
+   * goes through `append` one by one. Outcomes align with the input.
+   */
+  appendBatch?(events: readonly Event[]): AppendOutcome[];
+  /** Optional paged `since`: at most `limit` events with seq >= `from`. */
+  sinceBatch?(from: number, limit: number): Event[];
   /** Listens for local appends; returns a function to stop. */
   subscribe(listener: (event: Event) => void): Unsubscribe;
 }

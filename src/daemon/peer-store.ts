@@ -28,12 +28,11 @@ export class ChainNodeStore implements NodeStore {
   }
 
   idAt(seq: number): string | undefined {
-    if (seq < 1) return undefined;
-    return this.store.read(this.chain, seq, 1)[0]?.id;
+    return this.store.idAt(this.chain, seq);
   }
 
   has(id: string): boolean {
-    return this.store.eventById(this.chain, id) !== undefined;
+    return this.store.hasEvent(this.chain, id);
   }
 
   /**
@@ -49,7 +48,7 @@ export class ChainNodeStore implements NodeStore {
       const page = this.store.read(this.chain, cursor, 10000) as unknown as Event[];
       events.push(...page);
       if (page.length < 10000) break;
-      cursor += page.length;
+      cursor = (page[page.length - 1]?.seq ?? cursor) + 1;
     }
     return events;
   }
@@ -80,6 +79,26 @@ export class ChainNodeStore implements NodeStore {
     this.store.append(this.chain, event as never);
     this.onApplied?.(event);
     return { status: "appended" };
+  }
+
+  /** One page of `since`, so a catch-up never holds the whole chain. */
+  sinceBatch(from: number, limit: number): Event[] {
+    return this.store.read(this.chain, Math.max(1, from), limit) as unknown as Event[];
+  }
+
+  /**
+   * A contiguous catch-up run in one transaction. Replication has already
+   * checked contiguity and duplicates; the head check here keeps this
+   * store's invariant if a caller ever offers anything else, by falling
+   * back to the one-by-one path that reports conflicts properly.
+   */
+  appendBatch(events: readonly Event[]): AppendOutcome[] {
+    const head = this.head();
+    const contiguous = events.every((event, i) => event.seq === head + 1 + i);
+    if (!contiguous) return events.map((event) => this.append(event));
+    this.store.appendBatch(this.chain, events as never);
+    for (const event of events) this.onApplied?.(event);
+    return events.map(() => ({ status: "appended" as const }));
   }
 
   /**

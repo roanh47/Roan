@@ -105,68 +105,75 @@ Rules of this list:
 
 ### 1.1 Needs a walking test (the code is reachable; nothing walks the route)
 
+Re-audited round 5 batch E against rounds 1–4: rows whose route is now
+walked by a named test say PROVEN with that test as the proof pointer;
+rows still missing a device, a live provider or a real browser stay
+UNPROVEN with the missing proof named. Sections 1.2–1.3 were corrected
+the same way (wired, deleted, or still missing). Owner-decision rows
+were not changed.
+
 | id | route | verdict | evidence | proof still missing |
 |---|---|---|---|---|
-| C08 | ask_user: turn blocks, owner answers, turn resumes | UNPROVEN | `src/tools/ask-user.ts:28`; wired `src/daemon/main.ts:1236`; card `web/src/App.tsx:1204`; `src/tools/ask-user.test.ts:7` | no turn-level test that waits for `user_answer` and continues |
-| C12 | archive / unarchive from the drawer | UNPROVEN | `web/src/App.tsx:1069-1145`; `src/daemon/main.ts:3081`; fold `src/chain/sessions.test.ts:86,99` | no frame/UI test of the action |
-| C13 | delete a conversation | UNPROVEN | `web/src/App.tsx:1086`; `src/daemon/main.ts:3081` | no frame/UI test |
-| C14 | temporary chats | UNPROVEN | `web/src/App.tsx:966`; `src/daemon/main.ts:1398`; `src/daemon/session-open.test.ts:292` | no socket/UI test |
-| C15 | side questions (`/btw`) | UNPROVEN | `src/side/side-question.test.ts:35`; `src/daemon/main.ts:2805`; `web/src/App.tsx:1189` | no frame test; live test done once, not in CI |
-| C16 | message queueing mid-turn | UNPROVEN | `src/side/queue.test.ts`; `web/src/chain.test.ts:111`; `src/daemon/main.ts:2895` | no test that a mid-turn message is handed to the next turn |
-| C20 | command palette routes | UNPROVEN | `web/src/App.tsx:652,810` | no component test |
-| C21 | shortcuts overlay | UNPROVEN | `web/src/App.tsx:653,811` | no test |
-| C23 | Thought block end to end | UNPROVEN | `src/daemon/thought.test.ts:41`; `src/daemon/turn-runner.ts:288,320`; `web/src/components/Transcript.tsx:430` | no store/UI proof; Google thought parts unmapped |
+| C08 | ask_user: turn blocks, owner answers, turn resumes | PROVEN | `tests/walking-turns.test.ts` (C08: answer frame resumes the turn); `src/tools/ask-user.test.ts` | real-device card feel unproven |
+| C12 | archive / unarchive from the drawer | PROVEN | `tests/walking-sessions.test.ts` (C12/C13 frames fold the drawer) | drawer click itself untested |
+| C13 | delete a conversation | PROVEN | `tests/walking-sessions.test.ts` (C12/C13) | drawer click itself untested |
+| C14 | temporary chats | PROVEN | `tests/walking-sessions.test.ts` (C14: answers, then leaves history) | — |
+| C15 | side questions (`/btw`) | PROVEN | `tests/walking-turns.test.ts` (C15: answers beside the conversation) | — |
+| C16 | message queueing mid-turn | PROVEN | `tests/walking-turns.test.ts` (C16: queued message handed to the next turn) | — |
+| C20 | command palette routes | PROVEN | `web/src/components/CommandPalette.test.tsx` (open/filter/run/close) | — |
+| C21 | shortcuts overlay | PROVEN | `web/src/components/Shortcuts.test.tsx` | — |
+| C23 | Thought block end to end | PROVEN | `tests/walking-routes.test.ts` (C23: stored beside the answer, never replayed); web thought-block test; Google thought parts mapped in `src/providers/google.ts` | live Google account unproven |
 | C28 | regenerate answer | PROVEN | `tests/walking-attachments.test.ts` (regenerate route re-asks the last message with its attachments; retry label) | sheet/button click itself untested |
 | C32 | attached photo reaches the model request | PROVEN | `tests/walking-attachments.test.ts` (legacy `image` and multi-photo `images` in the stub request body); `src/chain/attachments.ts` | real-device decode/downscale unproven; Anthropic/Google image mapping is M21 |
 | C46 | text-file attachments (paste/drop/picker, chips, refusals) reach the turn and replay | PROVEN | `tests/walking-attachments.test.ts` (content + name in the provider request, stored on the event, present again next turn); `web/src/components/Composer.dom.test.tsx` (paste/drop, PDF/binary/undecodable refusals, chip removal); `src/chain/attachments.test.ts` (caps, classification) | real-browser paste/drop and phone picker unproven; PDF still refused, not parsed |
 | C47 | prompt history (ArrowUp/Down) and per-session drafts | PROVEN | `web/src/prompt-history.test.ts`; `web/src/conversation.test.ts` (`sentPrompts` fold); `web/src/components/Composer.dom.test.tsx` (draft survives switching, recall returns the draft, arrows left to multi-line editing and the slash menu) | drafts are in-memory only by design (runtime state, rule 9); a reload loses them |
-| C48 | search jump-to-message (snippet, match count, archived searchable) | PROVEN | `web/src/search.test.ts` (counts, snippet, archived + attachment hits, jump window math); `web/src/components/Rail.dom.test.tsx` (hit shows snippet/count, select carries session + target seq, no Ctrl-K placeholder); `web/src/components/Transcript.dom.test.tsx` (window expands, target highlighted) | real-device scroll feel unproven; substring search only, no semantic index |
+| C48 | search jump-to-message (snippet, match count, archived searchable) | PROVEN | `web/src/search.test.ts` (counts, snippet, archived + attachment hits, jump window, incremental index equivalence); `web/src/components/Rail.dom.test.tsx`; `web/src/components/Transcript.dom.test.tsx` | real-device scroll feel unproven; substring/token search only, no semantic index |
 | C49 | message actions: copy user message + tool output, retry failed turn | PROVEN | `web/src/components/Transcript.dom.test.tsx` (clipboard gets the exact texts; Retry carries the error seq; no Retry without a preceding user message); `tests/walking-attachments.test.ts` (failed turn → `regenerate` label `retry` re-asks with attachment, checkpoint named retry) | clipboard permission behaviour on real devices unproven |
-| C33 | `@file` mention inserts content | UNPROVEN | `web/src/components/Composer.tsx:290` | mention is literal text only; no parser, no test |
-| C34 | slash commands expanded by the daemon | UNPROVEN | `src/daemon/main.ts:1460`; `src/chain/commands-resolve.test.ts` | no socket e2e |
-| C41 | rewind opens a branch session | UNPROVEN | `src/daemon/main.ts:3441`; `src/chain/sessions.ts:123` | no test of the route |
-| C42 | checkpoint panel → rewind frame | UNPROVEN | `web/src/App.tsx:914`; `src/daemon/main.ts:3010,3436` | no test at all |
-| C43 | rewind restores the shared workspace | UNPROVEN | `src/workspace/snapshot.test.ts:13-74`; wired `src/daemon/main.ts:3459` | snapshot fold/restore proven; daemon route untested |
+| C33 | `@file` mention inserts content | PROVEN | `tests/walking-mentions.test.ts` (C33: content reaches the turn, typed line preserved) | addressed `@node:path` needs a live peer (T67) |
+| C34 | slash commands expanded by the daemon | PROVEN | `tests/walking-turns.test.ts` (C34) | — |
+| C41 | rewind opens a branch session | PROVEN | `tests/walking-sessions.test.ts` (C41/C42/C43) | — |
+| C42 | checkpoint panel → rewind frame | PROVEN | `tests/walking-sessions.test.ts` (C41/C42/C43); `web/src/panels/CheckpointsPanel.tsx` | panel click itself untested |
+| C43 | rewind restores the shared workspace | PROVEN | `tests/walking-sessions.test.ts` (C41/C42/C43); `src/workspace/snapshot.test.ts` | — |
 | C44 | compaction digest reaches the request | PROVEN (manual) | `tests/walking-compact.test.ts`: preview → apply → next turn sends the summary, not the covered messages; automatic condense still unit-only (`src/context/condense.test.ts`) | automatic-condense turn test still missing |
-| C47 | manual /compact + context meter | PROVEN | `compact`/`context_meter` frames (`src/daemon/requests.ts`, `src/daemon/turns.ts`), preview card + meter + Compact button (`web/src/components/ContextMeter.tsx`), /compact slash command; walking + web tests | meter percent needs a catalogued model (stub model shows count only, by design) |
-| C46 | project instruction files + project skills | UNPROVEN | `src/context/project.ts` (nested AGENTS.md/CLAUDE.md from cwd to synced-workspace root, caps, symlink skip), `src/context/skills.ts` (project `skills/` merged, home wins), wired in `src/daemon/main.ts` prompt + Mini cwd; tests `src/context/project.test.ts` | daemon prompt assembly not walked end to end (walking harness stubs the prompt) |
-| C45 | export frame (session / chain) | UNPROVEN | `src/daemon/main.ts:2524`; `src/chain/export-*.test.ts` | frame itself untested |
-| M01 | per-conversation model | UNPROVEN | `tests/turn-session-model.test.ts:27`; `web/src/App.tsx:217` | runner proven; sheet click not tested |
+| C50 | manual /compact + context meter (renumbered round 5: was a second C47) | PROVEN | `compact`/`context_meter` frames (`src/daemon/requests.ts`, `src/daemon/turns.ts`), preview card + meter + Compact button (`web/src/components/ContextMeter.tsx`), /compact slash command; `tests/walking-compact.test.ts` | meter percent needs a catalogued model (stub model shows count only, by design) |
+| C51 | project instruction files + project skills (renumbered round 5: was a second C46) | UNPROVEN | `src/context/project.ts`, `src/context/skills.ts`, wired in `src/daemon/main.ts`; `src/context/project.test.ts` | daemon prompt assembly not walked end to end (walking harness stubs the prompt) |
+| C45 | export frame (session / chain) | PROVEN | `tests/walking-sessions.test.ts` (C45: conversation and whole-chain export) | — |
+| M01 | per-conversation model | PROVEN | `tests/turn-session-model.test.ts`; `web/src/components/ModelSheet.test.tsx` (M01/M29) | — |
 | M04 | fallback model retried once | PROVEN | `tests/turn-fallback.test.ts` (retry once, fallback failure surfaces, no loop) | — |
-| M05 | auxiliary slots (vision/background/mini) | UNPROVEN | `src/daemon/auxiliary.test.ts`; callers `src/daemon/main.ts:1537,1337,1599` | no daemon-level test; background slot speaks OpenAI format to any provider |
-| M26 | live provider catalog + `models_list` | UNPROVEN | `src/providers/live.ts:88`; `src/daemon/main.ts:2656` | no test of fetch or frame |
-| M27 | provider frames (save/pick/remove) | UNPROVEN | `src/daemon/main.ts:2480,2624`; `web/src/panels/ProvidersPanel.tsx:80` | no frame test |
-| M29 | model sheet one tap from chat | UNPROVEN | `web/src/components/ModelSheet.tsx:51,173`; `web/src/App.tsx:1242` | no web test |
-| T11 | read_file / write_file / list_dir execute | UNPROVEN | `src/tools.ts:139-141`; registration checked `src/daemon/plan.test.ts:90` | no test runs the three |
-| T12 | run_shell wrapper + abort path | UNPROVEN | `src/tools.ts:122`; `src/tools/exec.ts:162`; `src/tools/exec.test.ts:9` | no turn-level shell test |
-| T13 | sandbox actually wraps a shell call | UNPROVEN | `src/tools.ts:111-121` (`ROAN_SANDBOX=1`) | no test of that branch; no screen |
-| T21 | owner policy.json enforced in a daemon turn | UNPROVEN | `src/tools/policy.ts:349`; `src/tools/guard.ts:79`; merge `src/daemon/main.ts:1167` | no daemon test with a policy file |
+| M05 | auxiliary slots (vision/background/mini) | PROVEN | `tests/walking-routes.test.ts` (M05: slots set by frame drive mini/background/vision) | live provider per slot unproven |
+| M26 | live provider catalog + `models_list` | PROVEN | `tests/walking-tools.test.ts` (M26: models_list asks the provider itself, stub) | live catalog count unverified |
+| M27 | provider frames (save/pick/remove) | PROVEN | `tests/walking-tools.test.ts` (M27) | — |
+| M29 | model sheet one tap from chat | PROVEN | `web/src/components/ModelSheet.test.tsx` (M01/M29, incl. refused pick) | — |
+| T11 | read_file / write_file / list_dir execute | PROVEN | `tests/walking-sessions.test.ts` (T11/T12/A12 through `allTools()` in one turn) | — |
+| T12 | run_shell wrapper + abort path | PROVEN | `tests/walking-sessions.test.ts` (T11/T12/A12); `tests/walking-turns.test.ts` (A28 stop aborts a running shell) | — |
+| T13 | sandbox actually wraps a shell call | UNPROVEN | `src/tools/all-tools.test.ts` (T13/T15 `ROAN_SANDBOX=1` branch; fails loudly where bwrap cannot run) | confinement on a host where bwrap actually runs; no screen |
+| T21 | owner policy.json enforced in a daemon turn | PROVEN | `tests/walking-routes.test.ts` (T21, incl. absolute path inside the turn folder) | — |
 | T30 | background process tool in a turn | PROVEN | `tests/turn-process.test.ts:38` | — |
-| T32 | browser automation (CDP) | UNPROVEN | `src/browser/provider.test.ts:45` (fake CDP) | real browser never exercised |
-| T34 | computer-use tool | UNPROVEN | `src/computer/tool.test.ts:49` (fake driver) | no real display/driver proof |
-| T37 | MCP tools reach a turn | UNPROVEN | `src/mcp/client.test.ts:35`; wired `src/daemon/main.ts:1170` | no turn proof |
-| T41 | web search / fetch plugins | UNPROVEN | `src/plugins/web/tools.ts:11`; `src/tools/web.test.ts` | `runSearch`/`runExtract` untested |
-| T52 | git status/commit frames | UNPROVEN | `src/daemon/main.ts:2974`; `web/src/App.tsx:1686` | no frame test |
-| T58 | ask_user across the wire | UNPROVEN | `src/tools/ask-user.test.ts:7` | see C08 |
-| T59 | memory add/replace/remove tool | UNPROVEN | `src/tools/context-tools.ts:23`; wired `src/daemon/main.ts:324` | no tool/store test |
-| T61 | skill propose → approve → install | UNPROVEN | `src/skills/propose-tool.test.ts:32`; frames `src/daemon/main.ts:2642` | no frame/turn test |
-| T62 | Mini Roans / delegate | UNPROVEN | `src/daemon/mini.test.ts`; `src/daemon/mini-registry.test.ts` | no turn starting/stopping one |
-| T63 | lifecycle hooks fire | UNPROVEN | `src/tools/guard.test.ts:92`; `src/daemon/main.ts:1026,1518,1639` | spawner and turn firing untested |
-| T67 | run_on_node relay | UNPROVEN | `src/daemon/relay.ts:178`; wired `src/daemon/main.ts:1180` | no two-node relay test |
-| A01 | approval request → answer → learned event | UNPROVEN | `src/daemon/main.ts:995-1014,2427`; `src/tools/guard.test.ts:61` | no daemon e2e |
-| A03 | learned approval suppresses the next ask | UNPROVEN | `src/chain/gates.ts:101`; `src/daemon/main.ts:1150` | no turn test |
-| A04 | tool enabled/ask rule changes a turn | UNPROVEN | `src/daemon/main.ts:2402`; `web/src/panels/ToolsPanel.tsx:75` | no turn test |
-| A12 | file tools through the real resolver | UNPROVEN | `src/tools.ts:19`; `src/tools/file-tools.test.ts:15` uses a fake resolver | no test through `allTools()` |
-| A13 | dangerous-command ask path | UNPROVEN | `src/tools/guard.ts:46`; `src/tools/guard.test.ts:36` | only deny verdict tested |
-| A14 | hardened shell behind live run_shell | UNPROVEN | `src/tools.ts:122`; `tests/turn-hands.test.ts` covers `edit_file` only | no turn-level shell test |
-| A15 | OS sandbox wraps run_shell | UNPROVEN | `src/tools.ts:111-121`; `src/safety/sandbox.test.ts:18` | env-var branch untested |
-| A18 | hooks around tools | UNPROVEN | `src/tools/guard.test.ts:92`; spawner `src/hooks/run.ts:22` | spawner untested |
+| T32 | browser automation (CDP) | UNPROVEN | `tests/walking-routes.test.ts` (T32 fake CDP in a turn); `src/browser/launcher.test.ts` | real installed browser never exercised |
+| T34 | computer-use tool | UNPROVEN | `tests/walking-routes.test.ts` (T34/A29 fake driver, grant-gated) | no real display/driver proof |
+| T37 | MCP tools reach a turn | PROVEN | `tests/walking-tools.test.ts` (T37: server saved by frame contributes its tool) | real third-party MCP server unproven |
+| T41 | web search / fetch plugins | PROVEN | `tests/walking-tools.test.ts` (T41 through the registry, stubbed endpoints) | live search provider unproven |
+| T52 | git status/commit frames | PROVEN | `tests/walking-tools.test.ts` (T52); diff in `web/src/panels/GitPanel.tsx` | — |
+| T58 | ask_user across the wire | PROVEN | see C08 | — |
+| T59 | memory add/replace/remove tool | PROVEN | `tests/walking-tools.test.ts` (T59/T61 in a turn) | — |
+| T61 | skill propose → approve → install | PROVEN | `tests/walking-tools.test.ts` (T59/T61 frames in a turn) | — |
+| T62 | Mini Roans / delegate | PROVEN | `tests/walking-tools.test.ts` (T62: summary only) | — |
+| T63 | lifecycle hooks fire | PROVEN | `tests/walking-tools.test.ts` (T63: trusted fire, untrusted do not); `src/hooks/run.test.ts` (A18 spawner) | — |
+| T67 | run_on_node relay | UNPROVEN | `src/daemon/relay.test.ts` (two-node relay round trip over one chain, addressed `@node:path` fetch) | two physical machines on a real tailnet unproven |
+| A01 | approval request → answer → learned event | PROVEN | `tests/walking-turns.test.ts` (A01/A03) | — |
+| A03 | learned approval suppresses the next ask | PROVEN | `tests/walking-turns.test.ts` (A01/A03) | — |
+| A04 | tool enabled/ask rule changes a turn | PROVEN | `tests/walking-routes.test.ts` (A04) | — |
+| A12 | file tools through the real resolver | PROVEN | `tests/walking-sessions.test.ts` (T11/T12/A12); `src/tools/all-tools.test.ts` | — |
+| A13 | dangerous-command ask path | PROVEN | `tests/walking-routes.test.ts` (A13: asks every time, never learned) | — |
+| A14 | hardened shell behind live run_shell | PROVEN | `tests/walking-sessions.test.ts` (T11/T12/A12 shell in a turn) | — |
+| A15 | OS sandbox wraps run_shell | UNPROVEN | see T13 | confinement where bwrap runs |
+| A18 | hooks around tools | PROVEN | `src/hooks/run.test.ts` (spawner env/cwd/order/failure/timeout); T63 walking | — |
 | A21 | audit trail of tool actions | PROVEN | `src/daemon/turn-runner.test.ts:148,201,236` | unredacted; no decision log (A22) |
-| A28 | stop a running turn | UNPROVEN | `src/daemon/main.ts:1994`; `web/src/App.tsx:1171` | abort propagation untested |
-| A29 | computer-use grants end to end | UNPROVEN | `src/computer/grant.test.ts`; frames `src/daemon/main.ts:3099` | frame route untested |
-| A40 | grant made on A takes effect on B | UNPROVEN | `src/computer/synced-grants.test.ts` | no cross-device test |
+| A28 | stop a running turn | PROVEN | `tests/walking-turns.test.ts` (A28 shell and ask_user aborts) | — |
+| A29 | computer-use grants end to end | UNPROVEN | `tests/walking-routes.test.ts` (T34/A29 grant frames, fake driver) | real display/driver |
+| A40 | grant made on A takes effect on B | UNPROVEN | `tests/walking-routes.test.ts` (A40 simulated via synced settings); `src/computer/synced-grants.test.ts` | second physical device |
 | S01 | desktop installers | UNPROVEN | `release.yml` jobs; v0.1.9 assets | never launched on real Windows/macOS |
-| S06 | in-app update check/download | UNPROVEN | `web/src/panels/UpdateCard.tsx:40`; `src/packaging/*.test.ts` | latest == current, no live path walked |
+| S06 | in-app update check/download | UNPROVEN | `web/src/update.test.ts`; `web/src/App.test.tsx` (start-up update check); feed/install built round 3 (S05/S07) | live release feed and native install/relaunch unproven |
 | S13 | Android service owns the daemon | PROVEN | `src-tauri/android/RoanService.kt`, `src-tauri/android/RoanNode.kt`; soak `local/evidence/soak-3-final-0.1.1.log` | emulator only |
 | S14 | turn-done notification | UNPROVEN | Android log tail `src-tauri/android/RoanService.kt:70`; desktop `notify` frame `src/daemon/notify.ts`, shell command `src-tauri/src/platform.rs` | native delivery never seen on a real desktop or phone |
 | S17 | Android insets/bars | PROVEN | `MainActivity.kt`; `local/evidence/android-*.png` | emulator only; real phone open |
@@ -176,50 +183,59 @@ Rules of this list:
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence; round 5 batch B adds synced `setupGuideDismissed`, `modelConfigured` in state, `setup_guide` frame, and provider error recovery wording (bad key / missing model / unreachable, unreachable stays retryable) with unit tests in `src/daemon/settings.test.ts` + `src/providers/retry.test.ts` | setup guide + onboarding recovery UI landed in the same batch (`web/src/onboarding.ts`, `SetupGuide`, gated create/join, join recovery hints; web tests); pairing timeout/recovery + no-peers guidance and empty-state setup hint landed in the same batch; walked by `tests/walking-onboarding.test.ts` (default-not-configured, refused join, bad key, unreachable, pairing wrong/right/replay, synced dismissal, first turn against the stub); real-device first run still open |
 | S34 | accessibility | UNPROVEN | aria/role usage; reduced-motion | no a11y test/device pass |
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
+| S14 | turn-done notification | UNPROVEN | daemon `notify` frame `src/daemon/notify.ts` + tests; kinds/quiet hours round 4 (`src/daemon/notification-prefs.ts`) | native delivery never seen on a real desktop or phone |
+| S17 | Android insets/bars | PROVEN | `src-tauri/gen/android/app/src/main/java/dev/roan/MainActivity.kt`; `local/evidence/android-*.png` | emulator only; real phone open |
+| S18 | share-sheet intake | UNPROVEN | `tests/walking-routes.test.ts` (S18 exactly once); web share-inbox hook test | Android share sheet on a real phone |
+| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/useDeepLink.ts`; single-instance forwarding round 3 (`src/daemon/instance-link.test.ts`) | clicked link landing in the app on a real OS |
+| S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
+| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
+| S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; aria/role usage; reduced-motion | no a11y device pass (screen reader, real phone) |
+| S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket) | native shell on a real device |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
-| S45 | background jobs screen | UNPROVEN | `web/src/App.tsx` JobsPanel; `src/daemon/main.ts:3142` | panel/frames untested |
-| S46 | cron schedules fire turns | UNPROVEN | `src/cron/schedule.ts` (every/daily/weekdays/weekends/weekly/once/in, local-time + DST semantics), `src/cron/jobs.ts` (anchoring, one-shot self-disable), `src/daemon/cron-runner.test.ts`, `web/src/panels/SchedulesPanel.tsx` | runner + panel tested; no full-daemon e2e with a real turn |
+| S45 | background jobs screen | PROVEN | `web/src/panels/JobsPanel.test.tsx`; `tests/walking-tools.test.ts` (S45/S46 frames) | — |
+| S46 | cron schedules fire turns | UNPROVEN | `src/cron/schedule.ts`; `src/daemon/cron-runner.test.ts` (claim event, two runners fire once); `web/src/panels/SchedulesPanel.test.tsx`; walking frames | full-daemon e2e with a real turn |
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
-| S52 | mobile storage window | UNPROVEN | `src/daemon/storage-window.test.ts`; `web/src/App.tsx` | frame/screen untested; needs phone grant |
+| S52 | mobile storage window | UNPROVEN | `tests/walking-routes.test.ts` (S52 frame refuses honestly off Android); storage-window web test | phone grant on a real device |
 | S57 | device proof gate | UNPROVEN | `docs/manager/README.md`; `local/evidence/` | phone, Windows/macOS drivers, signed installers |
+| S58 | performance: startup, large-chain sync, search | PROVEN | `tests/perf-bench.ts` (synthetic 20,000-event chain; run `npm run build && npx tsx tests/perf-bench.ts`); batch append + typed reads + search prefilter/indexes, regression tests in `tests/store.test.ts`, `src/chain/search.test.ts`, `src/knowledge/search.test.ts`, `web/src/search.test.ts`, `src/sync/replicate.test.ts` | numbers are this-machine medians under parallel load; real-device and tailnet latency unproven |
 
 ### 1.2 Module exists, nothing calls it (wire or delete)
 
 | id | module | evidence | decision needed |
 |---|---|---|---|
-| T26 | dry-run preview of destructive calls | `src/tools/dry-run.ts:376`; no importer | wire before mutating tools, or delete |
-| T27 | elevated execution (`run_elevated`) | `src/tools/elevated.ts:101`; `src/safety/elevation.ts`; no caller | owner decision: ship a sudo flow or remove |
-| T28 | secrets scanner | `src/tools/secrets-scan.ts`; test only | pre-write scan or delete |
-| T29 | untrusted-content guard / structured audit log / rate limit | `src/safety/untrusted.ts:54`, `audit-log.ts:36`, `rate-limit.ts` | wire into guard + screen, or delete |
-| T43 | deferred/searchable tool schemas | `src/tools/deferred.ts:76`; no importer | keep as planned MCP-scale feature or delete |
+| T26 | dry-run preview of destructive calls | wired round 1: `src/tools/guard-checks.ts` imports `src/tools/dry-run.ts`, previews on approval cards | — |
+| T27 | elevated execution (`run_elevated`) | deleted round 3 (`src/tools/elevated.ts`, `src/safety/elevation.ts`, `src/sudo/` gone; options in `docs/security.md` §10) | owner decision: ship a sudo flow or stay deleted |
+| T28 | secrets scanner | wired round 1: pre-write scan via `src/tools/guard-checks.ts` | — |
+| T29 | untrusted-content guard / structured audit log / rate limit | wired rounds 1–2: `src/tools/guard-checks.ts`, persisted audit log + screen (`src/daemon/audit-store.ts`, `web/src/panels/AuditPanel.tsx`), synced rate-limit knob | — |
+| T43 | deferred/searchable tool schemas | wired round 2: `src/tools/tool-search.ts` loads schemas past 20 tools; `src/tools/deferred-turn.test.ts` | real provider accepting a parameter-less stub spec unproven |
 | T54 | LSP client | `src/codeintel/lsp.ts`; no importer | out of scope this pass (per owner), keep frozen |
-| T69 | Diff component | `web/src/components/Diff.tsx`; no importer | mount in Git page or delete |
-| M10 | planner/executor/side role models | `src/providers/roles.ts:60`; only its test | wire a role picker or delete |
-| M28 | settings model search panel | `web/src/panels/SettingsPanel.tsx:47`; not imported | delete (duplicates ModelSheet) or mount |
-| M30 | picker with price/context | `web/src/components/ModelPicker.tsx:9`; dead | merge into ModelSheet or delete |
-| M31 | USD cost per turn | `src/providers/usage.ts:44,99`; `web/src/components/CostBadge.tsx` unmounted | compute price on turn_end, show it, or delete |
-| A02 | duplicate approval card | `web/src/components/ToolApprovalCard.tsx:138`; unmounted (`ApprovalRow` is live) | delete |
-| A22 | decision audit log | `src/safety/audit-log.ts:36` | wire or delete (pairs with T29) |
-| A23 | prompt-injection guard | `src/safety/untrusted.ts:54` | wire around web_fetch/tool output or delete |
-| A24 | rate limit | `src/safety/rate-limit.ts` | wire or delete |
-| A25 | secrets scan | `src/tools/secrets-scan.ts` | wire or delete |
+| T69 | Diff component | mounted round 2: `web/src/panels/GitPanel.tsx` renders `web/src/components/Diff.tsx` under changed files | — |
+| M10 | planner/executor/side role models | wired round 1: role pins in settings + `web/src/panels/ModelRolesPanel.tsx` | — |
+| M28 | settings model search panel | deleted round 2 (`web/src/panels/SettingsPanel.tsx` gone; ModelSheet is the picker) | — |
+| M30 | picker with price/context | deleted round 2 (`web/src/components/ModelPicker.tsx` gone; merged into ModelSheet) | — |
+| M31 | USD cost per turn | wired round 1: cost priced on `turn_end`, `web/src/components/CostBadge.tsx` mounted in `Transcript.tsx` | live provider pricing unverified |
+| A02 | duplicate approval card | deleted round 2 (`ToolApprovalCard.tsx` gone; `ApprovalRow` is live) | — |
+| A22 | decision audit log | wired round 2: persisted redacted JSONL + Audit screen (see T29) | — |
+| A23 | prompt-injection guard | wired round 1: untrusted marking in `src/tools/guard-checks.ts` | — |
+| A24 | rate limit | wired round 2: synced `toolRateLimit` setting + Settings card | — |
+| A25 | secrets scan | wired round 1 (see T28) | — |
 | A26 | dry-run | same as T26 | — |
 | A27 | elevated execution | same as T27 | — |
-| C17 | TTS | `src/voice/tts.ts`; no live caller (only other `src/voice/` modules import it) | wire a read-aloud button or delete |
-| C18 | dictation / capture | `web/src/components/Composer.tsx:467` (mic disabled); `src/stt/registry.ts` | wire mic→STT (device permission proof) or delete |
-| C19 | voice loop | `src/voice/loop.ts:51`; no caller | out of scope; delete or freeze |
-| S04 | desktop autostart/supervisor | login item built round 2: synced `autostart` setting, `src/daemon/login-item.ts` (XDG .desktop / LaunchAgent / Run key), applied at boot, on toggle, and when the setting lands; shell passes `ROAN_APP_EXE`. `autostart.ts` (ensure/stop daemon) still has no importer — the shell spawns the sidecar itself | real login on Windows/macOS/Linux; decide ensureDaemon's fate |
-| S05 | updater feed (`latest.json`) | `src-tauri/tauri.conf.json:50`; release publishes no feed | publish the feed + signature per release, or drop the endpoint |
+| C17 | TTS | wired round 2: Read aloud, daemon `tts_speak` frame + device speech fallback (`src/daemon/voice-frames.test.ts`) | real speaker/speech server unproven |
+| C18 | dictation / capture | wired round 2: composer mic, daemon `stt_transcribe` + device recognition fallback | real microphone/permission prompt unproven |
+| C19 | voice loop | deleted round 3 (`src/voice/loop.ts` gone; dictation + read-aloud are the live pieces) | hands-free loop needs a real device to prove |
+| S04 | desktop autostart/supervisor | login item built round 2 (synced `autostart`, `src/daemon/login-item.ts`); dead `autostart.ts` ensure/stop deleted round 3, shell spawns the sidecar | real login on Windows/macOS/Linux unproven |
+| S05 | updater feed (`latest.json`) | built round 3: release workflow publishes `latest.json` from bundler `.sig` artifacts (`scripts/make-latest-json.mjs`, `tests/latest-json.test.ts`) | unproven until a real release run |
 | S42 | diff view | same as T69 | — |
-| S43 | dead panels/components | `BackgroundPanel.tsx`, `SettingsPanel.tsx` (panels), `CostBadge.tsx`, `StatusBar.tsx`, `SessionRow.tsx`, `InviteCard.tsx`, `PeerList.tsx`, `MobileSyncCard.tsx`, `ReleaseBadge.tsx`, `UpdateBanner.tsx`, `EmptyState.tsx`, `Onboarding.tsx` | delete or mount |
+| S43 | dead panels/components | deleted rounds 2–3: every listed file is gone except `CostBadge.tsx`, which is mounted (M31) | — |
 
 ### 1.3 Missing (no code; needs an owner decision or a build)
 
 | id | feature | evidence | next step |
 |---|---|---|---|
-| C01 | edit a sent message and branch from it | `web/src/components/Transcript.tsx:417` only prefills the composer; no branch frame | build: edit → branch session at that point |
+| C01 | edit a sent message and branch from it | built round 1: `tests/walking-mentions.test.ts` (C01 edit branches from just before it) | — |
 | C03 | session tabs / simultaneous conversations | single active session (no tab strip in `web/src/App.tsx`) | decide against (matches one-screen rule) or build |
-| C04 | conversation tree view | `branchOf` stored `src/chain/sessions.ts:123`; never drawn | render the tree or drop the field |
+| C04 | conversation tree view | built round 1: `sessionTree` in `web/src/conversation.ts`, rendered in the rail | visual check in the real app unproven |
 | C05, S56 | read-only share links (hosted, revocable) | no code | deliberate? not in the exclusion list; decide |
 | C06 | session recaps | no code | later |
 | C09 | math/LaTeX rendering | no code | later |
@@ -227,58 +243,64 @@ Rules of this list:
 | C11 | artifacts/canvas | no code | later |
 | M03 | cross-provider fallback | PROVEN | synced `fallbackProvider`+`fallbackModel` settings, picker in ModelRolesPanel, `resolvePick` against saved accounts, cost priced on the answering provider; `tests/turn-fallback.test.ts` (provider A fails, B answers; same-provider kept) | live second-provider account unverified |
 | M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | built round 5 picker: shared `web/src/components/ModelPickField.tsx` (provider select + live `models_list` suggestions + typed id + Save/Clear) for fallback, role pins and all three aux slots; effort pills deduped into `EffortPicker.tsx` (sheet + roles page); proof `ModelPickField.dom.test.tsx` (3) + `ModelSheet.test.tsx` (8) | compaction/titles/web slot wiring and auto-vision remain as before; datalist feel on phone unverified |
+| M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | slots + pickers built: `web/src/panels/ModelRolesPanel.tsx` (vision/background/mini), M05 walking | compaction/titles/web do not use aux slots yet; auto-vision unbuilt |
 | M08 | model-generated titles | `src/chain/sessions.ts:83` string slice | decide: keep free or use aux model |
 | M09 | advisor/critic role | `src/providers/roles.ts:19` three roles | decide (feature) |
-| M11 | Google thought parts | `src/providers/google.ts:222` | map `thought` parts to reasoning |
+| M11 | Google thought parts | built round 1: `thought` parts mapped to reasoning in `src/providers/google.ts` | live Google account unproven |
 | M17 | thinking-level control in the composer | no effort in `web/src/components/Composer.tsx` | moved to titlebar ◐ + sheet; composer placement still open |
-| M18 | quota/usage-limit handling, Retry-After | `src/agent.ts:473` ignores `Retry-After`; `src/providers/retry.ts:54` unused | wire retry-after + surface limits |
+| M18 | quota/usage-limit handling, Retry-After | built round 1: `src/providers/retry.test.ts` (Retry-After honoured, quota surfaced) | live provider limit unproven |
 | M20 | prompt caching | PROVEN (Anthropic) | `src/providers/anthropic.ts` breakpoints on last tool + system + last message, cache usage parsed into turn usage/cost (1.25x write, 0.1x read); stub body tests `src/providers/anthropic.test.ts` | live cache hit rate on a real Anthropic account unverified; other providers send no breakpoints |
-| M21 | image input on Anthropic/Google | `src/providers/anthropic.ts:112`, `google.ts:118` emit `[image]` | map image parts |
-| M23 | Ollama/vLLM presets | `src/daemon/providers.ts:42` LM Studio only | add presets or accept custom URL |
+| M21 | image input on Anthropic/Google | built round 1: `src/providers/image-request.test.ts` (base64 image blocks) | live provider unproven |
+| M23 | Ollama/vLLM presets | built round 1: presets in `src/daemon/providers.ts`, `src/daemon/providers-presets.test.ts` | live local server unproven |
 | T14 | PTY / interactive terminal | none; `ws` only dep | later (big) |
 | T15 | terminal pane in the app | none | later |
 | T16 | Code Mode | none | out of scope this pass |
 | T17 | formatters after edits | none | later |
 | T18 | auto-lint/auto-test after edits | none | later |
-| T19 | ignore-file support | `src/tools/glob.ts:13` hardcodes | build `.gitignore` honour |
+| T19 | ignore-file support | built round 1: `.gitignore` honoured by glob/grep/tree (`src/tools/ignore.ts`) | — |
 | T20 | read-only file sets | none | later |
 | T22 | default-ask posture on a fresh home | presets built round 4 (`src/tools/permission-mode.ts`): Ask / Accept-edits / Open over tool rules+guard, synced `permissionMode`, Settings → Permissions + titlebar indicator, dangerous shell asks in all modes; default stays Open (today's behaviour) | whether the fresh-home default should change from Open is still Roan's call |
 | T23 | per-project trust | none | later |
-| T24 | home-file write protection | `src/context/places.ts:29` prompt only | enforce in file tools |
-| T25 | relayed call re-checked on the executor | `src/daemon/relay.ts:81` raw | build (pairs with rule 5) |
+| T24 | home-file write protection | built round 1: enforced in file tools (`src/tools.ts` agent-home guard) | — |
+| T25 | relayed call re-checked on the executor | built round 1: guard re-run in `src/daemon/relay.ts` before execution | live two-machine relay unproven (T67) |
 | T33 | app launches a browser for CDP | built round 4: `src/browser/launcher.ts` probes loopback 9222, else launches installed Chrome/Chromium/Edge/Brave headless with a workspace profile, reaped on daemon stop; `BROWSER_CDP_URL` overrides; fake spawn/probe tests `src/browser/launcher.test.ts` | real installed browser launch/reap unverified |
 | T35 | GUI control of another node | device allowlist read-only | later |
 | T38 | MCP resources/prompts/Apps | resources+prompts built round 4: `resources/list|read`, `prompts/list|get` in `src/mcp/client.ts` + `src/mcp/resources.ts`, surfaced as per-server tools (`mcp_<server>_list_resources` etc.) through the guard/tool-rules/deferred path; stub-server tests in `src/mcp/client.test.ts`. MCP Apps not built | real third-party MCP server unverified |
 | T39 | `mcp.json` auto-discovery | workspace `.mcp.json`/`.cursor/mcp.json`/`.vscode/mcp.json` are read by the round-5 scanner (`src/mcp/discover.ts`) and offered for import, never silently adopted | the old written-but-unparsed path in main.ts, if still present, is separate dead code |
+| T39 | `mcp.json` auto-discovery | removed round 3: file left on disk unread, servers are chain config on the Tools/Connections screens | — |
 | T40 | Roan as MCP server | none | later |
 | T46 | video/music generation | `src/generate/types.ts:12`; only image registered | decide |
 | T49c | chart rendering | built round 4: hand-rolled SVG bar/line/pie in `web/src/components/Chart.tsx` from `src/charts/spec.ts`; a chart tool result renders the drawing plus table fallback and is never folded into steps; web tests `web/src/components/Chart.test.tsx` | visual check in the real app unverified |
 | T49b | chain backup restore + session import | built round 4: `restore_backup` frame + Restore card on Sync page (confirm step) + `roan restore`; backup pre-validated, current chain parked aside (export + timestamped identity/db), `importChain` empty-chain guard preserved, daemon restarts; `import_session` brings markdown/JSONL conversation in as a new chat; tests `src/daemon/restore.test.ts`, `tests/walking-restore.test.ts` | restore on Windows with the db open (rename refusal path) unverified |
 | T49 | inbound webhook triggers | built round 4: `POST /webhook` on the control listener (`src/daemon/webhook-inbound.ts`), HMAC verify + replay guard, secret in synced `webhooks.json`, off until set in Settings → Inbound webhooks, accepted event is a `webhook` chain event then a turn; walking test `tests/walking-webhooks.test.ts` | reaching the device from a real sender (tunnel/wider bind) unverified |
 | T53 | git branch/PR/review/worktree | deliberately read-only `src/tools/git.ts:1` | out of scope this pass |
-| T64 | hooks trust gate | `hooks.json` synced and runs unapproved `src/env/types.ts:28`; `src/daemon/main.ts:886` | require per-device approval |
-| T65 | plugins page | none | build screen |
-| T66 | plugin host isolation | in-process `src/plugins/loader.ts` | decide risk |
+| T64 | hooks trust gate | built round 1 + screen round 2: synced `hooks.json` runs only after per-device approval of the exact content; Settings → Hooks (`web/src/panels/HooksPanel.tsx`) | — |
+| T65 | plugins page | built round 2: Settings → Plugins (`web/src/panels/PluginsPanel.tsx`) | — |
+| T66 | plugin host isolation | cheap half round 3: declared `capabilities` enforced, entry confined to the plugin folder, shadowing refused (`src/plugins/loader.test.ts`); still in-process, options in `docs/security.md` §11 | real isolation is an owner decision |
 | T70 | task board/kanban | none | later |
 | A06 | default-ask posture | same as T22 | — |
 | A07 | per-project/folder trust | none | later |
 | A09 | home-file write protection | same as T24 | — |
-| A10 | ignore files | same as T19 | — |
+| A10 | ignore files | built round 1 (same as T19) | — |
 | A11 | auto-review commands | none | later |
 | A17 | relayed call re-check | same as T25 | — |
 | A19 | hooks trust gate | same as T64 | — |
 | A20 | hooks screen | none | build screen |
 | A31 | in-chat "Roan is controlling this device" bar | built round 5: `web/src/components/ControllingBar.tsx` in the chat dock while this conversation holds a live grant on this device (minutes left + Stop revoking via `computer_stop`), polling shared `web/src/useComputerState.ts` (also the Computer use page); proof `ControllingBar.dom.test.tsx` (3 tests) | real-device grant expiry/feel unverified; on another device no bar (driver unavailable there), by design |
+| A17 | relayed call re-check | built round 1 (same as T25) | — |
+| A19 | hooks trust gate | built rounds 1–2 (same as T64) | — |
+| A20 | hooks screen | built round 2 (same as T64) | — |
+| A31 | in-chat "Roan is controlling this device" bar | none | build (rule 8) |
 | A34 | per-device control-socket credential | built round 2: `secrets/control-token` (0600, never synced/logged), required on /ws (401 unauthenticated, 403 foreign origin), delivered by shell/Android/loopback page injection, CLI/SDK read the file; `src/daemon/control-auth.test.ts` | shell/Android delivery unverified on real devices; tailnet browser control now needs the token pasted once |
 | A38 | connector tokens in `secrets/` | fixed round 4: built-in GitHub token in synced `github.json` with a Connections card distinct from the GitHub MCP entry, MCP sign-ins in `mcp/tokens/`, webhook/generation config screens (Integrations), boot migration of legacy `secrets/connectors/*.json` (conflict/malformed reported by name and left; publish before delete; join parks them, rule 10), token files 0600 on env apply, older snapshots never delete a local secret (explicit `null` tombstone removals); `src/daemon/connector-config.test.ts`, `legacy-connectors.test.ts`, `src/env/apply-secrets.test.ts`, `tests/walking-github-token.test.ts` | real-device legacy upgrade and screen feel unverified; hand-deleted token files are best-effort removal only (a peer republishes) |
 | S02 | desktop daemon survives window close | `src-tauri/src/lib.rs:61-68` kills it | decide + implement supervisor |
 | S03 | desktop OS notification when a turn finishes | built round 2: daemon `notify` frame (turn/job/approval/question), synced `notifications` setting, web Notification API + Tauri shell-out (`notify-send`/`osascript`/PowerShell toast); tests `src/daemon/notify.test.ts`, `web/src/notifications.test.ts` | native delivery on real Windows/macOS/Linux desktops |
-| S07 | in-app update install/apply | download only `web/src/panels/UpdateCard.tsx:83` | build platform installers |
+| S07 | in-app update install/apply | built round 3: Tauri updater install + relaunch on desktop, verified-download fallback | native install/relaunch unproven until a real release |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
 | S10 | installable CLI | built round 5: `bin: {roan: build/cli/cli/roan.js}` + `files` + `build:cli`/`prepare` in package.json; verified by packing, installing the tarball to a temp prefix and running `roan --help` (exit 0) / a bogus verb (exit 2). Also fixed: the `restore` verb was parsed and documented but never handled in `cli/roan.ts` (cli typecheck was broken); now wired + tested (`tests/cli.test.ts`, 39 tests) | tension flagged: AGENTS.md rule 8 / 'no second interface' vs this row — CLI kept secondary (scripts/recovery, nothing the app lacks), owner to confirm it may ship |
 | S12 | libnode for x86_64/armv7 | arm64 only: `.github/workflows/release.yml` runs `scripts/android-daemon.sh arm64-v8a`, so other ABIs carry no Node runtime | decide device support |
-| S15/S16 | push/quiet hours | none | later |
-| S20 | OS deep-link scheme | built round 2 without a new crate: `plugins.deep-link` schemes in `src-tauri/tauri.conf.json`, argv capture + `take_deep_link` + macOS `RunEvent::Opened` in `src-tauri/src/`, Android VIEW/BROWSABLE filter in `scripts/android-daemon.sh` + inbox in `MainActivity.kt` | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; no single-instance, so a link clicked while running starts a second copy on Windows/Linux |
+| S15/S16 | push/quiet hours | quiet hours built round 4 (`src/daemon/notification-prefs.ts`, Notifications panel); push still none | push needs a device proof and a relay decision |
+| S20 | OS deep-link scheme | built round 2 + single-instance forwarding round 3 (`src/daemon/instance-link.test.ts`) | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; Rust shell uncompiled here |
 | S26 | TUI | none | deliberate? terminal-first excluded |
 | S32 | configurable keybindings | built round 5: synced `keybindings` overrides (`src/keybindings.ts` shared chord model; mod = Ctrl/Cmd, plain letters refused, Escape reserved, conflicts refused by name), `keybindings` frame + state frame, Settings → Keyboard capture/unbind/reset page, global keys + palette + Shortcuts sheet all read the bindings; proof `src/keybindings.test.ts` (6), `tests/walking-keybindings.test.ts`, `web/src/useGlobalKeys.test.tsx` (5) | composer Enter/Shift+Enter not rebindable; capture feel in the real shell unverified |
 | S37 | crash reporting | none | later |

@@ -285,6 +285,10 @@ export class EventStore {
   private readonly selectRange: StatementSync;
   private readonly selectHead: StatementSync;
   private readonly selectChains: StatementSync;
+  private readonly selectIdAt: StatementSync;
+  private readonly selectHasId: StatementSync;
+  /** Prepared statements for the dynamic typed/containing reads, by SQL. */
+  private readonly dynamic = new Map<string, StatementSync>();
   private readonly appendListeners = new Set<(event: Event) => void>();
 
   private constructor(path: string) {
@@ -324,6 +328,14 @@ export class EventStore {
       `SELECT chain, COUNT(*) AS count, MAX(seq) AS head
        FROM events GROUP BY chain ORDER BY chain ASC`,
     );
+    // Existence and id-at-seq must not parse the payload: replication asks
+    // both for every incoming event, and a tool result can be megabytes.
+    this.selectIdAt = this.db.prepare(
+      "SELECT id FROM events WHERE chain = :chain AND seq = :seq",
+    );
+    this.selectHasId = this.db.prepare(
+      "SELECT 1 AS present FROM events WHERE chain = :chain AND id = :id LIMIT 1",
+    );
   }
 
   /** Open (creating if needed) the database file at `path`. Use `:memory:` for tests. */
@@ -341,57 +353,68 @@ export class EventStore {
    * and the stored event is returned (first write wins; the store never updates).
    */
   append(chain: string, event: NewEvent, options?: { readonly notify?: boolean }): Event {
-    const normalized = normalizeNewEvent(chain, event);
-    this.assertOpen();
+    const stored = this.appendBatch(chain, [event], options)[0];
+    if (stored === undefined) throw new StoreError("append stored nothing");
+    return stored;
+  }
 
+  /**
+   * Append many events in one transaction, assigning consecutive seqs.
+   *
+   * Same contract as `append` per event — an id already present is a no-op
+   * returning the stored event, listeners fire after COMMIT and only for
+   * events actually written — but a replication catch-up frame pays one
+   * BEGIN/COMMIT instead of one per event. Every event is validated before
+   * the transaction opens, so a bad event late in the batch writes nothing.
+   */
+  appendBatch(
+    chain: string,
+    events: readonly NewEvent[],
+    options?: { readonly notify?: boolean },
+  ): Event[] {
+    const normalized = events.map((event) => normalizeNewEvent(chain, event));
+    this.assertOpen();
+    if (normalized.length === 0) return [];
+
+    const stored: Event[] = [];
+    const written: Event[] = [];
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const existing = this.selectById.get({ chain, id: normalized.id });
-      if (existing !== undefined) {
-        this.db.exec("COMMIT");
-        return toEvent(existing);
-      }
-
       const next = this.selectNextSeq.get({ chain });
-      if (next === undefined) {
-        throw new StoreError("could not allocate seq");
-      }
-      const seq = asNumber(next["seq"], "seq");
-
-      this.insertEvent.run({
-        chain,
-        seq,
-        id: normalized.id,
-        node: normalized.node,
-        ts: normalized.ts,
-        type: normalized.type,
-        data: normalized.data,
-      });
-      this.db.exec("COMMIT");
-
-      const stored: Event = {
-        v: 1,
-        chain,
-        seq,
-        id: normalized.id,
-        node: normalized.node,
-        ts: normalized.ts,
-        type: normalized.type,
-        data: JSON.parse(normalized.data) as unknown,
-      };
-      // Only after COMMIT: a listener must never see an event that could still
-      // roll back. Replication uses this to push new events to its peers, so an
-      // event applied *from* a peer passes notify:false and does not echo back.
-      if (options?.notify !== false) {
-        for (const listener of this.appendListeners) {
-          listener(stored);
+      if (next === undefined) throw new StoreError("could not allocate seq");
+      let seq = asNumber(next["seq"], "seq");
+      for (const event of normalized) {
+        const existing = this.selectById.get({ chain, id: event.id });
+        if (existing !== undefined) {
+          stored.push(toEvent(existing));
+          continue;
         }
+        this.insertEvent.run({
+          chain, seq, id: event.id, node: event.node,
+          ts: event.ts, type: event.type, data: event.data,
+        });
+        const eventStored: Event = {
+          v: 1, chain, seq, id: event.id, node: event.node,
+          ts: event.ts, type: event.type,
+          data: JSON.parse(event.data) as unknown,
+        };
+        seq += 1;
+        stored.push(eventStored);
+        written.push(eventStored);
       }
-      return stored;
+      this.db.exec("COMMIT");
     } catch (err) {
       this.rollback();
       throw err;
     }
+    // Only after COMMIT: a listener must never see an event that could still
+    // roll back. Replication uses this to push new events to its peers.
+    if (options?.notify !== false) {
+      for (const event of written) {
+        for (const listener of this.appendListeners) listener(event);
+      }
+    }
+    return stored;
   }
 
   /**
@@ -465,6 +488,101 @@ export class EventStore {
       return undefined;
     }
     return toEvent(row);
+  }
+
+  /** Whether `id` is already in `chain`, without parsing its payload. */
+  hasEvent(chain: string, id: string): boolean {
+    this.assertOpen();
+    requireId(chain, "chain");
+    requireId(id, "id");
+    return this.selectHasId.get({ chain, id }) !== undefined;
+  }
+
+  /** Id of the event at `seq`, or undefined; payload is not parsed. */
+  idAt(chain: string, seq: number): string | undefined {
+    this.assertOpen();
+    requireId(chain, "chain");
+    if (!Number.isSafeInteger(seq) || seq < 1) return undefined;
+    const row = this.selectIdAt.get({ chain, seq });
+    return row === undefined ? undefined : asString(row["id"], "id");
+  }
+
+  private prepareDynamic(sql: string): StatementSync {
+    let statement = this.dynamic.get(sql);
+    if (statement === undefined) {
+      statement = this.db.prepare(sql);
+      this.dynamic.set(sql, statement);
+    }
+    return statement;
+  }
+
+  /**
+   * Events of the given types only, oldest first unless `order: "desc"`.
+   *
+   * Folds that care about a few types (roster, workspace, MCP servers, env)
+   * used to read and JSON-parse the whole chain to find them; on a long
+   * chain that parse, repeated at every boot, was the startup cost. SQLite
+   * filters on `type` and only matching payloads are parsed. `afterSeq`
+   * bounds the scan for incremental readers; `limit` caps the result.
+   */
+  readTypes(
+    chain: string,
+    types: readonly EventType[],
+    options?: { readonly afterSeq?: number; readonly limit?: number; readonly order?: "asc" | "desc" },
+  ): Event[] {
+    this.assertOpen();
+    requireId(chain, "chain");
+    if (types.length === 0) return [];
+    for (const type of types) {
+      if (!EVENT_TYPES.has(type)) throw new StoreError(`unknown event type: ${String(type)}`);
+    }
+    const afterSeq = options?.afterSeq ?? 0;
+    if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) {
+      throw new StoreError("afterSeq must be a non-negative integer");
+    }
+    const limit = options?.limit;
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new StoreError("limit must be a positive integer");
+    }
+    const placeholders = types.map((_, i) => `:t${String(i)}`).join(", ");
+    const direction = options?.order === "desc" ? "DESC" : "ASC";
+    const sql =
+      `SELECT chain, seq, id, node, ts, type, data FROM events ` +
+      `WHERE chain = :chain AND seq > :afterSeq AND type IN (${placeholders}) ` +
+      `ORDER BY seq ${direction}` + (limit === undefined ? "" : " LIMIT :limit");
+    const params: Record<string, string | number> = { chain, afterSeq };
+    types.forEach((type, i) => { params[`t${String(i)}`] = type; });
+    if (limit !== undefined) params["limit"] = limit;
+    return this.prepareDynamic(sql).all(params).map(toEvent);
+  }
+
+  /**
+   * Candidate events whose stored JSON contains `needle` (already
+   * lowercase), from `fromSeq` upward, at most `limit`.
+   *
+   * A superset filter for search: SQLite scans the raw text in C and only
+   * candidates are parsed and verified in JS, so an absent or rare needle
+   * no longer JSON-parses the whole chain. The caller must only pass a
+   * needle that JSON encoding cannot hide (see `src/chain/search.ts`):
+   * SQLite `lower()` folds ASCII only, so the needle must be ASCII too.
+   */
+  readContaining(chain: string, needle: string, fromSeq: number, limit: number): Event[] {
+    this.assertOpen();
+    requireId(chain, "chain");
+    requireId(needle, "needle");
+    if (!Number.isSafeInteger(fromSeq) || fromSeq < 1) {
+      throw new StoreError("fromSeq must be a positive integer");
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new StoreError("limit must be a positive integer");
+    }
+    const sql =
+      "SELECT chain, seq, id, node, ts, type, data FROM events " +
+      "WHERE chain = :chain AND seq >= :from AND instr(lower(data), :needle) > 0 " +
+      "ORDER BY seq ASC LIMIT :limit";
+    return this.prepareDynamic(sql)
+      .all({ chain, from: fromSeq, needle, limit })
+      .map(toEvent);
   }
 
   /** Every known chain with its event count and head. Ordered by chain name. */

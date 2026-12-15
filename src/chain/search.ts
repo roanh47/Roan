@@ -12,9 +12,13 @@
  *
  * - `searchEvents(events, query, options?)` is pure; it needs no store, so a
  *   test can hand it an array.
- * - `searchStore(store, chain, query, options?)` pages the chain through
- *   `store.read()` in 10000-event pages and stops as soon as one match beyond
- *   the cap is seen, so a hit-limited search does not walk a huge chain.
+ * - `searchStore(store, chain, query, options?)` stops as soon as one match
+ *   beyond the cap is seen. For a needle JSON encoding cannot hide it first
+ *   asks SQLite for candidate rows (`readContaining`), so an absent or rare
+ *   needle scans raw text in C instead of JSON-parsing the whole chain;
+ *   candidates are still verified here, so keys are never searched. Other
+ *   needles page through `store.read()` in 1000-event pages — small enough
+ *   that hitting the cap early does not parse 10000 events first.
  *
  * Matching lowercases both sides once per string. That is the ordinary
  * definition of case-insensitive; it does not do Unicode case folding, so a
@@ -25,8 +29,20 @@
 
 import { StoreError, type Event, type EventStore } from "./store.js";
 
-/** `EventStore.read` caps a page at 10000; asking for more just hides that. */
-const PAGE_SIZE = 10_000;
+/** Page for the fallback scan; bounds parse work wasted past the hit cap. */
+const PAGE_SIZE = 1_000;
+
+/** Candidates per `readContaining` page on the prefiltered path. */
+const CANDIDATE_PAGE = 256;
+
+/**
+ * A needle the stored JSON must contain literally when a string value
+ * contains it: printable ASCII except `"` and `\`, the two characters
+ * `JSON.stringify` escapes in that range (control characters are the
+ * rest, and they are not printable). SQLite `lower()` folds ASCII only,
+ * which is exactly this set.
+ */
+const PREFILTERABLE = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
 
 /** Defensive bound on paging, mirroring `verify.ts`. */
 const MAX_PAGES = 10_000;
@@ -107,38 +123,35 @@ function requireQuery(query: string): string {
 }
 
 /**
- * Every string value under `value`, depth first. Keys are skipped. Cyclic
- * input is cut at the first repeat rather than allowed to recurse forever.
+ * First string under `value` containing `needle`, depth first, or
+ * undefined. Keys are skipped, cyclic input is cut at the first repeat,
+ * and the walk stops at the first match instead of collecting every
+ * string in a possibly huge payload first.
  */
-function collectStrings(
+function firstMatch(
   value: unknown,
-  out: string[],
+  needle: string,
   seen: Set<object>,
   depth: number,
-): void {
-  if (depth > MAX_DEPTH || typeof value === "string") {
-    if (typeof value === "string") {
-      out.push(value);
-    }
-    return;
+): { text: string; index: number } | undefined {
+  if (typeof value === "string") {
+    if (depth > MAX_DEPTH) return undefined;
+    const index = value.toLowerCase().indexOf(needle);
+    return index === -1 ? undefined : { text: value, index };
   }
-  if (typeof value !== "object" || value === null) {
-    return;
+  if (depth > MAX_DEPTH || typeof value !== "object" || value === null) {
+    return undefined;
   }
-  if (seen.has(value)) {
-    return;
-  }
+  if (seen.has(value)) return undefined;
   seen.add(value);
-
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      collectStrings(item, out, seen, depth + 1);
-    }
-    return;
+  const items = Array.isArray(value)
+    ? value
+    : Object.values(value as Record<string, unknown>);
+  for (const item of items) {
+    const found = firstMatch(item, needle, seen, depth + 1);
+    if (found !== undefined) return found;
   }
-  for (const item of Object.values(value as Record<string, unknown>)) {
-    collectStrings(item, out, seen, depth + 1);
-  }
+  return undefined;
 }
 
 /**
@@ -171,16 +184,10 @@ function matchEvent(
   needle: string,
   context: number,
 ): string | undefined {
-  const strings: string[] = [];
-  collectStrings(event.data, strings, new Set<object>(), 0);
-
-  for (const text of strings) {
-    const index = text.toLowerCase().indexOf(needle);
-    if (index !== -1) {
-      return makeSnippet(text, index, needle.length, context);
-    }
-  }
-  return undefined;
+  const found = firstMatch(event.data, needle, new Set<object>(), 0);
+  return found === undefined
+    ? undefined
+    : makeSnippet(found.text, found.index, needle.length, context);
 }
 
 /**
@@ -217,8 +224,9 @@ export function searchEvents(
 /**
  * Search `chain` in `store`, oldest event first.
  *
- * Pages with `store.read(chain, from, 10000)` until the chain ends, a guard is
- * hit, or one match past `limit` has been seen. Throws only what the store
+ * Pages candidates (or the chain, for a needle JSON could hide) until the
+ * chain ends, a guard is hit, or one match past `limit` has been seen.
+ * Throws only what the store
  * throws (for example a closed store or an empty chain name); a query with no
  * match yields `{ hits: [], truncated: false }`.
  */
@@ -230,24 +238,26 @@ export function searchStore(
 ): SearchResult {
   const needle = requireQuery(query);
   const { limit, context } = resolveOptions(options);
+  const prefilter = PREFILTERABLE.test(needle);
+  const pageSize = prefilter ? CANDIDATE_PAGE : PAGE_SIZE;
 
   const hits: SearchHit[] = [];
   let from = 1;
 
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const batch: Event[] = store.read(chain, from, PAGE_SIZE);
+    const batch: Event[] = prefilter
+      ? store.readContaining(chain, needle, from, pageSize)
+      : store.read(chain, from, pageSize);
     for (const event of batch) {
       const snippet = matchEvent(event, needle, context);
-      if (snippet === undefined) {
-        continue;
-      }
+      if (snippet === undefined) continue;
       if (hits.length >= limit) {
         return { query, hits, truncated: true };
       }
       hits.push({ seq: event.seq, type: event.type, snippet });
     }
 
-    if (batch.length < PAGE_SIZE) {
+    if (batch.length < pageSize) {
       return { query, hits, truncated: false };
     }
     const last = batch[batch.length - 1];

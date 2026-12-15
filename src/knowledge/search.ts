@@ -22,11 +22,13 @@
  * go to the newest seq. Scores are integers, so ordering is stable and testable.
  *
  * Why a scored LIKE read and not FTS5: the search path must not own the schema.
- * An FTS index only pays off if it is maintained on every append, which means a
- * trigger on `events` in `src/chain/store.ts` — a module this one may not change —
- * and rebuilding an index per query is slower than the scan it replaces. The scan
- * is therefore bounded (`MAX_SCAN` newest rows) and the ranking happens in JS,
- * where Unicode lowercasing is correct (SQLite's `lower()` is ASCII-only).
+ * `searchStoreMemories` instead keeps a bounded in-memory index per store —
+ * the newest `MAX_SCAN` memory/message payloads, lowercased once — and
+ * updates it incrementally from the last indexed seq, so a query after the
+ * first neither re-reads nor re-lowercases the chain. It is a cache, not
+ * state: a restart rebuilds it, and nothing synced lives in it. Ranking
+ * happens in JS, where Unicode lowercasing is correct (SQLite's `lower()`
+ * is ASCII-only).
  *
  * Garbage in, empty out: an empty query, punctuation, SQL metacharacters or a
  * lone one-letter word all yield `[]`. Nothing in a query reaches SQL as text —
@@ -46,10 +48,6 @@ export const MAX_MEMORY_LIMIT = 200;
 
 /** Event types that count as knowledge; everything else is machinery. */
 const MEMORY_TYPES: readonly string[] = ["memory", "message"];
-
-/** Pages and scan bound, mirroring `chain/search.ts`. */
-const PAGE_SIZE = 10_000;
-const MAX_PAGES = 10_000;
 
 /** Rows read at most, newest first, so a huge chain still answers quickly. */
 const MAX_SCAN = 20_000;
@@ -199,16 +197,36 @@ function excerpt(text: string, index: number, matchLength: number): string {
   return makeSnippet(text, Math.max(0, index), matchLength, context);
 }
 
-/** Score one event, or undefined when it holds no match. */
-function scoreEvent(event: MemoryEventLike, terms: readonly string[]): MemoryHit | undefined {
+/** One indexed payload: text, its lowercase form, and where it came from. */
+interface Prepared {
+  readonly chain: string;
+  readonly seq: number;
+  readonly kind: "memory" | "message";
+  readonly text: string;
+  readonly lower: string;
+  readonly session?: string;
+}
+
+function prepare(event: MemoryEventLike): Prepared | undefined {
   if (!MEMORY_TYPES.includes(event.type)) return undefined;
   const payload = payloadOf(event.data);
   if (payload === undefined) return undefined;
+  return {
+    chain: event.chain,
+    seq: event.seq,
+    kind: event.type === "memory" ? "memory" : "message",
+    text: payload.text,
+    lower: payload.text.toLowerCase(),
+    ...(payload.session === undefined ? {} : { session: payload.session }),
+  };
+}
 
-  const haystack = payload.text.toLowerCase();
+/** Score one prepared payload, or undefined when it holds no match. */
+function scorePrepared(prepared: Prepared, terms: readonly string[]): MemoryHit | undefined {
+  const haystack = prepared.lower;
   // Lowercasing a few codepoints changes the length (e.g. "İ"); an offset from
   // the lowercase copy would then point at the wrong place in the original.
-  const offsetsAgree = haystack.length === payload.text.length;
+  const offsetsAgree = haystack.length === prepared.text.length;
 
   let matched = 0;
   let score = 0;
@@ -228,15 +246,47 @@ function scoreEvent(event: MemoryEventLike, terms: readonly string[]): MemoryHit
   }
 
   if (matched === 0) return undefined;
-  if (event.type === "memory") score += MEMORY_TYPE_BONUS;
+  if (prepared.kind === "memory") score += MEMORY_TYPE_BONUS;
 
-  const kind = event.type === "memory" ? "memory" : "message";
   const source: MemorySourceRef =
-    payload.session === undefined
-      ? { chain: event.chain, seq: event.seq }
-      : { chain: event.chain, seq: event.seq, session: payload.session };
+    prepared.session === undefined
+      ? { chain: prepared.chain, seq: prepared.seq }
+      : { chain: prepared.chain, seq: prepared.seq, session: prepared.session };
 
-  return { text: excerpt(payload.text, firstIndex, firstLength), score, kind, source };
+  return {
+    text: excerpt(prepared.text, firstIndex, firstLength),
+    score,
+    kind: prepared.kind,
+    source,
+  };
+}
+
+/** Rank prepared payloads: dedupe restatements, best first, capped. */
+function rankPrepared(
+  entries: readonly Prepared[],
+  terms: readonly string[],
+  max: number,
+): MemoryHit[] {
+  const best = new Map<string, MemoryHit>();
+  for (const entry of entries) {
+    const hit = scorePrepared(entry, terms);
+    if (hit === undefined) continue;
+    const key = dedupeKey(hit.text);
+    const previous = best.get(key);
+    const better =
+      previous === undefined ||
+      hit.score > previous.score ||
+      (hit.score === previous.score && hit.source.seq > previous.source.seq);
+    if (better) best.set(key, hit);
+  }
+  return [...best.values()]
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.source.seq - a.source.seq ||
+        a.source.chain.localeCompare(b.source.chain),
+    )
+    .slice(0, max);
 }
 
 /** Text used to collapse restatements of the same fact into one hit. */
@@ -259,28 +309,12 @@ export function searchMemoryEvents(
   const terms = queryTerms(query);
   const max = resolveLimit(limit);
   if (terms.length === 0) return [];
-
-  const best = new Map<string, MemoryHit>();
+  const entries: Prepared[] = [];
   for (const event of events) {
-    const hit = scoreEvent(event, terms);
-    if (hit === undefined) continue;
-    const key = dedupeKey(hit.text);
-    const previous = best.get(key);
-    const better =
-      previous === undefined ||
-      hit.score > previous.score ||
-      (hit.score === previous.score && hit.source.seq > previous.source.seq);
-    if (better) best.set(key, hit);
+    const prepared = prepare(event);
+    if (prepared !== undefined) entries.push(prepared);
   }
-
-  return [...best.values()]
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.source.seq - a.source.seq ||
-        a.source.chain.localeCompare(b.source.chain),
-    )
-    .slice(0, max);
+  return rankPrepared(entries, terms, max);
 }
 
 function asText(value: SQLOutputValue | undefined, field: string): string {
@@ -350,12 +384,75 @@ export function searchMemories(db: DatabaseSync, query: string, limit?: number):
   return searchMemoryEvents(events, query, max);
 }
 
+/** The incremental index for one chain in one store. */
+interface StoreIndex {
+  /** Chain head the entries are current with. */
+  head: number;
+  /** Newest `MAX_SCAN` prepared payloads, oldest first. */
+  entries: Prepared[];
+}
+
+/**
+ * Indexes by store instance, then chain. A WeakMap, so a closed store's
+ * index is collected with it; entries are a cache of chain content, never
+ * state of their own.
+ */
+const storeIndexes = new WeakMap<EventStore, Map<string, StoreIndex>>();
+
+function preparedOf(events: readonly MemoryEventLike[]): Prepared[] {
+  const entries: Prepared[] = [];
+  for (const event of events) {
+    const prepared = prepare(event);
+    if (prepared !== undefined) entries.push(prepared);
+  }
+  return entries;
+}
+
+/**
+ * The index for `chain`, brought current: built from the newest
+ * `MAX_SCAN` payloads, then updated with only the events appended since
+ * the last query. A head that moved backwards (a restored chain under
+ * the same handle) or a gap larger than the index rebuilds it.
+ */
+function indexFor(store: EventStore, chain: string): StoreIndex {
+  let byChain = storeIndexes.get(store);
+  if (byChain === undefined) {
+    byChain = new Map();
+    storeIndexes.set(store, byChain);
+  }
+  const head = store.head(chain);
+  const cached = byChain.get(chain);
+  if (cached !== undefined && cached.head === head) return cached;
+  if (cached !== undefined && cached.head < head) {
+    const fresh = store.readTypes(chain, ["memory", "message"], {
+      afterSeq: cached.head,
+      limit: MAX_SCAN + 1,
+    });
+    if (fresh.length <= MAX_SCAN) {
+      cached.entries.push(...preparedOf(fresh));
+      if (cached.entries.length > MAX_SCAN) {
+        cached.entries.splice(0, cached.entries.length - MAX_SCAN);
+      }
+      cached.head = head;
+      return cached;
+    }
+  }
+  const newest = store.readTypes(chain, ["memory", "message"], {
+    order: "desc",
+    limit: MAX_SCAN,
+  });
+  const built: StoreIndex = { head, entries: preparedOf(newest.reverse()) };
+  byChain.set(chain, built);
+  return built;
+}
+
 /**
  * Search one chain through an `EventStore`.
  *
- * For callers that hold a store and not the SQLite handle. Pages the chain oldest
- * first and keeps at most `MAX_SCAN` memory/message events, so a very long chain
- * still answers; ranking is the same as `searchMemories`.
+ * For callers that hold a store and not the SQLite handle. The newest
+ * `MAX_SCAN` memory/message payloads are indexed in memory and updated
+ * incrementally as events append, so repeat queries do not re-read the
+ * chain; ranking is the same as `searchMemories`.
  */
 export function searchStoreMemories(
   store: EventStore,
@@ -366,24 +463,5 @@ export function searchStoreMemories(
   const terms = queryTerms(query);
   const max = resolveLimit(limit);
   if (terms.length === 0) return [];
-
-  const events: MemoryEventLike[] = [];
-  let from = 1;
-
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const batch = store.read(chain, from, PAGE_SIZE);
-    for (const event of batch) {
-      if (!MEMORY_TYPES.includes(event.type)) continue;
-      events.push({ chain: event.chain, seq: event.seq, type: event.type, data: event.data });
-      if (events.length >= MAX_SCAN) break;
-    }
-    if (events.length >= MAX_SCAN || batch.length < PAGE_SIZE) break;
-
-    const last = batch[batch.length - 1];
-    const next = last === undefined ? from : last.seq + 1;
-    if (!Number.isSafeInteger(next) || next <= from) break;
-    from = next;
-  }
-
-  return searchMemoryEvents(events, query, max);
+  return rankPrepared(indexFor(store, chain).entries, terms, max);
 }

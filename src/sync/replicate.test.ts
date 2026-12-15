@@ -636,3 +636,23 @@ describe("replication robustness (round 3 batch D)", () => {
     session.close();
   });
 });
+
+describe("replication batch fast path", () => {
+  it("applies a contiguous frame and falls back when an id is already held", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const [ta] = link();
+    const session = new ReplicationSession({ store: local, transport: ta, logger: quietLogger });
+    ta.deliver({ t: "events", events: [event(1, "b"), event(2, "b"), event(3, "b")] });
+    assert.deepEqual(seqs(local), [1, 2, 3]);
+    // Same id as seq 2, offered at seq 4 with a new seq 5 behind it: the
+    // batch path must not dedupe-and-shift seq 5 into place 4. The
+    // one-by-one path ignores the duplicate and buffers 5 behind the gap.
+    ta.deliver({
+      t: "events",
+      events: [event(4, "b", "b-2"), event(5, "b", "b-5")],
+    });
+    assert.deepEqual(seqs(local), [1, 2, 3]);
+    assert.equal(session.buffered, 1);
+    session.close();
+  });
+});

@@ -254,6 +254,7 @@ export class ReplicationSession {
     }
     if (frame.t === "events") {
       this.markLive();
+      if (this.applyBatch(frame.events)) return;
       for (const event of frame.events) {
         if (!this.applyRemote(event)) break;
       }
@@ -318,6 +319,41 @@ export class ReplicationSession {
     this.lastSentSeq = Math.max(this.lastSentSeq, frame.haveSeq);
     this.sendSince(frame.haveSeq);
     this.lastSentSeq = Math.max(this.lastSentSeq, this.opts.store.head());
+  }
+
+  /**
+   * Fast path for the common catch-up frame: a contiguous run starting
+   * exactly at our head, no duplicates, nothing buffered, no merge mode.
+   * One store transaction instead of one per event. Returns false when
+   * the frame is anything else; the caller then applies it event by
+   * event, which is where conflicts, gaps and refusals are decided.
+   */
+  private applyBatch(events: readonly Event[]): boolean {
+    const appendBatch = this.opts.store.appendBatch;
+    if (appendBatch === undefined || this.mergeMode || this.pendingIds.size > 0) return false;
+    if (events.length === 0) return true;
+    const head = this.opts.store.head();
+    const ids = new Set<string>();
+    for (let i = 0; i < events.length; i += 1) {
+      const event = events[i];
+      if (event === undefined) return false;
+      if (event.v !== 1 || event.chain !== this.opts.store.chain) return false;
+      if (event.seq !== head + 1 + i || ids.has(event.id)) return false;
+      // An id we already hold would dedupe inside the batch and shift
+      // every later seq; that frame belongs to the one-by-one path.
+      if (this.opts.store.has(event.id)) return false;
+      ids.add(event.id);
+    }
+    // Register every id before the append, like `appendRemote`: the
+    // subscribe callback must recognise these as the peer's, not echo them.
+    for (const event of events) this.rememberRemoteId(event.id);
+    const outcomes = appendBatch.call(this.opts.store, events);
+    const last = events[events.length - 1];
+    if (last !== undefined && outcomes.every((outcome) => outcome.status === "appended")) {
+      this.lastSentSeq = Math.max(this.lastSentSeq, last.seq);
+    }
+    this.opts.logger.debug("events applied as a batch", { count: events.length });
+    return true;
   }
 
   /** Returns false if the session must stop (conflict or error). */
@@ -522,15 +558,33 @@ export class ReplicationSession {
 
   /** Sends everything from `from` (inclusive), in batches. */
   private sendSince(from: number): void {
-    const events = this.opts.store.since(Math.max(0, from));
-    if (events.length === 0) return;
-    for (let i = 0; i < events.length; i += SEND_BATCH) {
-      const batch: Frame = { t: "events", events: events.slice(i, i + SEND_BATCH) };
-      if (!this.safeSend(batch)) return;
+    // Page through the store when it can: a catch-up of a long chain must
+    // not first materialise the whole chain to slice it into frames.
+    const sinceBatch = this.opts.store.sinceBatch;
+    let count = 0;
+    if (sinceBatch !== undefined) {
+      let cursor = Math.max(0, from);
+      for (;;) {
+        const page = sinceBatch.call(this.opts.store, cursor, SEND_BATCH);
+        if (page.length === 0) break;
+        count += page.length;
+        if (!this.safeSend({ t: "events", events: page })) return;
+        const last = page[page.length - 1];
+        if (last === undefined || page.length < SEND_BATCH) break;
+        cursor = last.seq + 1;
+      }
+    } else {
+      const events = this.opts.store.since(Math.max(0, from));
+      count = events.length;
+      for (let i = 0; i < events.length; i += SEND_BATCH) {
+        const batch: Frame = { t: "events", events: events.slice(i, i + SEND_BATCH) };
+        if (!this.safeSend(batch)) return;
+      }
     }
+    if (count === 0) return;
     this.opts.logger.debug("events sent", {
       from,
-      count: events.length,
+      count,
       peer: this.opts.transport.label,
     });
   }
