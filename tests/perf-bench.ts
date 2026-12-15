@@ -3,6 +3,22 @@
  *
  *   npm run build && npx tsx tests/perf-bench.ts
  *   ROAN_BENCH_EVENTS=50000 npx tsx tests/perf-bench.ts
+ *   npm run perf:budget   # same bench, fails if a budget below is blown
+ *
+ * Budgets (BUDGETS below) are regression tripwires for CI, not targets:
+ * each is roughly 6-25x the median measured on the build machine at
+ * 20,000 events (round 8: seed 1.1s, readAll 91ms, sync catch-up
+ * 1.07s, search 2-31ms, memory search 66-70ms, web search 6-21ms,
+ * web index build 179ms / query 9ms, daemon startup 0.48s fresh /
+ * 0.87s on the 20,000-event chain; a loaded machine spiked chain
+ * startup to 1.9s at 5,000 events, hence the wide startup budget).
+ * That headroom absorbs slow shared CI runners while still catching
+ * an order-of-magnitude regression — a quadratic fold, a lost index,
+ * a full-chain parse at boot. Chain-sized budgets scale with
+ * ROAN_BENCH_EVENTS; startup budgets do not (fixed cost dominates).
+ * Two medians carry no signal and have no budget: web index query
+ * absent and incremental update both median 0.0ms (the incremental
+ * update only does work on its first run).
  *
  * Synthesizes one large chain in a temp home and measures, with medians:
  * daemon startup (fresh home and the large chain), a full replication
@@ -46,11 +62,15 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 }
 
-function report(name: string, ms: number, extra = ""): void {
+/** Median milliseconds per metric key, filled by report(). */
+export const metrics: Record<string, number> = {};
+
+function report(name: string, ms: number, extra = "", key?: string): void {
+  if (key !== undefined) metrics[key] = ms;
   console.log(`${name.padEnd(46)} ${ms.toFixed(1).padStart(9)} ms${extra}`);
 }
 
-function timed<T>(name: string, runs: number, run: () => T): T {
+function timed<T>(key: string, name: string, runs: number, run: () => T): T {
   const times: number[] = [];
   let result!: T;
   for (let i = 0; i < runs; i += 1) {
@@ -58,8 +78,51 @@ function timed<T>(name: string, runs: number, run: () => T): T {
     result = run();
     times.push(performance.now() - start);
   }
-  report(`${name} (median of ${runs})`, median(times));
+  report(`${name} (median of ${runs})`, median(times), "", key);
   return result;
+}
+
+/**
+ * Budget per metric at 20,000 events, milliseconds. `scale` budgets
+ * grow/shrink with ROAN_BENCH_EVENTS (floored at 5,000 events worth);
+ * startup budgets are fixed. See the header for baselines.
+ */
+export const BUDGETS: Record<string, { ms: number; scale: boolean }> = {
+  seedTotal: { ms: 10_000, scale: true },
+  readAllEvents: { ms: 1_500, scale: true },
+  syncCatchUp: { ms: 8_000, scale: true },
+  searchRare: { ms: 500, scale: true },
+  searchAbsent: { ms: 500, scale: true },
+  searchCommon: { ms: 250, scale: true },
+  searchMemories: { ms: 1_000, scale: true },
+  searchMemoriesWarm: { ms: 1_000, scale: true },
+  webSearchAbsent: { ms: 250, scale: true },
+  webSearchCommon: { ms: 500, scale: true },
+  webIndexBuild: { ms: 2_000, scale: true },
+  webIndexQueryCommon: { ms: 250, scale: true },
+  webIndexQueryPhrase: { ms: 250, scale: true },
+  startupFresh: { ms: 5_000, scale: false },
+  startupChain: { ms: 10_000, scale: false },
+};
+
+export interface BudgetResult {
+  key: string;
+  ms: number | undefined;
+  budget: number;
+  ok: boolean;
+}
+
+/** A missing metric fails: a skipped measurement is not a pass. */
+export function evaluateBudgets(
+  measured: Record<string, number>,
+  events: number,
+): BudgetResult[] {
+  const factor = Math.max(events, 5_000) / 20_000;
+  return Object.entries(BUDGETS).map(([key, budget]) => {
+    const limit = budget.scale ? budget.ms * factor : budget.ms;
+    const ms = measured[key];
+    return { key, ms, budget: limit, ok: ms !== undefined && ms <= limit };
+  });
 }
 
 /** In-process wire: frames cross as JSON text, exactly like the socket. */
@@ -118,8 +181,9 @@ async function main(): Promise<void> {
     }
     const seedMs = performance.now() - seedStart;
     report(`seed ${EVENTS} appends (per append)`, seedMs / EVENTS, `  total ${seedMs.toFixed(0)} ms`);
+    metrics["seedTotal"] = seedMs;
 
-    const events = timed("readAllEvents", 5, () => readAllEvents(store, CHAIN));
+    const events = timed("readAllEvents", "readAllEvents", 5, () => readAllEvents(store, CHAIN));
     console.log(`  events=${events.length} head=${store.head(CHAIN)}`);
 
     // Full catch-up: empty receiver, hello exchange, JSON frames, real store.
@@ -137,40 +201,40 @@ async function main(): Promise<void> {
       sender.close(); catcher.close(); receiver.close();
     }
     report("large-chain sync catch-up (median of 3)", median(syncTimes),
-      `  ${(EVENTS / (median(syncTimes) / 1000)).toFixed(0)} events/s`);
+      `  ${(EVENTS / (median(syncTimes) / 1000)).toFixed(0)} events/s`, "syncCatchUp");
 
-    const rare = timed("searchStore rare needle", 5, () => searchStore(store, CHAIN, "quixoticneedle"));
-    const absent = timed("searchStore absent", 5, () => searchStore(store, CHAIN, "zzqqabsent"));
-    const common = timed("searchStore common (limit 50)", 5, () => searchStore(store, CHAIN, "chain"));
+    const rare = timed("searchRare", "searchStore rare needle", 5, () => searchStore(store, CHAIN, "quixoticneedle"));
+    const absent = timed("searchAbsent", "searchStore absent", 5, () => searchStore(store, CHAIN, "zzqqabsent"));
+    const common = timed("searchCommon", "searchStore common (limit 50)", 5, () => searchStore(store, CHAIN, "chain"));
     console.log(`  hits rare=${rare.hits.length} absent=${absent.hits.length} common=${common.hits.length} truncated=${common.truncated}`);
-    const memory = timed("searchStoreMemories", 5, () => searchStoreMemories(store, CHAIN, "chain sync"));
+    const memory = timed("searchMemories", "searchStoreMemories", 5, () => searchStoreMemories(store, CHAIN, "chain sync"));
     console.log(`  memory hits=${memory.length}`);
     const sessions = [{ id: "s1", title: "Bench", messages: EVENTS }];
-    const web = timed("web searchSessions absent", 5, () =>
+    const web = timed("webSearchAbsent", "web searchSessions absent", 5, () =>
       searchSessions(events as Event[], sessions, [], "zzqqabsent"));
-    const webCommon = timed("web searchSessions common", 5, () =>
+    const webCommon = timed("webSearchCommon", "web searchSessions common", 5, () =>
       searchSessions(events as Event[], sessions, [], "chain"));
     console.log(`  web hits absent=${web.length} common=${webCommon.length} matches=${webCommon[0]?.matchCount ?? 0}`);
     const index = new SessionSearchIndex();
-    timed("web index build", 3, () => {
+    timed("webIndexBuild", "web index build", 3, () => {
       const fresh = new SessionSearchIndex();
       fresh.update(events as Event[]);
       return fresh;
     });
     index.update(events as Event[]);
-    timed("web index query absent", 9, () => index.search(sessions, [], "zzqqabsent"));
-    timed("web index query common", 9, () => index.search(sessions, [], "chain"));
-    timed("web index query phrase", 9, () => index.search(sessions, [], "chain sync"));
+    timed("webIndexQueryAbsent", "web index query absent", 9, () => index.search(sessions, [], "zzqqabsent"));
+    timed("webIndexQueryCommon", "web index query common", 9, () => index.search(sessions, [], "chain"));
+    timed("webIndexQueryPhrase", "web index query phrase", 9, () => index.search(sessions, [], "chain sync"));
     const appended = [...events, {
       v: 1 as const, chain: CHAIN, seq: EVENTS + 1, id: "bench-new", node: "bench-a",
       ts: 1_700_000_100_000, type: "message" as const,
       data: { session: "s1", text: "incrementalneedle arrives" },
     }];
-    timed("web index incremental update + query", 9, () => {
+    timed("webIndexIncremental", "web index incremental update + query", 9, () => {
       index.update(appended as Event[]);
       return index.search(sessions, [], "incrementalneedle");
     });
-    const memoryWarm = timed("searchStoreMemories warm index", 9, () =>
+    const memoryWarm = timed("searchMemoriesWarm", "searchStoreMemories warm index", 9, () =>
       searchStoreMemories(store, CHAIN, "chain sync"));
     console.log(`  memory warm hits=${memoryWarm.length} index segments=${index.size}`);
     store.close();
@@ -181,16 +245,36 @@ async function main(): Promise<void> {
     }
     const fresh: number[] = [];
     for (let i = 0; i < 3; i += 1) fresh.push(await daemonStartup(join(root, `fresh-${i}`)));
-    report("daemon startup, fresh home (median of 3)", median(fresh));
+    report("daemon startup, fresh home (median of 3)", median(fresh), "", "startupFresh");
     await writeFile(join(home, "secrets", "identity.json"), JSON.stringify({
       nodeId: "bench-a", chainId: CHAIN, token: "bench-token", createdAt: new Date().toISOString(),
     }));
     const large: number[] = [];
     for (let i = 0; i < 3; i += 1) large.push(await daemonStartup(home));
-    report(`daemon startup, ${EVENTS}-event chain (median of 3)`, median(large));
+    report(`daemon startup, ${EVENTS}-event chain (median of 3)`, median(large), "", "startupChain");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
-await main();
+if (process.argv[1]?.endsWith("perf-bench.ts") === true) {
+  await main();
+  if (process.argv.includes("--check")) {
+    const results = evaluateBudgets(metrics, EVENTS);
+    for (const result of results) {
+      const measured = result.ms === undefined ? "missing" : `${result.ms.toFixed(1)} ms`;
+      console.log(
+        `budget ${result.key.padEnd(24)} ${measured.padStart(12)} / ${result.budget.toFixed(0)} ms ${result.ok ? "ok" : "OVER"}`,
+      );
+    }
+    const over = results.filter((result) => !result.ok);
+    if (over.length > 0) {
+      console.error(
+        `perf-budget: ${over.length} budget(s) blown: ${over.map((r) => r.key).join(", ")} — ` +
+          "a missing metric means the measurement did not run (build first: npm run build)",
+      );
+      process.exit(1);
+    }
+    console.log(`perf-budget: all ${results.length} budgets hold at ${EVENTS} events`);
+  }
+}

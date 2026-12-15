@@ -177,6 +177,15 @@ Rules of this list:
   real secret found in tree or history, nothing rewritten. Proof:
   `tests/scan-secrets.test.ts` (rules, placeholder/label precision,
   exact allowlist, committed-then-removed secret caught in history).
+- Round 8 batch D, perf budgets: `tests/perf-bench.ts --check`
+  (`npm run perf:budget`) enforces 15 budgets over startup, chain
+  sync catch-up, appends/reads and search (chain, memory, web index)
+  at 20,000 events, each ~6-25x the measured median so shared CI
+  runners do not flake but an order-of-magnitude regression fails; a
+  missing metric fails rather than passing. Baselines and the two
+  no-signal medians (0.0ms) are documented in the bench header.
+  Verified green locally under load (worst margin: web index build
+  366ms of 2,000ms). CI wiring lands with the workflow commit.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
@@ -388,7 +397,7 @@ were not changed.
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
 | S52 | mobile storage window | UNPROVEN | `tests/walking-routes.test.ts` (S52 frame refuses honestly off Android); storage-window web test | phone grant on a real device |
 | S57 | device proof gate | UNPROVEN | `docs/manager/README.md`; `local/evidence/` | phone, Windows/macOS drivers, signed installers |
-| S58 | performance: startup, large-chain sync, search | PROVEN | `tests/perf-bench.ts` (synthetic 20,000-event chain; run `npm run build && npx tsx tests/perf-bench.ts`); batch append + typed reads + search prefilter/indexes, regression tests in `tests/store.test.ts`, `src/chain/search.test.ts`, `src/knowledge/search.test.ts`, `web/src/search.test.ts`, `src/sync/replicate.test.ts` | numbers are this-machine medians under parallel load; real-device and tailnet latency unproven |
+| S58 | performance: startup, large-chain sync, search | PROVEN | `tests/perf-bench.ts` (synthetic 20,000-event chain; run `npm run build && npx tsx tests/perf-bench.ts`); CI budgets via `npm run perf:budget` (15 budgets, ~6-25x round-8 medians: sync catch-up 0.95-1.07s/8s, startup 0.41-0.51s fresh /5s and 0.87-1.15s on-chain /10s, search 2-31ms/250-500ms; logic pinned in `tests/perf-budget.test.ts`); batch append + typed reads + search prefilter/indexes, regression tests in `tests/store.test.ts`, `src/chain/search.test.ts`, `src/knowledge/search.test.ts`, `web/src/search.test.ts`, `src/sync/replicate.test.ts` | numbers are this-machine medians under parallel load; real-device and tailnet latency unproven |
 
 ### 1.2 Module exists, nothing calls it (wire or delete)
 
