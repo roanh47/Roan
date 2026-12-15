@@ -13,6 +13,8 @@ export interface RailProps {
   archivedSessions: readonly SessionSummary[];
   /** Lowercased transcript text per session, for search. */
   sessionText: ReadonlyMap<string, string>;
+  /** Approvals waiting per session; the card lives in that conversation. */
+  pendingApprovals?: ReadonlyMap<string, number>;
   tasks: readonly TodoEntry[];
   exportNote: string | null;
   settingsActive: boolean;
@@ -43,6 +45,7 @@ export function Rail({
   sessions,
   archivedSessions,
   sessionText,
+  pendingApprovals,
   tasks,
   exportNote,
   settingsActive,
@@ -160,6 +163,16 @@ export function Rail({
                         title={`${session.title} — ${String(session.messages)} messages${depth > 0 ? " (branch)" : ""}`}
                       >
                         {depth > 0 ? `↳ ${session.title}` : session.title}
+                        {(pendingApprovals?.get(session.id) ?? 0) > 0 ? (
+                          <span
+                            className="rail__approval"
+                            role="status"
+                            aria-label={`${String(pendingApprovals?.get(session.id) ?? 0)} approval waiting in this chat`}
+                            title="An approval is waiting in this chat"
+                          >
+                            ● {String(pendingApprovals?.get(session.id) ?? 0)}
+                          </span>
+                        ) : null}
                       </button>
                       <button
                         type="button"

@@ -306,6 +306,14 @@ evidence until this branch merges and is re-audited:
   ProvidersPanel, Jobs/Schedules panels, App/Conversation, chain.ts).
   `docs/app/gui.md` still describes several of them; it was already
   listed stale in 1.5.
+- Approval session tagging: `approval_request` and its `tool_approval`
+  answer now carry the asking conversation's `session` (daemon
+  `turns.ts`/`requests.ts`; walking test asserts both). The web scopes
+  both event types to that conversation in `visibleEvents` — untagged
+  legacy requests belong to the oldest session — and the rail badges
+  conversations with approvals waiting (`pendingApprovalsBySession`),
+  so a card neither leaks into another chat nor gets lost. Web tests:
+  conversation fold + App DOM (badge shown, card only after switching).
 
 ## 2. Superseded documents
 

@@ -260,3 +260,47 @@ describe("the rail at a wide width", () => {
     expect(query(".titlebar__railtoggle").getAttribute("aria-expanded")).toBe("false");
   });
 });
+
+describe("approval cards stay in their conversation", () => {
+  it("badges the other chat instead of showing its card here", async () => {
+    await mount();
+    await connect({
+      ...STATE,
+      sessions: [
+        { id: "s1", title: "Port question", messages: 2 },
+        { id: "s2", title: "Other chat", messages: 1 },
+      ],
+      activeSession: "s1",
+    });
+    await act(async () => {
+      socket().receive({
+        t: "append",
+        event: {
+          v: 1,
+          chain: "chain-1",
+          seq: 1,
+          id: "e-approval",
+          node: "daemon",
+          ts: 1,
+          type: "approval_request",
+          data: { req: "r1", tool: "run_shell", session: "s2" },
+        },
+      });
+    });
+    // No card (and no Approve button) leaks into s1; the rail badges s2.
+    expect(container.querySelector(".approval")).toBeNull();
+    const badge = query(".rail__approval");
+    expect(badge.textContent).toContain("1");
+    expect(badge.getAttribute("aria-label")).toContain("approval waiting");
+
+    // Opening that chat shows the card where it belongs.
+    const row = [...container.querySelectorAll<HTMLButtonElement>(".rail__session")].find(
+      (entry) => entry.textContent?.includes("Other chat"),
+    );
+    if (row === undefined) throw new Error("no rail row for the other chat");
+    await act(async () => {
+      row.click();
+    });
+    expect(query(".approval").textContent).toContain("Roan asks to use run_shell");
+  });
+});

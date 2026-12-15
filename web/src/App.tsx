@@ -23,7 +23,7 @@ import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { NODE, SOCKET_URL } from "./host.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
-import { planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
+import { pendingApprovalsBySession, planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
 import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
@@ -79,6 +79,12 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     if (activeSession === null) return;
     void client.request("plan_mode", enabled ? { session: activeSession, enabled: true } : { session: activeSession, approve: true });
   };
+  // Approval cards render only in their own conversation; the rail badges
+  // the rest so a waiting question is never lost behind another chat.
+  const pendingApprovals = useMemo(
+    () => pendingApprovalsBySession(snapshot.events, sessions),
+    [snapshot.events, sessions],
+  );
   const visible = useMemo(
     () => visibleEvents(snapshot.events, activeSession, snapshot.sessions),
     [snapshot.events, activeSession, snapshot.sessions],
@@ -444,6 +450,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         sessions={sessions}
         archivedSessions={snapshot.archivedSessions}
         sessionText={sessionText}
+        pendingApprovals={pendingApprovals}
         tasks={tasks}
         exportNote={exportNote}
         settingsActive={view === "settings"}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChainEvent, SessionSummary } from "./chain.js";
-import { sessionTree, visibleEvents } from "./conversation.js";
+import { pendingApprovalsBySession, sessionTree, visibleEvents } from "./conversation.js";
 
 const session = (id: string, branchOf?: { session: string; seq: number }): SessionSummary => ({
   id,
@@ -40,5 +40,41 @@ describe("the conversation tree (C04)", () => {
     const sessions = [session("a"), session("a-branch", { session: "a", seq: 2 })];
     const visible = visibleEvents(events, "a-branch", sessions);
     expect(visible.map((entry) => entry.seq)).toEqual([1, 2, 4]);
+  });
+});
+
+describe("approval cards belong to one conversation", () => {
+  const event = (seq: number, type: string, data: unknown): ChainEvent =>
+    ({ v: 1, chain: "c", seq, id: `e${String(seq)}`, node: "n", ts: seq, type, data }) as ChainEvent;
+  const sessions = [session("a"), session("b")];
+  const events = [
+    event(1, "message", { text: "hi", session: "a" }),
+    event(2, "approval_request", { req: "r1", tool: "run_shell", session: "b" }),
+    event(3, "approval_request", { req: "r2", tool: "read_file", session: "a" }),
+    event(4, "tool_approval", { req: "r2", tool: "read_file", decision: "allow", session: "a" }),
+    // Legacy, untagged: belongs to the oldest session, like old messages.
+    event(5, "approval_request", { req: "r3", tool: "web_fetch" }),
+  ];
+
+  it("visibleEvents keeps another session's approval card out of this chat", () => {
+    expect(visibleEvents(events, "a", sessions).map((entry) => entry.seq)).toEqual([1, 3, 4, 5]);
+    expect(visibleEvents(events, "b", sessions).map((entry) => entry.seq)).toEqual([2]);
+  });
+
+  it("pendingApprovalsBySession badges the waiting chats and drops answered ones", () => {
+    const counts = pendingApprovalsBySession(events, sessions);
+    expect(counts.get("b")).toBe(1);
+    // r2 was answered; only the legacy r3 is still open in a.
+    expect(counts.get("a")).toBe(1);
+
+    const answered = [
+      ...events,
+      event(6, "tool_approval", { req: "r1", tool: "run_shell", decision: "deny", session: "b" }),
+      // A reset is not an answer and must not close a waiting card.
+      event(7, "tool_approval", { tool: "web_fetch", decision: "reset" }),
+    ];
+    const after = pendingApprovalsBySession(answered, sessions);
+    expect(after.get("b")).toBeUndefined();
+    expect(after.get("a")).toBe(1);
   });
 });

@@ -991,11 +991,17 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             id: uuid(),
             node: current.identity.nodeId,
             type: "tool_approval",
-            data: { tool, req, decision: learned ? "allow" : allow ? "once" : "deny" },
+            data: {
+              tool,
+              req,
+              decision: learned ? "allow" : allow ? "once" : "deny",
+              // The answer closes the card in the conversation that asked.
+              ...(answered.session !== null ? { session: answered.session } : {}),
+            },
           });
           ctx.control?.broadcast({ t: "append", event });
         }
-        reply({ ok: true, tool, learned });
+        reply({ ok: true, tool, learned, session: answered.session });
         return;
       }
       if (kind === "tool_approval_reset") {
