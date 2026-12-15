@@ -32,6 +32,7 @@ import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
 import { DevicesPage } from "./DevicesPage.js";
 import { SETTINGS_ROWS, type SettingsPage } from "../settings.js";
+import { daemonHttpUrl } from "../host.js";
 
 export interface SettingsViewProps {
   page: SettingsPage;
@@ -96,7 +97,7 @@ export function SettingsView({
       ) : page === "usage" ? (
         <UsagePanel events={snapshot.events} session={activeSession} />
       ) : page === "logs" ? (
-        <LogsPanel url={`${window.location.protocol}//${window.location.host}/log`} />
+        <LogsPanel url={daemonHttpUrl("/log")} />
       ) : page === "audit" ? (
         <AuditPanel client={client} />
       ) : page === "voice" ? (

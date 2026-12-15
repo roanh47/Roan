@@ -431,6 +431,63 @@ evidence until this branch merges and is re-audited:
   vendor claims in the dated research snapshots, and release-asset existence
   beyond this file's own record (the status script could not query GitHub
   unauthenticated). Documents now say so where they touch those claims.
+### Round 3 batch A on `muse-r3-a` (2026-12-15, not yet merged)
+
+Walking tests for the routes rounds 1–2 left UNPROVEN, with the bugs they
+found fixed in the same commits. Rows in 1.1 keep their original evidence
+until this branch merges and is re-audited.
+
+- Daemon routes (`tests/walking-routes.test.ts`, real socket + stub model,
+  12 tests): thought stored beside the answer and never replayed (C23,
+  stub provider learned reasoning chunks), auxiliary slots set by frame
+  drive mini/background/vision calls (M05), owner `policy.json` enforced
+  in a turn (T21), `tool_rule` frames change the next turn's offered tools
+  (A04), dangerous shell line asks every time and is never learned (A13),
+  browser tool against a fake CDP endpoint in a turn (T32), computer use
+  gated by the grant frames against a fake driver (T34/A29), a grant
+  synced from another device honoured and an expired one refused (A40,
+  simulated via synced settings), share-sheet intake exactly once (S18),
+  storage-window frame refuses honestly off Android (S52), `/log` served
+  on the control port (S38 daemon half).
+- Unit routes: hooks spawner env/cwd/order/failure/timeout (A18,
+  `src/hooks/run.test.ts`), file tools through the real `allTools()`
+  resolver (A12) and the `ROAN_SANDBOX=1` branch (T13/T15,
+  `src/tools/all-tools.test.ts`), tailnet range edges (S21).
+- Bugs fixed: tailnet detection only matched `100.64.x.x`, not the whole
+  `100.64.0.0/10` block (S21); the owner policy judged paths against the
+  local workspace instead of the synced workspace turns work in, denying
+  absolute paths inside the turn's own folder (T21, loader extracted to
+  `src/daemon/owner-policy.ts`); tools built inside `toolsForTurn`
+  (delegate, research, computer, run_on_node, the tail) ignored
+  `tool_rule` disable/ask switches (A04); a hook timeout killed only the
+  shell, so its children held the output pipes and the turn waited for
+  them anyway (A18, spawner now kills the process group).
+- Web routes (31 DOM tests): command palette open/filter/run/close and
+  the shell action list (C20), shortcuts overlay (C21), thought block
+  folded in the transcript (C23 UI), model sheet per-conversation vs
+  global pick, search, effort and refused picks (M01/M29), jobs panel
+  list/output/stop (S45), schedules panel (S46), logs panel + the
+  daemon-address derivation (S38), storage window screen (S52), share
+  inbox hook (S18 web half).
+- Web bugs fixed: the logs screen and the onboarding log fetched
+  `/log` from the page origin, which in the native shell is
+  tauri.localhost and serves nothing — the address now derives from the
+  control socket (S38), and an HTTP error is reported instead of shown
+  as log text; the schedules panel read only the legacy `every` field,
+  so daemon jobs with a `schedule` showed no rhythm, new jobs are saved
+  in schedule language, and a refused save no longer redraws the list
+  as if it stuck (S46); a refused model pick closed the sheet as if it
+  worked (M29); the shortcuts overlay omitted the command palette and
+  called Ctrl/Cmd-N a new chain (C21).
+- Gate on this branch: typecheck, build, 1,752 unit, 164 source,
+  6 integration (1 skipped: conflict semantics), 226 web, web build,
+  ownership check.
+- Still unproven after this batch: real browser CDP (T32), real
+  display/driver (T34), sandbox confinement on a host where bwrap can
+  actually run — here it is installed but fails loudly in the container,
+  which the test accepts as the branch proof, never a silent unsandboxed
+  run (T13/T15), Android share-sheet/storage-window on a phone (S18/S52),
+  a second physical device for grants (A40 simulated only).
 
 ### 1.7 Decision needed: conflict semantics (S50)
 

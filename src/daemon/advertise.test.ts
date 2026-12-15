@@ -6,6 +6,7 @@ import {
   advertiseHost,
   advertiseHosts,
   bindListenHost,
+  isTailnetAddress,
   resolvePeerBind,
   type PeerBind,
 } from "./advertise.js";
@@ -76,4 +77,20 @@ test("an explicit ROAN_PEER_ADVERTISE overrides the whole list", () => {
 
 test("announce picks the best single route", () => {
   assert.equal(advertiseHost({ kind: "lan" }, server), "100.64.0.1");
+});
+
+/** S21: the whole 100.64.0.0/10 block is tailnet, not only 100.64.x.x. */
+test("tailnet detection covers 100.65–100.127 and stops at both edges", () => {
+  for (const address of ["100.64.0.1", "100.65.1.2", "100.100.9.9", "100.127.255.254"]) {
+    assert.equal(isTailnetAddress(address), true, address);
+  }
+  for (const address of ["100.63.0.1", "100.128.0.1", "99.64.0.1", "100.64.0.999", "100.64.0", "tailscale"]) {
+    assert.equal(isTailnetAddress(address), false, address);
+  }
+  const bind = resolvePeerBind({ tailscale0: [ipv4("100.101.2.3")], eth0: [ipv4("192.168.1.20")] }, {});
+  assert.deepEqual(bind, { kind: "tailscale", address: "100.101.2.3" });
+  assert.deepEqual(advertiseHosts({ kind: "lan" }, { tailscale0: [ipv4("100.101.2.3")], eth0: [ipv4("192.168.1.20")] }), [
+    "100.101.2.3",
+    "192.168.1.20",
+  ]);
 });

@@ -5,13 +5,15 @@
  * Frames go over a real WebSocket, exactly as the app sends them.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 
 import { EventStore } from "../src/chain/store.js";
+import type { ComputerDriver } from "../src/computer/actions.js";
 import { unavailableDriver } from "../src/computer/tool.js";
+import { loadOwnerPolicy } from "../src/daemon/owner-policy.js";
 import { settingsGrantStore } from "../src/computer/synced-grants.js";
 import { MemoryStore } from "../src/context/memory.js";
 import { SkillLibrary } from "../src/context/skills.js";
@@ -45,6 +47,8 @@ export interface WalkingDaemon {
   readonly paths: RoanPaths;
   readonly store: EventStore;
   readonly frames: readonly Record<string, unknown>[];
+  /** The control server's port, for the HTTP routes beside the socket. */
+  readonly port: number;
   /** Every chain event, oldest first. */
   events(): Event[];
   /** Seeds one chain event directly, as an earlier turn or device left it. */
@@ -74,7 +78,22 @@ async function until<T>(probe: () => T | null, what: string, timeoutMs = 15_000)
   }
 }
 
-export async function startWalkingDaemon(script: readonly ScriptedResponse[] = []): Promise<WalkingDaemon> {
+export interface WalkingOptions {
+  /** Written to `<home>/policy.json` before boot and loaded like main does. */
+  readonly policyJson?: string;
+  /** A fake computer driver; the default reports no display. */
+  readonly computerDriver?: ComputerDriver;
+  /**
+   * Grants already in the synced settings, as if another device made them
+   * and the config travelled here (A40).
+   */
+  readonly computerGrants?: Readonly<Record<string, number>>;
+}
+
+export async function startWalkingDaemon(
+  script: readonly ScriptedResponse[] = [],
+  options: WalkingOptions = {},
+): Promise<WalkingDaemon> {
   const stub = await createStubProvider(script);
   const home = await mkdtemp(join(tmpdir(), "roan-walking-"));
   const paths = resolvePaths(home);
@@ -96,7 +115,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
       auxiliary: NO_AUXILIARY,
       deviceOnly: false,
       theme: "system",
-      computerGrants: {},
+      computerGrants: options.computerGrants ?? {},
       voice: DEFAULT_VOICE_SETTINGS,
       toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
     },
@@ -109,6 +128,11 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     activeTurn: null,
     activeSteer: null,
   };
+  // Main loads settings from the config file, so a settings frame that
+  // saves and reloads sees the same values the turn uses. Persist the
+  // harness settings the same way, or an auxiliary/provider frame would
+  // reload defaults and lose the stub provider mid-test.
+  ctx.settings = await saveSettings(paths, { ...ctx.settings });
   const memory = new MemoryStore(paths.home);
   const skills = new SkillLibrary(join(paths.home, "skills"));
   const processes = new ProcessRegistry();
@@ -121,7 +145,14 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
       ctx.settings = { ...ctx.settings, computerGrants: grants };
     },
   );
-  const computerDriver = unavailableDriver("no display in a walking test");
+  const computerDriver = options.computerDriver ?? unavailableDriver("no display in a walking test");
+  if (options.policyJson !== undefined) {
+    await writeFile(join(paths.home, "policy.json"), options.policyJson, "utf8");
+  }
+  const ownerPolicy = await loadOwnerPolicy(paths.home, paths.syncedWorkspace, {
+    fullDisk: false,
+    log: (message) => logs.push(message),
+  });
   const audit = createPersistedAuditLog({ file: auditFilePath(paths.workspace) });
   const turns = createTurns(ctx, {
     agentContext: { memory, skills, tools, prompt: async () => "You are Roan, in a walking test." },
@@ -133,7 +164,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     minis,
     computerGrants,
     computerDriver,
-    ownerPolicy: null,
+    ownerPolicy,
     audit,
     relayOptions: () =>
       ctx.session === null
@@ -187,6 +218,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     onCheckpoint: handlers.onCheckpoint,
     onRewind: handlers.onRewind,
     onRequest: handlers.onRequest,
+    logText: () => logs.join("\n"),
     onCreate: handlers.onCreate,
     onJoin: handlers.onJoin,
     log: () => undefined,
@@ -214,6 +246,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     paths,
     store,
     frames,
+    port: server.port,
     events,
     seed: (type, data) => store.append(CHAIN, { id: randomUUID(), node: NODE, type, data }) as unknown as Event,
     send: (frame) => socket.send(JSON.stringify(frame)),

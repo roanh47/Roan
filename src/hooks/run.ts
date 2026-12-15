@@ -45,9 +45,24 @@ function runOne(
       cwd: context.cwd,
       env: { ...process.env, ROAN_HOOK: point, ...context.extra },
       stdio: ["ignore", "pipe", "pipe"],
+      // Its own process group, so the timeout can kill the whole tree:
+      // killing only the shell leaves its children holding the output
+      // pipes, and `close` then waits for them — a 30s sleep in a hook
+      // held the turn for 30s despite a 150ms timeout.
+      detached: true,
     });
     let output = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    const timer = setTimeout(() => {
+      if (child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+          return;
+        } catch {
+          // Already gone, or no process group to kill; fall through.
+        }
+      }
+      child.kill("SIGKILL");
+    }, timeoutMs);
     child.stdout.on("data", (chunk: Buffer) => {
       output += chunk.toString("utf8");
     });

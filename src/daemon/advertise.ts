@@ -15,6 +15,19 @@ export type PeerBind =
   | { readonly kind: "lan" }
   | { readonly kind: "loopback" };
 
+/**
+ * The tailnet range is 100.64.0.0/10: second octet 64–127, not only 64.
+ * Tailscale hands out addresses across the whole block, so a device at
+ * 100.100.x.x is on the tailnet exactly like one at 100.64.x.x.
+ */
+export function isTailnetAddress(address: string): boolean {
+  const parts = address.split(".");
+  if (parts.length !== 4 || parts[0] !== "100") return false;
+  const second = Number(parts[1]);
+  return Number.isInteger(second) && second >= 64 && second <= 127 &&
+    parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+}
+
 /** Interface names that belong to containers, never to a network a peer dials. */
 const BRIDGE_NAME = /^(docker|br-|veth)/i;
 
@@ -41,7 +54,7 @@ export function realInterfaces(
     if (isBridge(name)) continue;
     for (const address of addresses ?? []) {
       if (address.family !== "IPv4" || address.internal) continue;
-      if (address.address.startsWith("100.64.")) tailnet.push(address.address);
+      if (isTailnetAddress(address.address)) tailnet.push(address.address);
       else lan.push(address.address);
     }
   }

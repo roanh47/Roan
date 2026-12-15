@@ -16,7 +16,8 @@ export interface ShortcutsProps {
 const DEFAULT_SHORTCUTS: readonly ShortcutRow[] = [
   { keys: ["Enter"], description: "Send message" },
   { keys: ["Shift", "Enter"], description: "Insert newline" },
-  { keys: ["Ctrl/Cmd", "N"], description: "Start a new chain" },
+  { keys: ["Ctrl/Cmd", "K"], description: "Open the command palette" },
+  { keys: ["Ctrl/Cmd", "N"], description: "Start a new chat" },
   { keys: ["Ctrl/Cmd", ","], description: "Open settings" },
   { keys: ["?"], description: "Show this help" },
   { keys: ["Esc"], description: "Close overlay" },

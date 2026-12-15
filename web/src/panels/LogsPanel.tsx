@@ -25,7 +25,11 @@ export function LogsPanel({ url }: { url: string }): ReactElement {
 
   const load = useCallback((): void => {
     void fetch(url)
-      .then((response) => response.text())
+      .then(async (response) => {
+        // A 404 page is not a log; saying so beats showing its HTML.
+        if (!response.ok) throw new Error(`the daemon answered ${String(response.status)}`);
+        return response.text();
+      })
       .then((body) => {
         setText(body);
         setStatus(null);
