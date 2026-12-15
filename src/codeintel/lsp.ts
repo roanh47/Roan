@@ -1,4 +1,9 @@
 /**
+ * FROZEN (owner decision, truth T54): kept, not wired, do not extend.
+ * No caller spawns a language server; code intelligence is out of scope
+ * until the owner reopens it. The tests pin the probe/query shapes so
+ * unfreezing starts from working code, not from a rewrite.
+ *
  * Language-server presence and the two questions a reader asks most: where does
  * this name come from, and who else uses it.
  *

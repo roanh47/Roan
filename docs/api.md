@@ -233,8 +233,6 @@ Everything else is a request/reply kind handled by `onRequest` in `main.ts`:
 
 | Kind | Request data | Reply data |
 | --- | --- | --- |
-| `mcp_list` | — | `{ path, text, started: false }` — the raw `mcp.json` |
-| `mcp_save` | `text` (whole file) | `{ ok: true }` or `{ error: "that is not valid JSON" }` |
 | `mcp_server_save` | `id`, `label?`, `transport?: "stdio" \| "http"`, `url?`, `command?`, `enabled?` | `{ ok: true, id }` or `{ ok: false, error }`; appends an `mcp_server` event |
 | `mcp_server_delete` | `id` | `{ ok: true, id }` or `{ ok: false, error }`; appends a removal event |
 | `tools_list` | — | `{ tools: { name, description }[] }` |

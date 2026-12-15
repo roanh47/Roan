@@ -325,7 +325,7 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 | redaction, home collapse | `src/protocol/redact.ts` | `connectors/github.ts`, `daemon/audit-store.ts` |
 | secrets scanner | `src/tools/secrets-scan.ts` | its own test |
 | sandbox | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell` call in the detected sandbox (bwrap/landlock/sandbox-exec); an unsupported host refuses the call with the reason instead of running free |
-| untrusted blocks, elevation, audit log | `src/safety/{untrusted,elevation,audit-log}.ts` | nothing |
+| untrusted blocks, audit log | `src/safety/{untrusted,audit-log}.ts` | guard / audit screen |
 | signed webhooks out | `src/webhooks/dispatch.ts`, `src/webhooks/sign.ts` | the model's `send_webhook` tool (https-only, signed); no inbound HTTP trigger yet |
 | GitHub connector | `src/connectors/github.ts` | nothing — no route and no tool; the token is read from `secrets/` |
 | device control between own nodes | `src/sync/device-control.ts`, `src/tools/device-tools.ts` | one allowlisted read-only command (`uname -a`, `df -h`, `uptime`, `date`, `git status`) over a peer link; the target runs it only when its chain holds `device_grant {node: <self>, enabled: true}`, and answers with a `device_result` chain event. The Sync page has the lock toggle. |
@@ -425,103 +425,37 @@ call is added — the same unwired status section 8 records for the rest of the
 policy. The daemon should build its policy with
 `defaultPolicy(workspace, { fullDisk: settings.access.fullDisk })`.
 
-## 10. Passwordless elevation by rule, not by password
+## 10. Elevated execution: owner decision needed (T27)
 
-`src/sudo/install.ts` implements the owner-side switch. The owner runs it once,
-as root; the agent never sees, stores or types a password. Afterwards the
-`run_elevated` tool (`src/tools/elevated.ts`) invokes `sudo -n` — the `-n` means
-"fail instead of prompting" — and only for a command line that is byte-for-byte
-in the installed allowlist.
+Roan ships **no** elevation: there is no `run_elevated` tool, no sudoers
+or polkit installer, and nothing in the bundle can ask for or use a
+password. An earlier unwired implementation (exact-command NOPASSWD
+sudoers, polkit rules, a one-time-approval store) was deleted in round 3
+rather than shipped dormant; git history has it if an option below is
+chosen. The options, in increasing order of risk:
 
-### sudoers (default, Linux)
+1. **Never elevate (current).** The agent asks the owner to run the
+   privileged command themselves and paste the result. Zero new attack
+   surface; friction exactly where root is involved.
+2. **Exact-command NOPASSWD sudoers, installed by the owner once.**
+   The owner, as root, installs `/etc/sudoers.d/roan-elevation` naming
+   exact command lines (no wildcards, no `ALL`, `visudo -cf` validated
+   before rename); a `run_elevated` tool then runs only byte-for-byte
+   allowlisted lines through `sudo -n` (fail, never prompt), behind the
+   normal approval gate. Linux only. Risk: an allowlisted binary in a
+   user-writable path, or one steerable by an option file, is arbitrary
+   root — the allowlist is the security decision.
+3. **polkit action rules (desktop Linux).** Authorizes named actions
+   for one user, not command lines: `manage-units` means any unit.
+   Coarser than option 2; only sensible where polkit is already the
+   machine's authority. `org.freedesktop.policykit.exec` must stay
+   refused — it runs an arbitrary program.
+4. **Per-command OS prompt.** Each elevation asks the OS (polkit agent,
+   macOS authorization, Windows UAC) and the owner types their password
+   into the OS dialog, never into Roan. Best consent story, worst
+   automation story, and three platform implementations; a headless
+   node cannot prompt at all.
 
-The generated file is `/etc/sudoers.d/roan-elevation`, mode `0440`, owned by
-root, with no `ALL` token and no wildcard:
-
-```
-# Managed by Roan. Do not edit by hand; remove with Roan's elevation uninstall.
-# Scope: NOPASSWD for exactly the command lines below. No wildcards, no blanket grant.
-roan <hostname>=(root) NOPASSWD: /usr/bin/systemctl restart roan-daemon, /usr/bin/journalctl -u roan-daemon -n 100
-```
-
-The allowlist is injected (`InstallSudoersOptions.commands`), not read from the
-environment by the library. Every entry must be an absolute path; entries with
-`*`, `?`, `[`, `]`, the word `ALL`, a leading `!`, a `#`, a double quote or a
-control character are refused before a file is written. Commas, colons, equals
-and backslashes in arguments are escaped. The rule targets `(root)` and one
-host, so it cannot be widened to another target or matched by prefix.
-
-Install writes a temp file in the *same* directory, runs `visudo -cf <temp>`,
-and only on exit 0 chmods it and renames it over the target. A visudo failure
-removes the temp file, leaves any previous rule untouched and returns a generic
-reason — visudo's stderr is discarded on purpose because it can echo rule text.
-Uninstall unlinks exactly `roan-elevation`; it never globs or removes other
-files in `sudoers.d`, and is idempotent.
-
-Owner commands (from the repo, with the built `dist/`):
-
-```sh
-cat > /tmp/roan-elevated.json <<'JSON'
-["/usr/bin/systemctl restart roan-daemon"]
-JSON
-sudo node dist/sudo/cli.js install --commands-file /tmp/roan-elevated.json
-node dist/sudo/cli.js status          # {"supported":true,"installed":true,...}
-sudo node dist/sudo/cli.js uninstall  # removes only our file
-```
-
-### polkit (desktop Linux alternative)
-
-`installPolkitRule` writes `/etc/polkit-1/rules.d/50-roan-elevation.rules`, mode
-`0644`:
-
-```js
-polkit.addRule(function(action, subject) {
-    var allowed = [
-        "org.freedesktop.systemd1.manage-units"
-    ];
-    if (allowed.indexOf(action.id) !== -1 && subject.user === "roan") {
-        return polkit.Result.YES;
-    }
-});
-```
-
-The actions come from an injected list and must be dotted action ids;
-`org.freedesktop.policykit.exec` is refused because it runs an arbitrary
-program. Enable it with `sudo node dist/sudo/cli.js install --polkit
---actions-file <file>`; uninstall with `--polkit`.
-
-**What polkit does not cover.** polkit authorizes *actions*, not command lines.
-A rule for `manage-units` lets the agent manage any systemd unit, not just
-`roan-daemon`; the action is the coarsest unit polkit offers. Use it when a
-desktop policy service is already the machine's authority; prefer sudoers when
-"these exact commands" is the requirement.
-
-### Platforms without a mechanism
-
-- **Android** — no sudoers and no polkit inside the app sandbox; root is granted
-  per action through adb/Shizuku, not a drop-in file. Refused with that reason.
-- **macOS** — no `/etc/sudoers.d` model; the single `/etc/sudoers` is edited
-  with `visudo`, which Roan will not rewrite. Refused with that reason.
-- **Windows** — no sudoers; run the agent as a service account with the rights
-  it needs.
-
-`elevationStatus()` returns `{supported, installed, mechanism, commands}` (plus a
-`reason` when unsupported) without reading the rule body; the daemon or UI can
-show it directly. `installed` is one existence check on the documented path.
-
-### Threat model and limits
-
-- A NOPASSWD rule for `/usr/bin/systemctl restart roan-daemon` is still root
-  execution of that binary with those arguments. Do not allowlist a shell,
-  interpreter, editor or anything in a directory the agent user can write: a
-  writable binary turns the rule into arbitrary root. Choose system binaries in
-  root-owned paths.
-- `visudo -cf` checks syntax, not safety. Wildcards are refused because a
-  sudoers wildcard is a pattern; argument matching still has sudoers' own
-  subtleties (a command that accepts an option file can be steered by it).
-- The sudoers file is the authority, not the injected list in the process. The
-  tool also checks the injected list, so removing an entry takes both a rule
-  reinstall and a restart; the status call reports what the caller believes, not
-  what the file says.
-- Nothing here logs the rule body. Errors name the directory and the fix
-  (`run this once as root`), never a command line.
+Recommendation recorded for the owner: stay on option 1 until a concrete
+recurring need names the exact commands, then option 2 for those lines
+only. Nothing here is implemented; choosing an option is the owner's.

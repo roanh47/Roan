@@ -12,8 +12,8 @@ asks that owner; it is never edited by both.
 
 | Seam | Owner | Charter | Files |
 |---|---|---|---|
-| Core | `lead-core` | The chain and the machines: events, order, sync, peers, identity, the daemon that hosts them, env that travels, workspace replication, schedules. | 169 |
-| Tools | `lead-tools` | The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors. | 258 |
+| Core | `lead-core` | The chain and the machines: events, order, sync, peers, identity, the daemon that hosts them, env that travels, workspace replication, schedules. | 167 |
+| Tools | `lead-tools` | The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors. | 247 |
 | App | `lead-app` | Every surface: the web UI, the desktop and Android shells, installers and updates, deep links, mobile integration, the packaging pipeline. | 181 |
 
 ## Contracts
@@ -54,7 +54,7 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/version.ts`
 - `src/daemon/`
 
-### Tools — 52 path rules
+### Tools — 51 path rules
 
 - `src/agent.ts`
 - `src/agent.test.ts`
@@ -82,7 +82,6 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/webhooks/`
 - `src/connectors/`
 - `src/import/`
-- `src/sudo/`
 - `src/codeintel/`
 - `src/voice/`
 - `src/stt/`

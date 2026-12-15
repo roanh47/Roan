@@ -153,7 +153,7 @@ The request kinds (`main.ts`, `onRequest`):
 
 `workspace_list`, `workspace_read`, `workspace_write`, `cron_list`,
 `cron_save`, `regenerate`, `cancel_turn`, `skills_list`, `tools_list`,
-`mcp_list`, `mcp_save`, `mcp_server_save`, `mcp_server_delete`, `tools_state`,
+`mcp_server_save`, `mcp_server_delete`, `tools_state`,
 `tool_rule`, `tool_approve`, `tool_approval_reset`, `providers_list`,
 `provider_save`, `provider_remove`, `provider_pick`, `models_list`,
 `models_search`, `settings_save`, `model_set`, `checkpoints_list`, `export`,
@@ -218,7 +218,7 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 
 Other files in the home, written by the handler that needs them:
 `cron.json` (`cron_save`; also part of the env), `hooks.json` (read at every
-turn), `mcp.json` (`mcp_save`), `providers.json` (`provider_save`/`_remove`/
+turn), `providers.json` (`provider_save`/`_remove`/
 `_pick`), `plugins/<id>/plugin.json`, `exports/` (`export`), and
 `shared-inbox.txt` next to the home (`take_shared`, the Android share slot).
 

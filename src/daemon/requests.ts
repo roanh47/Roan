@@ -59,7 +59,6 @@ import { isConnectionId, loadConnectionToken, removeConnectionToken, saveConnect
 import { authorizeUrl, createPkce, createState, discover, exchangeCode, refreshToken, registerClient, type OAuthClient, type OAuthEndpoints } from "../mcp/oauth.js";
 import { isAuxSlot, withAuxModel } from "./auxiliary.js";
 import { hooksStatus, trustHooks, untrustHooks } from "../hooks/trust.js";
-import { parseMcpConfig } from "./mcp-config.js";
 import { pluginReports } from "../plugins/index.js";
 import { isRole, withRoleModel } from "../providers/roles.js";
 import { McpRuntime } from "./mcp-runtime.js";
@@ -680,52 +679,6 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({
           tools: toolsForTurn().map((tool) => ({ name: tool.name, description: tool.description })),
         });
-        return;
-      }
-      if (kind === "mcp_list") {
-        // The file is what travels. It is parsed and summarised here so
-        // the screen shows real servers and real errors; starting servers
-        // from it is the MCP runtime's job, and `started` stays honest.
-        const file = join(paths.home, "mcp.json");
-        let text = "";
-        try {
-          text = await readFileAsync(file, "utf8");
-        } catch {
-          text = "{\n  \"servers\": {}\n}\n";
-        }
-        const report = parseMcpConfig(text);
-        reply({ path: file, text, started: false, servers: report.servers, errors: report.errors });
-        return;
-      }
-      if (kind === "mcp_save") {
-        const text = typeof data["text"] === "string" ? data["text"] : "";
-        const parsed: unknown = (() => {
-          try {
-            return JSON.parse(text);
-          } catch {
-            return null;
-          }
-        })();
-        if (typeof parsed !== "object" || parsed === null) {
-          reply({ error: "that is not valid JSON" });
-          return;
-        }
-        const report = parseMcpConfig(text);
-        if (report.errors.length > 0) {
-          reply({ error: report.errors.join("; "), errors: report.errors });
-          return;
-        }
-        await writeFileAsync(join(paths.home, "mcp.json"), `${JSON.stringify(parsed, null, 2)}\n`, { mode: 0o600 });
-        if (ctx.session !== null) {
-          const current = ctx.session;
-          void publishEnv({
-            store: current.store,
-            chain: current.identity.chainId,
-            node: current.identity.nodeId,
-            home: paths.home,
-          }).catch(() => undefined);
-        }
-        reply({ ok: true });
         return;
       }
       if (kind === "plugins_list") {

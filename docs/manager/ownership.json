@@ -49,7 +49,6 @@
         "src/webhooks/",
         "src/connectors/",
         "src/import/",
-        "src/sudo/",
         "src/codeintel/",
         "src/voice/",
         "src/stt/",

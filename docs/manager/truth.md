@@ -451,6 +451,26 @@ cheap, else option 1. Not implemented; needs the owner's call.
   non-test modules are the LSP client (frozen, T54), elevated/sudo
   and the voice loop (next commit), and test infrastructure.
 
+- Elevated execution (T27/A27): deleted, not shipped dormant —
+  `src/tools/elevated.ts`, `src/safety/elevation.ts`, `src/sudo/`
+  (installer + CLI) and their tests. A sudo flow is an owner decision;
+  the four options and the recommendation are in `docs/security.md`
+  section 10. Git history keeps the implementation.
+- Voice loop (C19): deleted (`src/voice/loop.ts`, `types.ts`, barrel
+  `index.ts`, tests). Dictation and read-aloud are the live pieces; a
+  hands-free listen→turn→speak loop needs capture/playback and
+  barge-in behaviour only a real device can prove, and unwired loop
+  code rots against the registries it wraps.
+- LSP (T54): kept frozen per owner, now labelled as such in
+  `src/codeintel/lsp.ts`; no caller, do not extend.
+- `mcp.json` dead path removed (T39 remainder): the file was parsed,
+  validated and shown, but its servers never started and it was not in
+  the env sync list despite the screen claiming it travelled. MCP
+  servers are chain config (`mcp_server` events) managed on the Tools
+  and Connections screens; `mcp_list`/`mcp_save` frames, the
+  Capabilities MCP tab and `src/daemon/mcp-config.ts` are deleted.
+  An existing `mcp.json` in a home is left on disk, unread.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).
