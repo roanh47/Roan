@@ -298,7 +298,9 @@ describe("approval cards stay in their conversation", () => {
     expect(container.querySelector(".approval")).toBeNull();
     const badge = query(".rail__approval");
     expect(badge.textContent).toContain("1");
-    expect(badge.getAttribute("aria-label")).toContain("approval waiting");
+    // The badge is visual; the row button carries the words for a screen reader.
+    expect(badge.getAttribute("aria-hidden")).toBe("true");
+    expect(container.textContent).toContain("1 approval waiting in this chat");
 
     // Opening that chat shows the card where it belongs.
     const row = [...container.querySelectorAll<HTMLButtonElement>(".rail__session")].find(

@@ -194,8 +194,10 @@ Rules of this list:
   figure label, meter values clamped, repeated Revoke buttons and
   device live state named in words. Proof:
   `web/src/malformed.dom.test.tsx` (malformed payloads render inert)
-  plus the existing a11y suites. Not pushed; real screen reader
-  unverified.
+  plus the existing a11y suites. Gate on `r9-b`: 450 web tests
+  (427 at round 8, +23: 14 fuzz/chaos, 9 malformed-render/a11y),
+  web build, ownership (808 files), docs check. Not pushed; real
+  screen reader unverified.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
