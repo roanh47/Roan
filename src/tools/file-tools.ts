@@ -84,7 +84,7 @@ export function createFileTools(resolve: ResolvePath): readonly Tool[] {
     name: "glob",
     description:
       "Find files by pattern (`*` within a folder, `**` for any depth), e.g. `src/**/*.test.ts`. " +
-      "Returns one path per line; node_modules and .git are never entered.",
+      "Returns one path per line; node_modules, .git and .gitignore-excluded paths are never entered.",
     parameters: {
       type: "object",
       properties: {
@@ -106,7 +106,7 @@ export function createFileTools(resolve: ResolvePath): readonly Tool[] {
   const grepTool: Tool = {
     name: "grep",
     description:
-      "Search file contents with a regular expression. Returns `path:line: text` per match. " +
+      "Search file contents with a regular expression, honouring .gitignore. Returns `path:line: text` per match. " +
       "Use `include` to limit to a glob (e.g. `*.ts`).",
     parameters: {
       type: "object",
@@ -189,7 +189,7 @@ export function createFileTools(resolve: ResolvePath): readonly Tool[] {
 
   const treeTool: Tool = {
     name: "tree",
-    description: "Show a folder as a tree, skipping node_modules, .git, dist and dotfiles.",
+    description: "Show a folder as a tree, skipping node_modules, .git, dist, dotfiles and .gitignore-excluded paths.",
     parameters: {
       type: "object",
       properties: {
