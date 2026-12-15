@@ -136,9 +136,10 @@ chain, so an unscrubbed error text is the one that can carry
 key-adjacent material.
 
 **Commits.** `.gitignore` covers `node_modules/`, `dist/`, `*.log` and `.env`.
-There is a `.githooks/pre-push` guard for `main`, but no pre-commit secret
-scanner. Protecting a commit from a pasted key is still a review discipline,
-not a mechanism.
+There is a `.githooks/pre-push` guard for `main`, and since round 8 the
+repository secret scan (`npm run scan:secrets`, section 13) runs in CI over
+the tracked tree and all git history, so a pasted key is caught by a
+mechanism, not only by review discipline.
 
 ## 3. The tool policy: allow, ask, deny
 
@@ -366,6 +367,7 @@ also asked on the asking node, where the owner is.
 | hooks trust gate | `src/hooks/trust.ts` | synced `hooks.json` runs only after per-device approval of its exact hash; Settings → Hooks |
 | sandbox wrap (opt-in) | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell`; unsupported host refuses |
 | signed webhooks out | `src/webhooks/dispatch.ts`, `sign.ts` | the `send_webhook` tool (https-only, signed) |
+| inbound webhook trigger | `src/daemon/webhook-inbound.ts` | `POST /webhook`, HMAC + replay guard, off until a secret is set |
 | GitHub connector | `src/connectors/github.ts` | `github_issues` / `github_file` tools |
 | device control between own nodes | `src/sync/device-control.ts`, `src/tools/device-tools.ts` | allowlisted read-only commands under a `device_grant` |
 | health + diagnostics | `src/daemon/health.ts`, `diagnostics.ts` | `doctor`/`health` request, About screen |
@@ -410,7 +412,6 @@ control characters.
 | redaction in front of chain appends | `src/protocol/redact.ts` (`redactDeep`) | audit lines and the GitHub connector only |
 | tree-wide secrets scan | `src/tools/secrets-scan.ts` (`scanForSecrets`) | its own test (the content scan is live) |
 | elevation | — | no tool ships; section 10 lists owner options |
-| inbound webhook trigger | `src/daemon/webhook-inbound.ts` | `POST /webhook`, HMAC + replay guard, off until a secret is set |
 | rotated file logger | — | deleted round 3; `/log` serves stderr from memory |
 
 **Keys in the chain are the design, not a leak** (section 1): the env carries the
@@ -557,7 +558,12 @@ What the loader does enforce today, without new dependencies:
   so a plugin arriving through the synced home cannot quietly add a
   tool or web backend its manifest never mentioned.
 - A plugin may not shadow a core tool, another plugin's tool, or an
-  existing web provider.
+  existing web provider — including by whitespace padding or a case
+  variant (`Web_Search` beside `web_search`), which reads as the same
+  name on an approval card.
+- `plugins/` is not in the env sync list (`src/env/types.ts`), so a home
+  plugin is placed on one device by hand and does not travel; that is
+  what keeps the in-process risk local until the isolation decision.
 - The entry module must live inside the plugin's own folder.
 - The Plugins screen shows each plugin's declared capabilities and
   its load error, so the consent surface is visible in the app.
@@ -681,3 +687,114 @@ tags (`@v4`); pinning them to commit SHAs is possible but the SHAs
 could not be verified from the build machine, so it was not done
 blind. `scripts/check-release.mjs` pins the gate steps by name, so a
 workflow edit that drops one fails `npm run check:release`.
+
+## 14. Threat model (round 9 re-audit)
+
+This section is the current map, after rounds 1–8 added pairing,
+invites with per-device credentials, inbound webhooks, hooks trust,
+connector sign-ins, deep links and the updater. Sections 1–13 describe
+the machinery; this section names who it is defended against, surface
+by surface, and what is honestly not defended. The pen-test suite is
+`src/daemon/security-pentest.test.ts` (21 cases: pairing brute force
+and replay, control origin/host/token variants, relay abuse, webhook
+forgery and replay, plugin escape and shadowing, invite and legacy
+peer authentication), plus the updater transport cases in
+`src/packaging/github-releases.test.ts`.
+
+**Assets.** The chain itself (every conversation, the env snapshot
+with model and connector keys, memory, skills, hooks and policy);
+each device's `secrets/` (node identity and device secret, control
+credential, legacy shared token during migration); the owner's files
+and shell on each device; connector sign-ins (GitHub token, MCP
+tokens and refresh tokens, generation and webhook secrets — all in
+the synced env by design, section 1); and the integrity of the next
+release the updater installs.
+
+**Attackers, in increasing strength.**
+
+1. *A website the owner visits.* Can open WebSockets and POST forms
+   to loopback/tailnet addresses, and can try DNS rebinding. It holds
+   no credential.
+2. *Another OS user or a sandboxed app on the device.* Can reach
+   loopback, cannot read `~/.Roan/secrets/` (0600).
+3. *A tailnet peer that is not a chain member* (a classmate's laptop,
+   a shared tailnet). Can reach the control and peer ports, holds no
+   credential, and may be served the UI page.
+4. *Whoever holds a leaked code or secret* — a pairing code, an
+   invite code, the inbound webhook secret, a `?control=` link.
+5. *A chain member, or a compromised member device.* Holds the whole
+   chain and every synced key by design; can append events every
+   device folds. This is the strongest attacker the design admits,
+   and most residual risk lives here.
+6. *The network between devices* (school Wi-Fi, a hostile hotspot),
+   and *the release host* (GitHub) for updates.
+
+Out of scope, stated plainly: a process running as the owner (it can
+read `secrets/` and the loopback page), a compromised OS, and the
+model provider itself (it sees every prompt by design).
+
+**Surface by surface.**
+
+| Surface | Who can reach it | Mitigation in place | Residual risk |
+| --- | --- | --- | --- |
+| Control socket `/ws` | 1, 2, 3 | Per-device 256-bit credential (`secrets/control-token`, 0600, never synced), constant-time compare over hashes, browser Origin allowlist (shell, loopback, tailnet, `*.ts.net`), loopback/tailnet source only unless the owner opts in, 16 MiB frame cap | Any `*.ts.net` or loopback origin may *attempt*; the token still decides. A `?control=` link leaks the long-lived token into history — pairing is the preferred path. Same-user processes are out of scope |
+| Page + `/log` + `/healthz` | 1, 2, 3 | Credential injected only on loopback requests whose Host names this device (DNS-rebinding gate); `/log` loopback-with-Host or credential; `/healthz` answers `{ok, ui}` only; static files realpath-confined to `web/dist` | A tailnet browser gets the page (no token); UI code is not secret. `*.localhost` Host names are treated as this device, as resolvers treat them |
+| Pairing `POST /pair` | 1, 3, 4 | 80-bit one-time code, SHA-256 at rest in memory only, 5-minute life, one outstanding code, burns after 10 failures from anywhere, 5 failures per source per 5 minutes, origin-checked, 4 KiB body cap with early 413, `no-store`, code and token never logged | A hostile tailnet page can burn a live code with failed guesses (denial, not entry). Whoever redeems first wins the token; the code is a bearer secret for its 5 minutes |
+| Peer sync `/peer` | 3, 4, 5 | Per-device secret checked against its chain-registered hash (`secretMatchesHash`), revocation beats every credential, one-time invites (144-bit secret, hash only in the chain, 15-minute life, single use, revoke/expiry folded by every peer), invite guessing rate-limited per source, 64-connection cap counted before auth | Legacy shared-token migration window: a known node that has not registered its own secret can still enter with the old shared token (now compared in constant time); the window closes per device as registrations sync. Simultaneous redemption of one invite on two peers is a race the fold resolves after the fact. Revocation cannot unshare history a device already holds |
+| Relay `run_on_node` + device control | 5 | Delegable-tool allowlist, sender bound to `event.node`, result bound to the addressed node, executor re-runs the full guard (policy deny, path rules, dangerous shell, secrets scan, editing rules, rate limit, audit), duplicate requests served once, device commands allowlisted with fixed argv behind a chain grant, `device_result` answers bound to their event sender (round 9) | A member can ask any device to run delegable tools; `ask` becomes `allow` on the executor for ordinary work (owner decision, section 12). Delegations do not expire. A member can also append grants, env and hooks — membership is full trust |
+| Inbound webhook `POST /webhook` | 4, 6 | Off (404) until the owner sets a secret; HMAC-SHA256 over `<timestamp>.<body>`, constant-time digest compare, 5-minute freshness both ways, replay guard plus chain-id dedupe, 64 KiB body cap with early 413, payload fenced as untrusted data in the turn prompt | Whoever holds the secret can start turns with tools under the normal approval rules. The replay guard is in-memory and evicts oldest-first under flood; chain dedupe is the backstop. Reaching the route from the internet needs a tunnel or wider bind the owner arranges |
+| Outbound webhooks | model, via tool | Owner-configured URL only, https (plain http only to loopback when explicitly allowed), credentials in the URL refused, signed with the same HMAC scheme, redirects refused rather than followed | The owner-configured target is trusted; a private https target is the owner's choice. DNS rebinding after resolution is not re-checked (section 12) |
+| Plugins (`<home>/plugins/`) | whoever can write the home | Declared capabilities enforced, unknown capability fails the load, entry realpath-confined to the plugin folder, manifest id must equal the folder, exact, whitespace and case-variant shadowing of core/plugin tools and web providers refused (round 9) | **Not isolation** (section 11, owner decision T66): plugin code runs in-process with daemon rights and can read the home. `plugins/` is not in the env sync list, so a plugin is placed per device by hand today; syncing or sharing plugins before an isolation decision would widen this to every member |
+| Hooks (`hooks.json`) | 5 (synced env) | Per-device trust gate: synced hooks run only after the owner approves the exact file hash on that device; any edit re-asks; approval record in `state/`, never synced; bounded output | An approved hook is a shell command with daemon rights. Approval fatigue is the human residual: the screen shows the commands and hash, but nothing stops an owner approving a hostile edit they did not read |
+| Connector tokens + OAuth | 5, 6 | Tokens in synced env files at 0600, never returned to the app or logged, removal by explicit tombstone; MCP token never sent over plaintext http off loopback and redirects refused; OAuth uses PKCE (S256), a 144-bit single-use `state` forgotten after 10 minutes, loopback redirect | Tokens travel and rest in plaintext in the chain (section 1): a chain copy is as sensitive as every sign-in in it. A token is bound to a connection id, not to the URL it was issued for — a member who edits the URL to another https host receives the token on next connect (section 12) |
+| Invites and join links | 4 | See peer sync; the join code carries hosts, chain id, invite id and secret, expiry and head; joining adopts and parks local state aside (rule 10), legacy connector files parked, not pushed | A leaked invite code is a bearer credential for 15 minutes or until redeemed/revoked. The code names dialable addresses, which is topology disclosure to whoever holds it |
+| Deep links `roan://` | any app or page that can invoke the scheme | Strict parse (three shapes plus join), unknown/repeated parameters refused, id charset and length capped, chat text capped and control characters refused; a chat link fills a **draft**, it does not send; a join link only pre-fills the code, the owner presses Join; single-instance forwarding is loopback plus control credential and the link is never logged | A link can put attacker text in front of the owner as a draft or open a settings page; it cannot run a turn or join a chain by itself. OS scheme-handler behaviour on real devices is unverified |
+| Updater | 6, release host | Tauri updater artifacts verified against the bundled minisign public key before install; the fallback download is https-only (http loopback only, redirect downgrade refused — round 9), byte-capped, digest-checked when the release publishes one, written to a temp file and renamed only after verification | No OS code signing yet (owner decision S08): SmartScreen/Gatekeeper warnings remain. A release with no published digest relies on TLS for the fallback path. Digest/TLS prove GitHub served the bytes, not that they were built from this repository. A real release run is unverified |
+
+**Timing-safe comparison audit (round 9).** Every secret, token and
+code comparison in the daemon now goes through `timingSafeEqual` or a
+hash-then-compare equivalent: control credential and peer/legacy
+tokens hash both sides first (no length or prefix leak), pairing codes
+compare SHA-256 digests and do the same work for malformed codes,
+invite and device secrets compare against stored hashes, webhook
+digests are fixed-length hex compared in constant time. Fixed in this
+round: the legacy shared token was compared with plain equality in
+`peer-authorize.ts`, the mesh harness compared invite secrets plainly,
+and the device-credential self-check compared hashes plainly.
+Content-hash comparisons that remain plain (workspace blobs, env
+snapshots, hooks trust) compare public integrity values, not secrets;
+their timing leaks nothing an attacker does not already hold. The
+OAuth `state` is a map key, not a comparison; at 144 bits with a
+10-minute single-use window it is not guessable by timing or volume.
+
+**Findings fixed in round 9, by severity.**
+
+- *Medium:* `device_result` answers were trusted by the node named in
+  the payload, so any chain member could answer a device command in
+  another device's name with fabricated output. Now bound to the
+  event sender (`deviceResultAnswer` in `src/sync/device-control.ts`).
+- *Low:* legacy shared peer token compared with plain equality
+  (timing); updater fallback accepted plaintext-http downloads and
+  https-to-http redirect downgrades; plugin tools/providers could
+  shadow by case variant (`Web_Search` beside `web_search`).
+- *Informational:* pairing redemption did less work for malformed
+  codes than for well-formed wrong ones; control/peer token compares
+  short-circuited on length. Both now do uniform work.
+
+**Residual risks** are section 12, unchanged in substance: chain
+membership is full trust with no per-device event signing or chain
+token rotation; keys travel and rest in plaintext by design; event
+payloads are not redacted before append; DNS rebinding against
+outbound fetches is judged by spelling, not after resolution;
+delegations do not expire and relayed `ask` becomes `allow`;
+plugins are in-process and elevation does not exist (both owner
+decisions, `docs/decisions.md`).
+
+**Honest unverified.** Nothing in this section was exercised on real
+devices: pairing and control auth on a real tailnet browser/phone,
+invite join over a school network, webhook delivery from a real
+external sender through a tunnel, deep-link delivery by a real OS,
+the updater against a real signed release, and plugin/hook behaviour
+on Android (libnode) are all unproven. The pen tests are in-process
+against the real modules and a real chain store; they prove refusal
+logic, not wire behaviour under a hostile network.

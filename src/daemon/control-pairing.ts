@@ -116,8 +116,10 @@ export class ControlPairing {
       return { ok: false, reason: "expired" };
     }
     const normalized = normalizePairingCode(raw);
-    const matches =
-      normalized !== null && timingSafeEqual(hashCode(normalized), outstanding.hash);
+    // Hash and compare even for a malformed code, so the work done does
+    // not tell a guesser whether the shape was right.
+    const digest = hashCode(normalized ?? "");
+    const matches = normalized !== null && timingSafeEqual(digest, outstanding.hash);
     if (!matches) {
       outstanding.failures += 1;
       this.recordFailure(source, at);

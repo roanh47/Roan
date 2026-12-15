@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { WebSocket } from "ws";
 import { encodeFrame, type Frame } from "./protocol.js";
@@ -23,12 +23,15 @@ export function closeReason(reason: string): string {
   return `${bytes.subarray(0, 117).toString("utf8").replace(/\uFFFD+$/, "")}...`;
 }
 
-/** Constant-time token comparison. Length mismatch is a mismatch. */
+/**
+ * Constant-time token comparison. Both sides are hashed first, so a
+ * wrong-length guess costs the same work as a same-length one and no
+ * prefix or length of the expected token leaks through timing.
+ */
 export function tokenMatches(presented: string | null, expected: string): boolean {
-  if (presented === null) return false;
-  const a = Buffer.from(presented, "utf8");
-  const b = Buffer.from(expected, "utf8");
-  if (a.length !== b.length) return false;
+  if (presented === null || presented.length === 0 || expected.length === 0) return false;
+  const a = createHash("sha256").update(presented, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
   return timingSafeEqual(a, b);
 }
 

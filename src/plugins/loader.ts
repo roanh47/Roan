@@ -40,6 +40,17 @@ function registerToolFor(pluginId: string, tool: Tool): void {
       `plugin "${pluginId}" may not replace the ${owner.source} tool "${name}"; pick a new tool name`,
     );
   }
+  // A case variant ("Web_Search") is a different registry key but the
+  // same name to a model or a person reading an approval card, so it
+  // shadows in every way that matters. Refuse it like the exact name.
+  const variant = toolSurface
+    .all()
+    .find((existing) => existing.name.trim().toLowerCase() === name.toLowerCase() && existing.name.trim() !== name);
+  if (variant !== undefined) {
+    throw new Error(
+      `plugin "${pluginId}" may not register "${name}": it differs from the existing tool "${variant.name.trim()}" only by case; pick a new tool name`,
+    );
+  }
   toolSurface.register(tool, { source: "plugin", set: pluginId });
 }
 
@@ -54,6 +65,14 @@ function registerWebProviderFor(pluginId: string, provider: WebProvider): void {
   if (name.length > 0 && webRegistry.get(name) !== undefined && owner === undefined) {
     throw new Error(
       `plugin "${pluginId}" may not replace the existing web provider "${name}"; pick a new provider name`,
+    );
+  }
+  const variant = webRegistry
+    .list()
+    .find((existing) => existing.name.trim().toLowerCase() === name.toLowerCase() && existing.name.trim() !== name);
+  if (variant !== undefined) {
+    throw new Error(
+      `plugin "${pluginId}" may not register "${name}": it differs from the existing web provider "${variant.name.trim()}" only by case; pick a new provider name`,
     );
   }
   webRegistry.register(provider);

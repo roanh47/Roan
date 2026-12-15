@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { foldDeviceAccess, hashSecret } from "../chain/invites.js";
+import { foldDeviceAccess, hashSecret, secretMatchesHash } from "../chain/invites.js";
 import { foldNodeRoster } from "../chain/nodes.js";
 import type { EventStore } from "../chain/store.js";
 import type { Identity } from "./identity.js";
@@ -32,7 +32,7 @@ export function ensureOwnCredential(
   const access = foldDeviceAccess(events);
   if (access.revokedAtSeq.has(identity.nodeId)) return { identity, changed: false };
   const registered = access.credentials.get(identity.nodeId);
-  if (registered === hashSecret(identity.token)) return { identity, changed: false };
+  if (registered !== undefined && secretMatchesHash(identity.token, registered)) return { identity, changed: false };
 
   const roster = foldNodeRoster(events);
   const known = roster.visible.some((entry) => entry.node === identity.nodeId);

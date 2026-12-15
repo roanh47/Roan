@@ -441,3 +441,39 @@ export async function executeRequest(
 function toFailure(refusal: Refusal): { readonly code: DeviceRefusalCode; readonly reason: string } {
   return { code: refusal.code, reason: refusal.reason };
 }
+
+/** A `device_result` event a waiter may trust, with its answer text. */
+export interface DeviceResultAnswer {
+  readonly node: string;
+  readonly command: string;
+  readonly text: string;
+}
+
+/**
+ * Reads a `device_result` chain event, or null when it may not be
+ * trusted. The payload names the node that ran the command, but a
+ * payload is a claim any chain member can write: only the event's own
+ * sender (`event.node`) is bound to the authenticated peer that
+ * appended it. A result whose payload node is not its sender is a
+ * spoof — one peer answering in another's name — and is refused here,
+ * the same binding the relay applies to delegations and their results.
+ */
+export function deviceResultAnswer(event: Event): DeviceResultAnswer | null {
+  if (event.type !== "device_result") return null;
+  const payload =
+    typeof event.data === "object" && event.data !== null
+      ? (event.data as Record<string, unknown>)
+      : null;
+  if (payload === null) return null;
+  const node = typeof payload["node"] === "string" ? payload["node"] : "";
+  const command = typeof payload["command"] === "string" ? payload["command"] : "";
+  if (node.length === 0 || command.length === 0) return null;
+  if (event.node !== node) return null;
+  const text =
+    payload["accepted"] === true
+      ? typeof payload["output"] === "string"
+        ? payload["output"]
+        : ""
+      : `refused: ${typeof payload["reason"] === "string" ? payload["reason"] : "no reason given"}`;
+  return { node, command, text };
+}

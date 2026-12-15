@@ -1,3 +1,4 @@
+import { deviceResultAnswer } from "../sync/device-control.js";
 import type { Presence } from "../sync/presence.js";
 import type { Logger } from "../sync/types.js";
 import { foldDeviceAccess } from "../chain/invites.js";
@@ -156,18 +157,11 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
         }
       }
       if (chainEvent.type === "device_result") {
-        const payload = chainEvent.data as { node?: unknown; command?: unknown; accepted?: unknown; output?: unknown; reason?: unknown } | null;
-        const node = typeof payload?.node === "string" ? payload.node : "";
-        const command = typeof payload?.command === "string" ? payload.command : "";
-        const resolve = pendingDeviceResults.get(`${node}|${command}`);
-        if (resolve !== undefined) {
-          resolve(
-            payload?.accepted === true
-              ? typeof payload.output === "string"
-                ? payload.output
-                : ""
-              : `refused: ${typeof payload?.reason === "string" ? payload.reason : "no reason given"}`,
-          );
+        // Sender-bound: a peer may not answer in another device's name
+        // by writing that device into the payload (deviceResultAnswer).
+        const answer = deviceResultAnswer(chainEvent);
+        if (answer !== null) {
+          pendingDeviceResults.get(`${answer.node}|${answer.command}`)?.(answer.text);
         }
       }
       if (event.type === "blob") {

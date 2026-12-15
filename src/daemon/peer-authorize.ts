@@ -7,6 +7,7 @@ import {
   secretMatchesHash,
 } from "../chain/invites.js";
 import { foldNodeRoster } from "../chain/nodes.js";
+import { tokenMatches } from "../transport/peer-connection.js";
 import { ACCESS_TYPES, type AuthorizeResult, type InviteSession } from "./invites.js";
 
 /**
@@ -112,7 +113,7 @@ export function authorizePeer(
   if (
     presentedToken !== null &&
     legacy !== undefined &&
-    presentedToken === legacy &&
+    tokenMatches(presentedToken, legacy) &&
     knownNode &&
     (credential === undefined || secretMatchesHash(presentedToken, credential))
   ) {
