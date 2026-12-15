@@ -22,7 +22,14 @@ export interface ParseOptions {
   /** Recompute the snapshot hash and refuse a mismatch. Default true. */
   verifyHash?: boolean;
   maxEntryBytes?: number;
+  /** Whole-snapshot caps; a peer may not fill this disk via the env. */
+  maxEntries?: number;
+  maxTotalBytes?: number;
 }
+
+/** Generous for a real env (skills, memory), finite against a hostile one. */
+export const MAX_ENV_ENTRIES = 20_000;
+export const MAX_ENV_TOTAL_BYTES = 128 * 1024 * 1024;
 
 function asRecord(value: unknown, what: string): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -139,8 +146,17 @@ export function parseEnvSnapshot(value: unknown, options: ParseOptions = {}): En
   const rawEntries = root["entries"];
   if (!Array.isArray(rawEntries)) throw new Error("snapshot.entries must be an array");
 
+  const maxEntries = options.maxEntries ?? MAX_ENV_ENTRIES;
+  if (rawEntries.length > maxEntries) {
+    throw new Error(`snapshot has ${rawEntries.length} entries (limit ${maxEntries})`);
+  }
   const maxEntryBytes = options.maxEntryBytes ?? MAX_ENV_ENTRY_BYTES;
   const entries = rawEntries.map((entry, index) => parseEntry(entry, index, maxEntryBytes));
+  const totalBytes = entries.reduce((sum, entry) => sum + entry.size, 0);
+  const maxTotalBytes = options.maxTotalBytes ?? MAX_ENV_TOTAL_BYTES;
+  if (totalBytes > maxTotalBytes) {
+    throw new Error(`snapshot carries ${totalBytes} bytes (limit ${maxTotalBytes})`);
+  }
 
   const byPath = new Map<string, EnvEntry>();
   for (const entry of entries) {

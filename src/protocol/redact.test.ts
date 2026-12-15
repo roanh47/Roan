@@ -256,3 +256,20 @@ describe("redactUrl", () => {
     assert.equal(redactUrl(once), once);
   });
 });
+
+describe("redact: this project's own credential shapes", () => {
+  it("scrubs control, pair and token query pairs in free text", () => {
+    const line =
+      "open http://100.64.0.2:6769/?control=abcdef0123456789&pair=ABCD-EFGH then ws://x/peer?token=sekritvalue";
+    const out = redact(line, { home: "" });
+    assert.ok(!out.includes("abcdef0123456789"), out);
+    assert.ok(!out.includes("ABCD-EFGH"), out);
+    assert.ok(!out.includes("sekritvalue"), out);
+    assert.ok(out.includes("control=[redacted]"), out);
+  });
+
+  it("scrubs JWTs", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart123";
+    assert.ok(!redact(`auth ${jwt} done`, { home: "" }).includes(jwt));
+  });
+});

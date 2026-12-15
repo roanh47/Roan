@@ -80,6 +80,23 @@ Rules of this list:
   conflict semantics), 251 web, web build, ownership check (616 files).
   One source test (C41 rewind workspace restore) flaked once under parallel
   load and passed on rerun alone and in the full source suite. Not pushed.
+- Round 5 batch D on `r5-d` (2026-12-15, security re-audit): DNS-rebinding
+  Host gate on credential injection and `/log`, origin scheme check,
+  `/healthz` path leak removed, dist symlink confinement, loose
+  control-token/identity modes tightened on adoption. Proof:
+  `src/daemon/control-http.test.ts`, `control-auth.test.ts`. Payload
+  bounds: control frames 16 MiB, early 413 body cutoffs on `/pair`,
+  `/instance/link`, `/webhook`, 64 peer connections, env snapshot
+  entry/total caps, MCP 4 MiB answers + no redirect + no token over
+  plaintext http off loopback, bounded hook output and pairing map.
+  Relay sender/result binding to `event.node`, comprehensive
+  private-host SSRF spelling for `web_fetch` (`src/protocol/hosts.ts`),
+  plugin id=folder + realpath entry confinement, webhook prompt
+  fence hardening. Log-sink and diagnostics scrubbing via shared
+  `redact` (control/pair/token pairs, JWTs), OpenAI-compat provider
+  error scrub. Residual risks and undecided owner calls recorded in
+  `docs/security.md` section 12. Gate: typecheck, build, 1,483 unit,
+  137 affected source/walking tests, ownership check.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

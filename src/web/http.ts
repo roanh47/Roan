@@ -1,4 +1,5 @@
 import { get as httpsGet } from "node:https";
+import { isPrivateHostname } from "../protocol/hosts.js";
 
 /** How much of a page a provider is allowed to read. */
 export const FETCH_LIMIT_BYTES = 64_000;
@@ -60,14 +61,16 @@ export function assertSafeUrl(raw: unknown): string {
     throw new Error(`not a valid url: ${raw}`);
   }
   if (parsed.protocol !== "https:") throw new Error("only https is fetched");
-  const host = parsed.hostname.toLowerCase();
-  const blocked =
-    host === "localhost" ||
-    host === "0.0.0.0" ||
-    host === "metadata.google.internal" ||
-    /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
-    host.endsWith(".local");
-  if (blocked) throw new Error("private and loopback addresses are not fetched");
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("urls with embedded credentials are not fetched");
+  }
+  // Tailnet, link-local/metadata, ULA and friends count as private:
+  // a model-supplied URL must not reach the owner's own machines.
+  // A public name resolving privately (DNS rebinding) is not caught
+  // by a spelling check; docs/security.md says so.
+  if (isPrivateHostname(parsed.hostname)) {
+    throw new Error("private and loopback addresses are not fetched");
+  }
   return parsed.toString();
 }
 

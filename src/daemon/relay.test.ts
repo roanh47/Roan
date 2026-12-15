@@ -8,7 +8,7 @@ import { EventStore } from "../chain/store.js";
 import { allTools } from "../tools.js";
 import { parsePolicy } from "../tools/policy.js";
 import { createAuditLog, type AuditLog } from "../safety/audit-log.js";
-import { callNode, serveDelegation, type RelayOptions } from "./relay.js";
+import { callNode, delegationFor, serveDelegation, type RelayOptions } from "./relay.js";
 
 /**
  * A relayed call is re-checked on the machine that executes it, through the
@@ -279,6 +279,26 @@ describe("partial mesh", () => {
       store.close();
       await fs.rm(dirA, { recursive: true, force: true });
       await fs.rm(dirC, { recursive: true, force: true });
+    }
+  });
+});
+describe("delegation sender binding", () => {
+  it("a peer may not attribute a delegation to another node", async () => {
+    const h = await harness();
+    try {
+      const event = h.options.store.append("chain-1", {
+        id: randomUUID(),
+        node: "mallory",
+        type: "tool_call",
+        data: {
+          delegated: true, requestId: randomUUID(), from: "origin",
+          target: "executor", tool: "read_file", args: { path: "note.txt" },
+        },
+      });
+      assert.equal(delegationFor(event, "executor"), null);
+      assert.equal(await serveDelegation(h.options, event), false);
+    } finally {
+      await h.cleanup();
     }
   });
 });

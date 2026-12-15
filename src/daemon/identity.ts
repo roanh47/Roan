@@ -72,6 +72,8 @@ export async function loadIdentity(paths: RoanPaths): Promise<Identity | null> {
       throw new Error(`identity file ${paths.identityFile} is missing ${key}`);
     }
   }
+  // Tighten a file an older writer left loose; it carries the peer token.
+  await chmod(paths.identityFile, 0o600).catch(() => undefined);
   return {
     nodeId: p["nodeId"] as string,
     chainId: p["chainId"] as string,

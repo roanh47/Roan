@@ -49,9 +49,10 @@ function isDelegation(data: unknown): DelegationRequest | null {
   const tool = value["tool"];
   const from = value["from"];
   const args = value["args"];
-  if (typeof requestId !== "string" || typeof target !== "string") return null;
-  if (typeof tool !== "string" || typeof from !== "string") return null;
-  if (typeof args !== "object" || args === null) return null;
+  if (typeof requestId !== "string" || requestId.length === 0 || requestId.length > 128) return null;
+  if (typeof target !== "string" || target.length === 0) return null;
+  if (typeof tool !== "string" || typeof from !== "string" || from.length === 0) return null;
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return null;
   return { requestId, from, target, tool, args: args as Record<string, unknown> };
 }
 
@@ -61,6 +62,9 @@ export function delegationFor(event: Event, node: string): DelegationRequest | n
   const request = isDelegation(event.data);
   if (request === null) return null;
   if (request.target !== node || request.from === node) return null;
+  // The claimed sender must be the event's actual sender: a peer may
+  // not attribute a delegation (and its audit trail) to another node.
+  if (event.node !== request.from) return null;
   return request;
 }
 
@@ -249,6 +253,9 @@ export async function callNode(
       if (event.type !== "tool_result") continue;
       const data = event.data as Record<string, unknown> | null;
       if (data === null || data["requestId"] !== requestId) continue;
+      // Only the addressed node's own result counts; another peer that
+      // saw the request id in the chain may not answer in its name.
+      if (event.node !== target) continue;
       const ok = data["ok"] === true;
       const output = typeof data["output"] === "string" ? data["output"] : "";
       if (!ok) throw new Error(`${target} could not run ${tool}: ${output}`);

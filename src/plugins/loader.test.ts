@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -176,6 +176,33 @@ test("an entry that escapes the plugin folder is refused", async () => {
     const report = reports.find((entry) => entry.id === "escape");
     assert.equal(report?.ok, false);
     assert.match(String(report?.error), /escapes its folder/);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("a symlinked entry and a claimed foreign id are refused", async () => {
+  const home = await mkdtemp(join(tmpdir(), "roan-plugin-"));
+  try {
+    const outside = join(home, "outside.js");
+    await writeFile(outside, TOOL_CODE("symlink_tool"));
+    const dir = join(home, "plugins", "linked");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "plugin.json"),
+      JSON.stringify({ id: "linked", entry: "index.js", capabilities: ["tools"] }));
+    await symlink(outside, join(dir, "index.js"));
+    const impostor = join(home, "plugins", "impostor");
+    await mkdir(impostor, { recursive: true });
+    await writeFile(join(impostor, "plugin.json"),
+      JSON.stringify({ id: "linked", entry: "index.js", capabilities: ["tools"] }));
+    await writeFile(join(impostor, "index.js"), TOOL_CODE("impostor_tool"));
+    const reports = await loadHomePlugins(home);
+    const linked = reports.filter((entry) => entry.id === "linked").at(-1);
+    assert.equal(linked?.ok, false);
+    assert.match(String(linked?.error), /symlink/);
+    const fake = reports.filter((entry) => entry.id === "impostor").at(-1);
+    assert.equal(fake?.ok, false);
+    assert.match(String(fake?.error), /must match its folder/);
   } finally {
     await rm(home, { recursive: true, force: true });
   }

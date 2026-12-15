@@ -1,3 +1,5 @@
+import { EventStore } from "../chain/store.js";
+import { redact } from "../protocol/redact.js";
 import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
 import { createDaemonState, dialHosts } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
@@ -77,9 +79,13 @@ async function main(): Promise<void> {
   const logRing: string[] = [];
   let logRingChars = 0;
   const log = (message: string): void => {
-    process.stderr.write(message + "\n");
-    logRing.push(message);
-    logRingChars += message.length + 1;
+    // Scrub at the sink: log lines quote errors, peer close reasons and
+    // paths, and /log serves this ring. Home stays uncollapsed so the
+    // owner can still read where things are.
+    const clean = redact(message, { home: "" });
+    process.stderr.write(clean + "\n");
+    logRing.push(clean);
+    logRingChars += clean.length + 1;
     while (logRingChars > LOG_RING_CHARS && logRing.length > 1) {
       const dropped = logRing.shift() ?? "";
       logRingChars -= dropped.length + 1;

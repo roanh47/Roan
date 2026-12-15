@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import { test } from "node:test";
 
-import { asToolDefs, connectMcpServer, flattenMcpContent, parseRpcBody } from "./client.js";
+import { asToolDefs, assertMcpUrl, connectMcpServer, flattenMcpContent, parseRpcBody } from "./client.js";
 import type { McpServerConfig } from "../chain/gates.js";
 
 test("flatten turns MCP content blocks into one readable text", () => {
@@ -246,4 +246,14 @@ test("a tools-only server gets no resource or prompt tools", async () => {
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("a sign-in token never rides plaintext http off this machine", () => {
+  assert.throws(() => assertMcpUrl("http://example.com/mcp", true), /plain http/);
+  assert.throws(() => assertMcpUrl("http://100.64.0.2/mcp", true), /plain http/);
+  assert.equal(assertMcpUrl("http://127.0.0.1:8080/mcp", true), "http://127.0.0.1:8080/mcp");
+  assert.equal(assertMcpUrl("http://example.com/mcp", false), "http://example.com/mcp");
+  assert.equal(assertMcpUrl("https://example.com/mcp", true), "https://example.com/mcp");
+  assert.throws(() => assertMcpUrl("https://user:pass@example.com/mcp", true), /credentials/);
+  assert.throws(() => assertMcpUrl("file:///etc/passwd", false), /not supported/);
 });

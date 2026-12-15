@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { redact } from "../protocol/redact.js";
 
 /**
  * A redacted snapshot for the "about" pane and bug reports.
@@ -38,7 +39,9 @@ const MAX_NOTE_LENGTH = 300;
 const ELLIPSIS = "\u2026";
 const REDACTED = "[redacted]";
 
-// Local scrub. `src/protocol/redact.ts` exists now; delegating to it is open cleanup.
+// The shared scrubber first (it knows this project's own credential
+// shapes: control/pair/token query pairs, JWTs, provider keys), then
+// the local patterns for looser shapes in a free-text note.
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{4,}/g,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{4,}/g,
@@ -49,7 +52,7 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 ];
 
 function scrubNote(note: string): string {
-  let text = note.trim();
+  let text = redact(note.trim(), { home: "" });
   for (const pattern of SECRET_PATTERNS) text = text.replace(pattern, REDACTED);
   return text.length > MAX_NOTE_LENGTH
     ? `${text.slice(0, MAX_NOTE_LENGTH - ELLIPSIS.length)}${ELLIPSIS}`

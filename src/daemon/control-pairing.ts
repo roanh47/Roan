@@ -138,6 +138,16 @@ export class ControlPairing {
   }
 
   private recordFailure(source: string, at: number): void {
+    // Bound the map: sources are attacker-chosen addresses, and an entry
+    // only matters inside its window. Sweep expired ones when it grows.
+    if (this.failuresBySource.size > 1024) {
+      for (const [key, times] of this.failuresBySource) {
+        if (times.every((when) => at - when >= FAILURE_WINDOW_MS)) {
+          this.failuresBySource.delete(key);
+        }
+      }
+      if (this.failuresBySource.size > 4096) this.failuresBySource.clear();
+    }
     const recent = (this.failuresBySource.get(source) ?? []).filter(
       (when) => at - when < FAILURE_WINDOW_MS,
     );

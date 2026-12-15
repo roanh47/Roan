@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { collectEnvEntries } from "./pack.js";
+import { collectEnvEntries, sha256Hex } from "./pack.js";
+import { parseEnvSnapshot } from "./snapshot.js";
 
 test("the provider key travels in the env snapshot", async () => {
   const home = await mkdtemp(join(tmpdir(), "roan-env-"));
@@ -28,4 +29,24 @@ test("the provider key travels in the env snapshot", async () => {
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("a snapshot over the entry or total-byte cap is refused whole", () => {
+  const entry = (path: string) => ({
+    path, kind: "file", sha256: sha256Hex(Buffer.from("x")), size: 1,
+    encoding: "utf8", content: "x",
+  });
+  const snapshot = {
+    version: 1, chainId: "c", nodeId: "n", createdAt: new Date().toISOString(),
+    hash: "0".repeat(64),
+    entries: [entry("memory/a.md"), entry("memory/b.md"), entry("memory/c.md")],
+  };
+  assert.throws(
+    () => parseEnvSnapshot(snapshot, { verifyHash: false, maxEntries: 2 }),
+    /entries \(limit 2\)/,
+  );
+  assert.throws(
+    () => parseEnvSnapshot(snapshot, { verifyHash: false, maxTotalBytes: 2 }),
+    /bytes \(limit 2\)/,
+  );
 });

@@ -13,7 +13,7 @@
  * console rather than as a JavaScript parse error in the page.
  */
 
-import { createReadStream, readFileSync, statSync } from "node:fs";
+import { createReadStream, readFileSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,8 +126,34 @@ export function isAllowedControlOrigin(origin: string | undefined): boolean {
     return false;
   }
   if (url.protocol === "tauri:" || url.protocol === "ipc:") return true;
-  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  const host = url.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
   if (host === "tauri.localhost" || host === "localhost") return true;
+  if (host.endsWith(".ts.net")) return true;
+  return isLoopbackAddress(host) || isTailnetAddress(host);
+}
+
+/**
+ * Whether the Host header names this device the way the app reaches it:
+ * loopback, localhost, a tailnet address or name, or the shell's host.
+ * This is the DNS-rebinding gate. A page on `evil.example` whose name was
+ * rebound to 127.0.0.1 arrives from a loopback address with a foreign
+ * Host; without this check the daemon would inject the control credential
+ * into that page and the page could simply read and exfiltrate it, even
+ * though its Origin could never open the socket. Anything that hands out
+ * the credential or the log to a loopback caller checks the Host too.
+ */
+export function isAllowedControlHost(hostHeader: string | undefined): boolean {
+  if (hostHeader === undefined || hostHeader.length === 0) return false;
+  let url: URL;
+  try {
+    url = new URL(`http://${hostHeader}`);
+  } catch {
+    return false;
+  }
+  if (url.username !== "" || url.password !== "" || url.pathname !== "/") return false;
+  const host = url.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1").replace(/\.$/, "");
+  if (host === "tauri.localhost" || host === "localhost" || host.endsWith(".localhost")) return true;
   if (host.endsWith(".ts.net")) return true;
   return isLoopbackAddress(host) || isTailnetAddress(host);
 }
@@ -219,7 +245,20 @@ function resolveRequest(
   if (absolute !== root && !absolute.startsWith(root + sep)) {
     return { kind: "refused", reason: "refused: illegal path" };
   }
-  if (isFile(absolute)) return { kind: "file", path: absolute, rel };
+  if (isFile(absolute)) {
+    // A symlink inside the dist must not serve files outside it: the
+    // lexical check above cannot see where a link points.
+    try {
+      const realRoot = realpathSync(root);
+      const real = realpathSync(absolute);
+      if (real !== realRoot && !real.startsWith(realRoot + sep)) {
+        return { kind: "refused", reason: "refused: illegal path" };
+      }
+      return { kind: "file", path: real, rel };
+    } catch {
+      return { kind: "missing" };
+    }
+  }
   // A directory with a trailing slash has already been turned into index.html;
   // a directory without one falls through to the app shell like any other
   // client-side route.
@@ -288,7 +327,7 @@ export function createWebHandler(options: WebHandlerOptions): (req: IncomingMess
       const only = segments.length === 1 ? segments[0] : undefined;
 
       if (only === "healthz") {
-        sendText(res, 200, JSON.stringify({ ok: true, ui: indexExists(), dist: root }) + "\n", "application/json; charset=utf-8");
+        sendText(res, 200, JSON.stringify({ ok: true, ui: indexExists() }) + "\n", "application/json; charset=utf-8");
         return;
       }
 
