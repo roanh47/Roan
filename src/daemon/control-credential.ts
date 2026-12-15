@@ -28,7 +28,7 @@
  * websites, and tailnet peers — who previously had implicit control.
  */
 
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { RoanPaths } from "./paths.js";
@@ -80,12 +80,15 @@ export async function loadOrCreateControlToken(paths: RoanPaths): Promise<string
   return token;
 }
 
-/** Constant-time compare; a length mismatch is a mismatch, not a shortcut. */
+/**
+ * Constant-time compare. Both sides are hashed first, so neither the
+ * length nor any prefix of the expected token leaks through timing: a
+ * wrong-length guess costs the same work as a same-length one.
+ */
 export function controlTokenMatches(presented: string | null | undefined, expected: string): boolean {
   if (typeof presented !== "string" || presented.length === 0 || expected.length === 0) return false;
-  const a = Buffer.from(presented, "utf8");
-  const b = Buffer.from(expected, "utf8");
-  if (a.length !== b.length) return false;
+  const a = createHash("sha256").update(presented, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
   return timingSafeEqual(a, b);
 }
 

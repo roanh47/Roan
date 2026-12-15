@@ -650,6 +650,19 @@ async function discard(path: string): Promise<void> {
 }
 
 /**
+ * Whether a download URL keeps the transport honest: https anywhere,
+ * http only on loopback (a local test server). An installer fetched
+ * over plaintext from the network is whoever answered, digest or not —
+ * and when the release publishes no digest, TLS is the only check.
+ */
+function isSecureDownloadUrl(url: URL): boolean {
+  if (url.protocol === "https:") return true;
+  if (url.protocol !== "http:") return false;
+  const host = url.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1");
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
+/**
  * Download `url` to a temporary file next to `dest`, verify it, then rename.
  *
  * The order is the whole point: the bytes land at `<dest>.part-<random>`, the
@@ -676,8 +689,11 @@ export async function downloadAndVerify(request: DownloadRequest): Promise<Downl
   } catch {
     return { ok: false, reason: `not a valid URL: ${JSON.stringify(request.url)}` };
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return { ok: false, reason: `download url must be http or https, got ${parsed.protocol}` };
+  if (!isSecureDownloadUrl(parsed)) {
+    return {
+      ok: false,
+      reason: `download url must be https (http only on loopback), got ${parsed.protocol}//${parsed.host}`,
+    };
   }
 
   const expected = request.sha256;
@@ -701,6 +717,24 @@ export async function downloadAndVerify(request: DownloadRequest): Promise<Downl
       return { ok: false, reason: `could not download ${parsed.toString()}: ${reasonOf(error)}` };
     }
 
+    // Redirects are followed, so the URL that finally answered is the
+    // one that must still be secure: an https asset URL that redirects
+    // to plaintext http would silently drop the TLS half of the
+    // verification story for a release with no published digest.
+    if (response.url.length > 0) {
+      let final: URL | null = null;
+      try {
+        final = new URL(response.url);
+      } catch {
+        final = null;
+      }
+      if (final === null || !isSecureDownloadUrl(final)) {
+        return {
+          ok: false,
+          reason: `download of ${parsed.toString()} was redirected to an insecure url; refused`,
+        };
+      }
+    }
     if (!response.ok) {
       return { ok: false, reason: `download of ${parsed.toString()} failed: HTTP ${response.status}` };
     }

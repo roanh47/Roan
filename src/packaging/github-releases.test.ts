@@ -641,6 +641,46 @@ describe("downloadAndVerify", () => {
     });
   });
 
+  it("refuses a plaintext http url off loopback, before fetching", async () => {
+    await withTempDir(async (dir) => {
+      let called = 0;
+      const outcome = await downloadAndVerify({
+        fetch: async () => {
+          called += 1;
+          return new Response(EXE_BODY);
+        },
+        url: "http://downloads.example/Roan-0.1.1-x64.msi",
+        dest: join(dir, "Roan-0.1.1-x64.msi"),
+      });
+      assert.equal(outcome.ok, false);
+      if (outcome.ok) return;
+      assert.match(outcome.reason, /must be https/);
+      assert.equal(called, 0);
+      assert.deepEqual(await readdir(dir), []);
+    });
+  });
+
+  it("refuses an https download redirected to plaintext http", async () => {
+    await withTempDir(async (dir) => {
+      const outcome = await downloadAndVerify({
+        fetch: async () => {
+          const response = new Response(EXE_BODY);
+          Object.defineProperty(response, "url", {
+            value: "http://downloads.example/Roan-0.1.1-x64.msi",
+          });
+          return response;
+        },
+        url: `${RELEASE_BASE}/Roan-0.1.1-x64.msi`,
+        dest: join(dir, "Roan-0.1.1-x64.msi"),
+        sha256: EXE_SHA,
+      });
+      assert.equal(outcome.ok, false);
+      if (outcome.ok) return;
+      assert.match(outcome.reason, /redirected to an insecure url/);
+      assert.deepEqual(await readdir(dir), [], "a downgraded download leaves nothing behind");
+    });
+  });
+
   it("refuses a non-https url", async () => {
     await withTempDir(async (dir) => {
       const outcome = await downloadAndVerify({
@@ -651,7 +691,7 @@ describe("downloadAndVerify", () => {
 
       assert.equal(outcome.ok, false);
       if (outcome.ok) return;
-      assert.match(outcome.reason, /must be http or https/);
+      assert.match(outcome.reason, /must be https/);
     });
   });
 });

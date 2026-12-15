@@ -267,6 +267,27 @@ Rules of this list:
   entries refuse. Proof: `src/daemon/backup-drills.test.ts` (21).
   Unverified: restore on Windows with the db open, real-device
   legacy upgrade, very large chain probe-import cost.
+- Round 9 batch E on `r9-e` (2026-12-15, security): threat model
+  rewritten as `docs/security.md` section 14 (assets, six attacker
+  classes, surface-by-surface mitigations for pairing, control token,
+  peer sync/invites, relay/device control, webhooks in/out, plugins,
+  hooks, connector tokens/OAuth, deep links, updater; residual risks
+  and honest unverified), stale rows fixed (inbound webhook is wired;
+  commit secret scan exists; plugins do not sync). Pen-test suite
+  `src/daemon/security-pentest.test.ts` (21 cases) plus 2 updater
+  transport cases. Findings fixed with regression tests: medium —
+  `device_result` answers were trusted by payload node, now bound to
+  the event sender (`deviceResultAnswer`); low — legacy shared peer
+  token compared with plain equality (now constant-time, as are all
+  secret/token/code compares; control/peer compares hash both sides,
+  malformed pairing codes do uniform work), updater fallback accepted
+  plaintext-http downloads and https-to-http redirect downgrades (now
+  https-only, http loopback only), plugin tools/providers could shadow
+  by case variant (now refused like exact names). Owner decisions
+  (elevated, plugin isolation, default-ask) untouched. Gate:
+  typecheck, build, 1,782 unit, ownership, check:docs, scan:secrets
+  clean. Not pushed. Unverified: real devices/tailnet/school network,
+  real webhook sender, real OS deep links, real signed release.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

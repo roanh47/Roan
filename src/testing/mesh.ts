@@ -30,6 +30,7 @@ import { EventStore, type Event as ChainEvent, type EventType } from "../chain/s
 import { decodeJoinCode, encodeJoinCode } from "../daemon/control-protocol.js";
 import { ChainNodeStore } from "../daemon/peer-store.js";
 import { callNode, serveDelegation, type RelayOptions } from "../daemon/relay.js";
+import { tokenMatches } from "../transport/peer-connection.js";
 import type { Event as ProtocolEvent } from "../protocol/types.js";
 import { replicate, type ReplicationSession } from "../sync/replicate.js";
 import { sameEvents } from "../sync/order.js";
@@ -430,7 +431,7 @@ export class Mesh {
       throw new Error(`invite names chain ${decoded.chain}, not ${SIM_CHAIN}`);
     }
     if (Date.now() >= decoded.expiresAt) throw new Error("invite has expired");
-    if (this.invites.get(decoded.inviteId) !== decoded.inviteSecret) {
+    if (!tokenMatches(decoded.inviteSecret, this.invites.get(decoded.inviteId) ?? "")) {
       throw new Error("invite is unknown, revoked, or already used");
     }
     this.invites.delete(decoded.inviteId);
