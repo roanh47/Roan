@@ -54,4 +54,12 @@ test("read_file extracts PDF text and renders notebooks instead of binary/JSON",
   const ctx = { cwd: dir };
   assert.equal(await readFile.run({ path: "doc.pdf" }, ctx), "from the pdf");
   assert.equal(await readFile.run({ path: "lab.ipynb" }, ctx), "# Notes");
+  // Oversized PDFs/notebooks are refused by size before being read whole.
+  const { truncate } = await import("node:fs/promises");
+  await write(path.join(dir, "huge.pdf"), "%PDF-1.7");
+  await truncate(path.join(dir, "huge.pdf"), 33 * 1024 * 1024);
+  await assert.rejects(readFile.run({ path: "huge.pdf" }, ctx), /too large to read/);
+  await write(path.join(dir, "huge.ipynb"), "{}");
+  await truncate(path.join(dir, "huge.ipynb"), 17 * 1024 * 1024);
+  await assert.rejects(readFile.run({ path: "huge.ipynb" }, ctx), /too large to read/);
 });

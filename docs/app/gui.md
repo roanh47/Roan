@@ -110,7 +110,9 @@ plan-mode toggle, and send.
   file before send. A PDF attaches as its extracted text (plain and
   FlateDecode content streams; a scanned or encrypted PDF is refused by
   name, since it holds no readable text), and a Jupyter notebook attaches
-  as its rendered cells and outputs. A binary, an oversized file or a
+  as its rendered cells and plain-text outputs (rich HTML/script outputs
+  are dropped, never rendered; an oversized notebook truncates with a
+  marker instead of refusing). A binary, an oversized file or a
   photo this device cannot decode is refused with the reason on screen,
   never silently. `read_file` reads PDFs and notebooks the same way. Workspace files still attach as `@path` mentions (`@node:path`
   for another node's file), expanded by the daemon.
