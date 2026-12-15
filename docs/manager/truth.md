@@ -168,6 +168,22 @@ Rules of this list:
   Tailscale/school network, native shells, live model/providers,
   npm audit on GitHub CI (endpoint blocked on the build machine),
   Rust crate license/advisory gate, action SHA pinning.
+- Round 9 batch B on `r9-b` (2026-12-15, UI fuzz/chaos + a11y
+  semantics): seeded frame-sequence fuzzing of the web store and pure
+  folds (`web/src/chaos-fuzz.test.ts`, hand-rolled mulberry32, no new
+  dependency) plus malformed-payload hardening — `parseFrame` now
+  validates every nested state field (invite status/createdBy,
+  revoked names, node host/port, session title/messages, sync-test
+  probe/nodes/pending were cast-trusted and object-typed values
+  crashed React as children; a null sync probe crashed DevicesPage),
+  rejects negative/fractional seq and infinite stamps, dedupes ids,
+  and bounds display strings, queue/ask/stream accumulation; chain
+  switches clear the old chain's sessions/strips; reply `error`
+  objects are normalised centrally; tailnet/doctor/update replies
+  are validated, sign-in/auth URLs must be http(s); the session-tree
+  fold is iterative (a 20k-deep branch chain overflowed the stack).
+  A11y semantics fixes and counts are recorded with the batch's final
+  commit below. Not pushed; real screen reader unverified.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

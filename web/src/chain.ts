@@ -453,23 +453,143 @@ const OPEN = 1;
 const DEFAULT_BACKOFF: { minMs: number; maxMs: number } = { minMs: 400, maxMs: 8_000 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Bounds for daemon payloads (round 9 fuzz/chaos). The daemon is this
+ * device's own, but a frame is still untrusted input to the renderer:
+ * a wrong-typed nested field used to reach React as a child and crash
+ * the whole app (an invite `status` object, a session `title` object,
+ * a null sync-test probe), and unbounded strings/arrays could grow the
+ * snapshot without limit. Identity fields are rejected when oversized
+ * (clipping an id would corrupt it); display strings are clipped;
+ * counts must be finite non-negative integers. Caps are generous —
+ * far above anything the daemon legitimately sends.
+ */
+const MAX_ID_CHARS = 512;
+const MAX_TITLE_CHARS = 500;
+const MAX_NAME_CHARS = 200;
+const MAX_DISPLAY_CHARS = 2_000;
+const MAX_QUESTION_CHARS = 4_000;
+const MAX_OPTION_CHARS = 500;
+const MAX_OPTIONS = 20;
+const MAX_QUEUE_ITEMS = 100;
+const MAX_LIST_ENTRIES = 10_000;
+const MAX_STREAM_FRAME_CHARS = 65_536;
+/** The live stream copy never grows past this; the durable event replaces it. */
+export const MAX_STREAM_CHARS = 1_000_000;
+
+function isId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_ID_CHARS;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isStamp(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function clip(value: string, max: number): string {
+  return value.length > max ? value.slice(0, max) : value;
+}
+
+/** A display string: the value clipped, or the fallback when not a string. */
+function display(value: unknown, max: number, fallback = ""): string {
+  return typeof value === "string" ? clip(value, max) : fallback;
+}
+
+/** First occurrence wins; later duplicates of an id are dropped. */
+function dedupeBy<T>(entries: readonly T[], key: (entry: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const entry of entries) {
+    const id = key(entry);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(entry);
+  }
+  return out;
 }
 
 function isChainEvent(value: unknown): value is ChainEvent {
   if (!isRecord(value)) return false;
   return (
     value.v === 1 &&
-    typeof value.chain === "string" &&
-    typeof value.seq === "number" &&
-    Number.isFinite(value.seq) &&
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    typeof value.node === "string" &&
-    typeof value.ts === "number" &&
+    isId(value.chain) &&
+    isCount(value.seq) &&
+    isId(value.id) &&
+    isId(value.node) &&
+    isStamp(value.ts) &&
     typeof value.type === "string" &&
-    value.type.length > 0
+    value.type.length > 0 &&
+    value.type.length <= 128
   );
+}
+
+function parseSessionSummary(value: unknown): SessionSummary | null {
+  if (!isRecord(value) || !isId(value.id)) return null;
+  const title = display(value.title, MAX_TITLE_CHARS).trim();
+  const branchOf =
+    isRecord(value.branchOf) && isId(value.branchOf.session) && isCount(value.branchOf.seq)
+      ? { session: value.branchOf.session, seq: value.branchOf.seq }
+      : undefined;
+  return {
+    id: value.id,
+    // An empty title would leave the rail row with no accessible name.
+    title: title.length > 0 ? title : "Untitled chat",
+    messages: isCount(value.messages) ? value.messages : 0,
+    ...(value.ephemeral === true ? { ephemeral: true } : {}),
+    ...(value.pinned === true ? { pinned: true } : {}),
+    ...(branchOf === undefined ? {} : { branchOf }),
+  };
+}
+
+function parseSessionList(value: unknown): SessionSummary[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const parsed: SessionSummary[] = [];
+  for (const entry of value.slice(0, MAX_LIST_ENTRIES)) {
+    const session = parseSessionSummary(entry);
+    if (session !== null) parsed.push(session);
+  }
+  return dedupeBy(parsed, (session) => session.id);
+}
+
+const INVITE_STATUSES = ["pending", "redeemed", "revoked", "expired"] as const;
+
+function parseSyncTest(value: unknown): SyncTestReport | undefined {
+  if (!isRecord(value) || !isRecord(value.probe)) return undefined;
+  const probe = value.probe;
+  if (!isId(probe.id) || !isCount(probe.seq) || !isStamp(probe.at) || !isId(probe.by)) {
+    return undefined;
+  }
+  const nodes: SyncTestReport["nodes"][number][] = [];
+  if (Array.isArray(value.nodes)) {
+    for (const entry of value.nodes.slice(0, MAX_LIST_ENTRIES)) {
+      if (!isRecord(entry) || !isId(entry.node)) continue;
+      nodes.push({
+        node: entry.node,
+        head: isCount(entry.head) ? entry.head : null,
+        confirmed: entry.confirmed === true,
+        lastSeen: isStamp(entry.lastSeen) ? entry.lastSeen : null,
+        connected: entry.connected === true,
+      });
+    }
+  }
+  const pending = Array.isArray(value.pending)
+    ? dedupeBy(
+        value.pending.filter(isId).slice(0, MAX_LIST_ENTRIES),
+        (entry) => entry,
+      )
+    : [];
+  return {
+    probe: { id: probe.id, seq: probe.seq, at: probe.at, by: probe.by },
+    nodes: dedupeBy(nodes, (entry) => entry.node),
+    pending,
+    ok: value.ok === true,
+  };
 }
 
 /** Parses one raw message into a frame, or null when it is not one we speak. */
@@ -485,15 +605,10 @@ export function parseFrame(raw: unknown): ServerFrame | null {
   if (!isRecord(value) || typeof value.t !== "string") return null;
 
   if (value.t === "hello") {
-    if (value.v !== 1 || typeof value.chain !== "string") return null;
-    if (typeof value.node !== "string" || typeof value.haveSeq !== "number") return null;
-    return {
-      t: "hello",
-      v: 1,
-      chain: value.chain,
-      node: value.node,
-      haveSeq: value.haveSeq,
-    };
+    if (value.v !== 1 || !isId(value.chain) || !isId(value.node) || !isCount(value.haveSeq)) {
+      return null;
+    }
+    return { t: "hello", v: 1, chain: value.chain, node: value.node, haveSeq: value.haveSeq };
   }
 
   if (value.t === "events") {
@@ -507,26 +622,36 @@ export function parseFrame(raw: unknown): ServerFrame | null {
   }
 
   if (value.t === "ask_user") {
-    if (typeof value.id !== "string" || value.id.length === 0) return null;
+    if (!isId(value.id)) return null;
     if (typeof value.question !== "string" || value.question.trim() === "") return null;
-    const options = Array.isArray(value.options)
-      ? value.options.filter((option): option is string => typeof option === "string")
-      : [];
-    return { t: "ask_user", id: value.id, question: value.question, options };
+    const rawOptions = Array.isArray(value.options) ? value.options : [];
+    const options = dedupeBy(
+      rawOptions
+        .filter((option): option is string => typeof option === "string" && option.trim().length > 0)
+        .map((option) => clip(option, MAX_OPTION_CHARS)),
+      (option) => option,
+    ).slice(0, MAX_OPTIONS);
+    return {
+      t: "ask_user",
+      id: value.id,
+      question: clip(value.question, MAX_QUESTION_CHARS),
+      options,
+    };
   }
 
   if (value.t === "jobs_finished") {
     if (!Array.isArray(value.jobs)) return null;
-    const jobs = value.jobs
-      .filter(
-        (job): job is { id: number; command: string; status: string } =>
-          typeof job === "object" &&
-          job !== null &&
-          typeof (job as { id?: unknown }).id === "number" &&
-          typeof (job as { command?: unknown }).command === "string" &&
-          typeof (job as { status?: unknown }).status === "string",
-      )
-      .map((job) => ({ id: job.id, command: job.command, status: job.status }));
+    const jobs: { id: number; command: string; status: string }[] = [];
+    for (const job of value.jobs.slice(0, MAX_LIST_ENTRIES)) {
+      if (!isRecord(job) || !isCount(job.id)) continue;
+      if (typeof job.command !== "string" || typeof job.status !== "string") continue;
+      jobs.push({
+        id: job.id,
+        command: clip(job.command, MAX_TITLE_CHARS),
+        status: clip(job.status, MAX_NAME_CHARS),
+      });
+      if (jobs.length >= MAX_QUEUE_ITEMS) break;
+    }
     // A push with nothing valid to say is a broken frame, not an empty notice.
     if (jobs.length === 0) return null;
     return { t: "jobs_finished", jobs };
@@ -540,23 +665,31 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     return {
       t: "notify",
       kind: value.kind as NotifyFrame["kind"],
-      title: value.title,
-      body: value.body,
-      ...(typeof value.session === "string" && value.session.length > 0
-        ? { session: value.session }
-        : {}),
+      title: clip(value.title, MAX_NAME_CHARS),
+      body: clip(value.body, MAX_DISPLAY_CHARS),
+      ...(isId(value.session) ? { session: value.session } : {}),
     };
   }
 
   if (value.t === "deep_link") {
     if (value.link !== null && typeof value.link !== "string") return null;
-    return { t: "deep_link", link: typeof value.link === "string" ? value.link : null };
+    const link =
+      typeof value.link === "string" && value.link.length <= 8_192 ? value.link : null;
+    return { t: "deep_link", link };
   }
 
   if (value.t === "queue") {
-    if (typeof value.session !== "string") return null;
-    if (!Array.isArray(value.items) || value.items.some((item) => typeof item !== "string")) return null;
-    return { t: "queue", session: value.session, items: value.items as string[] };
+    if (!isId(value.session)) return null;
+    if (!Array.isArray(value.items) || value.items.some((item) => typeof item !== "string")) {
+      return null;
+    }
+    return {
+      t: "queue",
+      session: value.session,
+      items: (value.items as string[])
+        .slice(0, MAX_QUEUE_ITEMS)
+        .map((item) => clip(item, MAX_DISPLAY_CHARS)),
+    };
   }
 
   if (value.t === "stream") {
@@ -564,112 +697,98 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     if (typeof value.text !== "string" || value.text.length === 0) return null;
     return {
       t: "stream",
-      session: typeof value.session === "string" ? value.session : null,
+      session: isId(value.session) ? value.session : null,
       kind: value.kind,
-      text: value.text,
+      text: clip(value.text, MAX_STREAM_FRAME_CHARS),
     };
   }
 
   if (value.t === "reply") {
-    if (typeof value.id !== "string") return null;
+    if (!isId(value.id)) return null;
     return { t: "reply", id: value.id, data: value.data };
   }
 
   if (value.t === "chain") {
-    if (typeof value.chain !== "string" || typeof value.node !== "string") return null;
+    if (!isId(value.chain) || !isId(value.node)) return null;
     return {
       t: "chain",
       chain: value.chain,
       node: value.node,
-      ...(typeof value.invite === "string" ? { invite: value.invite } : {}),
-      ...(typeof value.inviteExpiresAt === "number" ? { inviteExpiresAt: value.inviteExpiresAt } : {}),
+      ...(typeof value.invite === "string" && value.invite.length <= 4_096
+        ? { invite: value.invite }
+        : {}),
+      ...(isStamp(value.inviteExpiresAt) ? { inviteExpiresAt: value.inviteExpiresAt } : {}),
     };
   }
 
   if (value.t === "state") {
     const data = value.data;
     if (!isRecord(data)) return null;
-    const chain = typeof data.chain === "string" ? data.chain : null;
-    const node = typeof data.node === "string" ? data.node : null;
-    const invite = typeof data.invite === "string" ? data.invite : null;
-    const inviteExpiresAt = typeof data.inviteExpiresAt === "number" ? data.inviteExpiresAt : null;
-    const invites = Array.isArray(data.invites)
-      ? data.invites
-          .filter(
-            (entry): entry is InviteSummary =>
-              typeof entry === "object" && entry !== null &&
-              typeof (entry as { id?: unknown }).id === "string" &&
-              typeof (entry as { expiresAt?: unknown }).expiresAt === "number",
-          )
-          .map((entry) => ({
-            id: entry.id,
-            expiresAt: entry.expiresAt,
-            status: entry.status,
-            createdBy: entry.createdBy,
-            redeemedBy: entry.redeemedBy ?? null,
-          }))
-      : undefined;
-    const revokedNodes = Array.isArray(data.revokedNodes)
-      ? data.revokedNodes
-          .filter(
-            (entry): entry is { node: string; name: string } =>
-              typeof entry === "object" && entry !== null &&
-              typeof (entry as { node?: unknown }).node === "string",
-          )
-          .map((entry) => ({ node: entry.node, name: entry.name ?? entry.node }))
-      : undefined;
+    const chain = isId(data.chain) ? data.chain : null;
+    const node = isId(data.node) ? data.node : null;
+    const invite =
+      typeof data.invite === "string" && data.invite.length > 0 && data.invite.length <= 4_096
+        ? data.invite
+        : null;
+    const inviteExpiresAt = isStamp(data.inviteExpiresAt) ? data.inviteExpiresAt : null;
+    let invites: InviteSummary[] | undefined;
+    if (Array.isArray(data.invites)) {
+      const parsed: InviteSummary[] = [];
+      for (const entry of data.invites.slice(0, MAX_LIST_ENTRIES)) {
+        if (!isRecord(entry) || !isId(entry.id) || !isStamp(entry.expiresAt)) continue;
+        parsed.push({
+          id: entry.id,
+          expiresAt: entry.expiresAt,
+          status: INVITE_STATUSES.includes(entry.status as (typeof INVITE_STATUSES)[number])
+            ? (entry.status as InviteSummary["status"])
+            : "expired",
+          createdBy: display(entry.createdBy, MAX_NAME_CHARS),
+          redeemedBy: isId(entry.redeemedBy) ? entry.redeemedBy : null,
+        });
+      }
+      invites = dedupeBy(parsed, (entry) => entry.id);
+    }
+    let revokedNodes: { node: string; name: string }[] | undefined;
+    if (Array.isArray(data.revokedNodes)) {
+      const parsed: { node: string; name: string }[] = [];
+      for (const entry of data.revokedNodes.slice(0, MAX_LIST_ENTRIES)) {
+        if (!isRecord(entry) || !isId(entry.node)) continue;
+        parsed.push({ node: entry.node, name: display(entry.name, MAX_NAME_CHARS, entry.node) });
+      }
+      revokedNodes = dedupeBy(parsed, (entry) => entry.node);
+    }
     const selfRevoked = data.selfRevoked === true;
     const peers = Array.isArray(data.peers)
-      ? data.peers.filter((entry): entry is string => typeof entry === "string")
+      ? dedupeBy(data.peers.filter(isId).slice(0, MAX_LIST_ENTRIES), (entry) => entry)
       : undefined;
-    const nodes = Array.isArray(data.nodes)
-      ? data.nodes
-          .filter(
-            (entry): entry is { node: string; name: string; host: string; port: number } =>
-              typeof entry === "object" &&
-              entry !== null &&
-              typeof (entry as { node?: unknown }).node === "string" &&
-              typeof (entry as { name?: unknown }).name === "string",
-          )
-          .map((entry) => ({
-            node: entry.node,
-            name: entry.name,
-            host: entry.host ?? "",
-            port: entry.port ?? 0,
-            ...(typeof (entry as unknown as { live?: unknown }).live === "boolean"
-              ? { live: (entry as unknown as { live: boolean }).live }
-              : {}),
-            ...(typeof (entry as unknown as { lastSeen?: unknown }).lastSeen === "number"
-              ? { lastSeen: (entry as unknown as { lastSeen: number }).lastSeen }
-              : {}),
-          }))
-      : undefined;
-    const sessions = Array.isArray(data.sessions)
-      ? data.sessions
-          .filter(
-            (s): s is { id: string; title: string; messages: number; ephemeral?: boolean; pinned?: boolean; branchOf?: { session: string; seq: number } } =>
-              typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string",
-          )
-          .map((s) => ({
-            id: s.id,
-            title: s.title,
-            messages: s.messages,
-            ...(s.ephemeral === true ? { ephemeral: true } : {}),
-            ...(s.pinned === true ? { pinned: true } : {}),
-            ...(typeof s.branchOf?.session === "string" && typeof s.branchOf?.seq === "number"
-              ? { branchOf: { session: s.branchOf.session, seq: s.branchOf.seq } }
-              : {}),
-          }))
-      : undefined;
-    const archivedSessions = Array.isArray(data.archivedSessions)
-      ? data.archivedSessions
-          .filter((s): s is { id: string; title: string; messages: number } =>
-            typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string")
-          .map((s) => ({ id: s.id, title: s.title, messages: s.messages }))
-      : undefined;
-    const activeSession = typeof data.activeSession === "string" ? data.activeSession : null;
-    const model = typeof data.model === "string" ? data.model : undefined;
-    const provider = typeof data.provider === "string" ? data.provider : undefined;
+    let nodes: NodeSummary[] | undefined;
+    if (Array.isArray(data.nodes)) {
+      const parsed: NodeSummary[] = [];
+      for (const entry of data.nodes.slice(0, MAX_LIST_ENTRIES)) {
+        if (!isRecord(entry) || !isId(entry.node) || typeof entry.name !== "string") continue;
+        parsed.push({
+          node: entry.node,
+          name: clip(entry.name, MAX_NAME_CHARS),
+          host: display(entry.host, 255),
+          port:
+            isCount(entry.port) && entry.port <= 65_535 ? entry.port : 0,
+          ...(typeof entry.live === "boolean" ? { live: entry.live } : {}),
+          ...(isStamp(entry.lastSeen) ? { lastSeen: entry.lastSeen } : {}),
+        });
+      }
+      nodes = dedupeBy(parsed, (entry) => entry.node);
+    }
+    const sessions = parseSessionList(data.sessions);
+    const archivedSessions = parseSessionList(data.archivedSessions);
+    const activeSession = isId(data.activeSession) ? data.activeSession : null;
+    const model =
+      typeof data.model === "string" && data.model.length > 0
+        ? clip(data.model, 256)
+        : undefined;
+    const provider =
+      typeof data.provider === "string" && data.provider.length > 0
+        ? clip(data.provider, 256)
+        : undefined;
     const modelConfigured = typeof data.modelConfigured === "boolean" ? data.modelConfigured : undefined;
     const setupGuideDismissed =
       typeof data.setupGuideDismissed === "boolean" ? data.setupGuideDismissed : undefined;
@@ -681,67 +800,45 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       data.permissionMode === "ask" || data.permissionMode === "accept-edits" || data.permissionMode === "open"
         ? data.permissionMode
         : undefined;
-    const keybindings =
-      typeof data.keybindings === "object" && data.keybindings !== null
-        ? parseKeybindings(data.keybindings)
-        : undefined;
-    const rawSync = data.sync;
-    const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
-    const syncPeers = Array.isArray(rawPeers)
-      ? rawPeers
-          .filter(
-            (entry): entry is Record<string, unknown> =>
-              typeof entry === "object" && entry !== null && typeof (entry as { node?: unknown }).node === "string",
-          )
-          .map((entry) => ({
-            node: entry["node"] as string,
-            endpoint: typeof entry["endpoint"] === "string" ? entry["endpoint"] : "",
-            direction: entry["direction"] === "inbound" ? ("inbound" as const) : ("outbound" as const),
-            connected: entry["connected"] === true,
-            head: typeof entry["head"] === "number" ? entry["head"] : null,
-            lastSeen: typeof entry["lastSeen"] === "number" ? entry["lastSeen"] : null,
-            status: typeof entry["status"] === "string" ? entry["status"] : "unknown",
-          }))
-      : undefined;
-    const rawGrants = (rawSync as { grants?: unknown } | null)?.grants;
-    const grants = Array.isArray(rawGrants)
-      ? rawGrants
-          .filter(
-            (entry): entry is { node: string; enabled: boolean } =>
-              typeof entry === "object" &&
-              entry !== null &&
-              typeof (entry as { node?: unknown }).node === "string" &&
-              typeof (entry as { enabled?: unknown }).enabled === "boolean",
-          )
-          .map((entry) => ({ node: entry.node, enabled: entry.enabled }))
-      : undefined;
-    const rawTest = (rawSync as { test?: unknown } | null)?.test;
-    const test =
-      typeof rawTest === "object" && rawTest !== null
-        ? {
-            probe: (rawTest as { probe?: unknown }).probe as SyncTestReport["probe"],
-            nodes: Array.isArray((rawTest as { nodes?: unknown }).nodes)
-              ? ((rawTest as { nodes: unknown[] }).nodes as SyncTestReport["nodes"])
-              : [],
-            pending: Array.isArray((rawTest as { pending?: unknown }).pending)
-              ? ((rawTest as { pending: string[] }).pending)
-              : [],
-            ok: (rawTest as { ok?: unknown }).ok === true,
-          }
-        : undefined;
+    const keybindings = isRecord(data.keybindings) ? parseKeybindings(data.keybindings) : undefined;
+    const rawSync = isRecord(data.sync) ? data.sync : null;
+    let syncPeers: SyncPeerLink[] | undefined;
+    if (rawSync !== null && Array.isArray(rawSync.peers)) {
+      const parsed: SyncPeerLink[] = [];
+      for (const entry of rawSync.peers.slice(0, MAX_LIST_ENTRIES)) {
+        if (!isRecord(entry) || !isId(entry.node)) continue;
+        parsed.push({
+          node: entry.node,
+          endpoint: display(entry.endpoint, MAX_TITLE_CHARS),
+          direction: entry.direction === "inbound" ? "inbound" : "outbound",
+          connected: entry.connected === true,
+          head: isCount(entry.head) ? entry.head : null,
+          lastSeen: isStamp(entry.lastSeen) ? entry.lastSeen : null,
+          status: display(entry.status, MAX_NAME_CHARS, "unknown") || "unknown",
+        });
+      }
+      syncPeers = parsed;
+    }
+    let grants: { node: string; enabled: boolean }[] | undefined;
+    if (rawSync !== null && Array.isArray(rawSync.grants)) {
+      const parsed: { node: string; enabled: boolean }[] = [];
+      for (const entry of rawSync.grants.slice(0, MAX_LIST_ENTRIES)) {
+        if (!isRecord(entry) || !isId(entry.node) || typeof entry.enabled !== "boolean") continue;
+        parsed.push({ node: entry.node, enabled: entry.enabled });
+      }
+      grants = dedupeBy(parsed, (entry) => entry.node);
+    }
+    const test = rawSync === null ? undefined : parseSyncTest(rawSync.test);
     const sync =
-      typeof rawSync === "object" && rawSync !== null
-        ? {
-            targetHead:
-              typeof (rawSync as { targetHead?: unknown }).targetHead === "number"
-                ? ((rawSync as { targetHead: number }).targetHead)
-                : null,
-            upToDate: (rawSync as { upToDate?: unknown }).upToDate === true,
+      rawSync === null
+        ? undefined
+        : {
+            targetHead: isCount(rawSync.targetHead) ? rawSync.targetHead : null,
+            upToDate: rawSync.upToDate === true,
             ...(grants === undefined ? {} : { grants }),
             ...(test === undefined ? {} : { test }),
             ...(syncPeers === undefined ? {} : { peers: syncPeers }),
-          }
-        : undefined;
+          };
     return {
       t: "state",
       data: {
@@ -774,13 +871,13 @@ export function parseFrame(raw: unknown): ServerFrame | null {
   if (value.t === "new_session") {
     return {
       t: "new_session",
-      ...(typeof value.session === "string" ? { session: value.session } : {}),
+      ...(isId(value.session) ? { session: value.session } : {}),
     };
   }
 
   if (value.t === "control_error") {
     if (typeof value.message !== "string") return null;
-    return { t: "control_error", message: value.message };
+    return { t: "control_error", message: clip(value.message, MAX_DISPLAY_CHARS) };
   }
 
   return null;
@@ -891,6 +988,23 @@ function defaultSocketFactory(url: string, protocols?: string[]): SocketLike {
   return new Socket(url, protocols) as unknown as SocketLike;
 }
 
+/**
+ * Every panel renders a reply's `error` as text, trusting the cast.
+ * A malformed reply carrying an object there crashed React ("objects
+ * are not valid as a child") wherever it landed, so the one place all
+ * replies pass through normalises it: a string, clipped, or a plain
+ * fallback. Other fields stay the caller's to validate.
+ */
+function sanitizeReply(data: unknown): unknown {
+  if (!isRecord(data) || !("error" in data)) return data;
+  const error = data["error"];
+  if (typeof error === "string") {
+    return error.length > MAX_DISPLAY_CHARS ? { ...data, error: clip(error, MAX_DISPLAY_CHARS) } : data;
+  }
+  if (error === null || error === undefined) return data;
+  return { ...data, error: "the daemon refused" };
+}
+
 export class ChainClient {
   private readonly url: string;
   private readonly node: string;
@@ -913,6 +1027,7 @@ export class ChainClient {
    */
   private queued: ClientFrame[] = [];
 
+  private requestCounter = 0;
   private pendingRequests = new Map<
     string,
     { resolve: (value: unknown) => void; timer: ReturnType<typeof setTimeout> }
@@ -1188,7 +1303,8 @@ export class ChainClient {
    */
   request<T = unknown>(kind: string, data: Record<string, unknown> = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const id = `req-${String(Date.now())}-${String(Math.random()).slice(2, 8)}`;
+      this.requestCounter += 1;
+      const id = `req-${String(Date.now())}-${String(this.requestCounter)}-${String(Math.random()).slice(2, 8)}`;
       const timer = setTimeout(() => {
         this.pendingRequests.delete(id);
         reject(new Error("no answer from the daemon"));
@@ -1367,7 +1483,7 @@ export class ChainClient {
       if (waiter !== undefined) {
         clearTimeout(waiter.timer);
         this.pendingRequests.delete(frame.id);
-        waiter.resolve(frame.data);
+        waiter.resolve(sanitizeReply(frame.data));
       }
       return;
     }
@@ -1422,7 +1538,13 @@ export class ChainClient {
     }
 
     if (frame.t === "deep_link") {
-      for (const listener of this.deepLinkListeners) listener(frame.link);
+      for (const listener of this.deepLinkListeners) {
+        try {
+          listener(frame.link);
+        } catch {
+          // One broken listener must not stop the others or the socket.
+        }
+      }
       return;
     }
 
@@ -1440,10 +1562,13 @@ export class ChainClient {
       const current = this.snapshot.stream;
       const same =
         current !== null && current.kind === frame.kind && (current.session === frame.session || frame.session === null);
+      const joined = same ? current.text + frame.text : frame.text;
       this.update({
-        stream: same
-          ? { session: frame.session ?? current.session, kind: frame.kind, text: current.text + frame.text }
-          : { session: frame.session, kind: frame.kind, text: frame.text },
+        stream: {
+          session: same ? (frame.session ?? current.session) : frame.session,
+          kind: frame.kind,
+          text: joined.length > MAX_STREAM_CHARS ? joined.slice(-MAX_STREAM_CHARS) : joined,
+        },
       });
       return;
     }
@@ -1473,6 +1598,22 @@ export class ChainClient {
         error: null,
         invite: frame.invite ?? null,
         inviteExpiresAt: frame.inviteExpiresAt ?? null,
+        // Nothing from the old chain may render under the new one: its
+        // sessions, roster and in-flight strips belong to that chain.
+        invites: [],
+        revokedNodes: [],
+        selfRevoked: false,
+        sessions: [],
+        archivedSessions: [],
+        activeSession: null,
+        peers: [],
+        nodes: [],
+        sync: undefined,
+        ask: null,
+        jobsFinished: null,
+        notify: null,
+        queued: null,
+        stream: null,
       });
       this.resync();
       return;
@@ -1492,7 +1633,29 @@ export class ChainClient {
         chain: frame.chain,
         peer: frame.node,
         error: null,
-        ...(changed ? { events: this.events, pending: this.pending, lastSeq: 0 } : {}),
+        ...(changed
+          ? {
+              events: this.events,
+              pending: this.pending,
+              lastSeq: 0,
+              invite: null,
+              inviteExpiresAt: null,
+              invites: [],
+              revokedNodes: [],
+              selfRevoked: false,
+              sessions: [],
+              archivedSessions: [],
+              activeSession: null,
+              peers: [],
+              nodes: [],
+              sync: undefined,
+              ask: null,
+              jobsFinished: null,
+              notify: null,
+              queued: null,
+              stream: null,
+            }
+          : {}),
       });
       return;
     }
@@ -1599,7 +1762,7 @@ export class ChainClient {
     this.update({
       events,
       pending: this.pending,
-      lastSeq: last ? last.seq : this.snapshot.lastSeq,
+      lastSeq: last ? Math.max(this.snapshot.lastSeq, last.seq) : this.snapshot.lastSeq,
       // The answer is durable now, so the live copy has nothing left to show.
       ...(settled ? { stream: null } : {}),
     });
@@ -1647,6 +1810,12 @@ export class ChainClient {
   }
 
   private publish(): void {
-    for (const listener of this.listeners) listener();
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // A throwing subscriber must not break frame handling for the rest.
+      }
+    }
   }
 }

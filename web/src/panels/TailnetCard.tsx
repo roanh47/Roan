@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
 import {
+  parseTailnetStatus,
   tailnetChecklist,
   tailnetHeadline,
   type ChecklistStatus,
-  type TailnetReply,
   type TailnetStatus,
 } from "../tailnet.js";
 import { guideOsForPlatform, NO_RELAY_NOTE, OS_GUIDES, SCHOOL_FALLBACKS, type GuideOs } from "../tailnet-guide.js";
@@ -33,14 +33,23 @@ export function TailnetCard({ client }: { client: ChainClient }): ReactElement {
   const check = useCallback((): void => {
     setChecking(true);
     client
-      .request<TailnetReply>("tailnet_status")
+      .request<unknown>("tailnet_status")
       .then((answer) => {
-        if (answer.ok === true && answer.tailnet !== undefined) {
-          setReport(answer.tailnet);
+        const reply =
+          typeof answer === "object" && answer !== null
+            ? (answer as Record<string, unknown>)
+            : {};
+        const report = reply["ok"] === true ? parseTailnetStatus(reply["tailnet"]) : null;
+        if (report !== null) {
+          setReport(report);
           setError(null);
-          setOs((current) => current ?? guideOsForPlatform(answer.tailnet?.platform));
+          setOs((current) => current ?? guideOsForPlatform(report.platform));
         } else {
-          setError(answer.error ?? "the daemon did not answer the tailnet check");
+          setError(
+            typeof reply["error"] === "string"
+              ? reply["error"].slice(0, 500)
+              : "the daemon did not answer the tailnet check",
+          );
         }
       })
       .catch((cause: unknown) =>

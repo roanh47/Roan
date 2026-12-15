@@ -118,20 +118,29 @@ export interface DaemonUpdateReply {
  * stay distinct here too: an unreachable release is never "newest".
  */
 export function parseDaemonUpdateCheck(reply: DaemonUpdateReply): UpdateCheck {
-  const kind = reply.check?.kind;
-  if (kind === "update") {
+  const root =
+    typeof reply === "object" && reply !== null ? (reply as Record<string, unknown>) : {};
+  const check =
+    typeof root["check"] === "object" && root["check"] !== null
+      ? (root["check"] as Record<string, unknown>)
+      : {};
+  const clip = (value: unknown, max: number): string | undefined =>
+    typeof value === "string" && value.length > 0 ? value.slice(0, max) : undefined;
+  if (check["kind"] === "update") {
+    const version = clip(check["latest"], 100);
+    if (version === undefined) {
+      return { status: "unreachable", reason: "the release could not be read" };
+    }
+    const notes = clip(check["notes"], 4_000);
     return {
       status: "available",
-      update: {
-        version: String(reply.check?.latest ?? ""),
-        ...(typeof reply.check?.notes === "string" ? { notes: reply.check.notes } : {}),
-      },
+      update: { version, ...(notes === undefined ? {} : { notes }) },
     };
   }
-  if (kind === "current") return { status: "newest" };
+  if (check["kind"] === "current") return { status: "newest" };
   return {
     status: "unreachable",
-    reason: String(reply.check?.reason ?? "the release could not be read"),
+    reason: clip(check["reason"], 500) ?? "the release could not be read",
   };
 }
 
