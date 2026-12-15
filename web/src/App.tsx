@@ -845,15 +845,17 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         ) : null}
         <SkillProposals
           proposals={skillProposals}
-          onAnswer={(id, approve) => {
-            void client
-              .request<{ ok?: boolean; error?: string }>(approve ? "skill_approve" : "skill_reject", { id })
-              .then((answer) => {
-                if (answer.ok !== true) setNotice(answer.error ?? "could not answer the skill proposal");
-              })
-              .catch((error: unknown) => {
-                setNotice(error instanceof Error ? error.message : "could not answer the skill proposal");
-              });
+          onAnswer={async (id, approve, options) => {
+            const answer = await client.request<{
+              ok?: boolean;
+              error?: string;
+              conflict?: { name: string; description: string; body: string } | null;
+            }>(approve ? "skill_approve" : "skill_reject", { id, ...options });
+            // A conflict is answered on the card itself, with the diff.
+            if (answer.ok !== true && (answer.conflict === undefined || answer.conflict === null)) {
+              setNotice(answer.error ?? "could not answer the skill proposal");
+            }
+            return answer;
           }}
         />
         {side !== null ? (

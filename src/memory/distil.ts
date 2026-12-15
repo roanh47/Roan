@@ -12,10 +12,14 @@
  *
  * Facts are deduplicated on their normalised text — case and whitespace do not
  * make two facts different — both inside one answer and against what the chain
- * already remembers.
+ * already remembers, is waiting to review, or has refused (see `fold.ts`).
+ * Distilled facts are candidates: they wait in the review queue and nothing
+ * here applies them.
  */
 
-import type { Event } from "../protocol/types.js";
+import { MAX_FACT_CHARS, normaliseFact } from "./fold.js";
+
+export { foldFacts, memoryTexts, normaliseFact } from "./fold.js";
 
 /** At most this many facts leave one session. More is a diary, not a memory. */
 export const MEMORY_CAP = 3;
@@ -33,8 +37,9 @@ export interface Conversation {
 }
 
 /**
- * One durable fact and where it came from. This is exactly the payload of a
- * `memory` event: `{ text, source }`.
+ * One durable fact and where it came from. The turn runner wraps it in a
+ * candidate payload (`memoryCandidatePayload` in `fold.ts`); it is not yet
+ * a memory.
  */
 export interface MemoryFact {
   readonly text: string;
@@ -47,14 +52,6 @@ export type DistilModel = (prompt: string) => Promise<string>;
 /** How much of the conversation the prompt may carry. */
 const MAX_MESSAGES = 30;
 const MAX_MESSAGE_CHARS = 1500;
-
-/**
- * The comparison key for a fact: lower-cased, whitespace collapsed to single
- * spaces, trimmed. Two facts with the same key are the same fact.
- */
-export function normaliseFact(text: string): string {
-  return text.replace(/\s+/g, " ").trim().toLowerCase();
-}
 
 /** Strip list markers and a wrapping quote pair; collapse inner whitespace. */
 function cleanFact(value: string): string {
@@ -196,45 +193,11 @@ export async function distilMemories(
 
   for (const text of parseFacts(answer)) {
     const key = normaliseFact(text);
-    if (key.length === 0 || known.has(key)) continue;
+    if (key.length === 0 || text.length > MAX_FACT_CHARS || known.has(key)) continue;
     known.add(key);
     facts.push({ text, source: conversation.session });
     if (facts.length === MEMORY_CAP) break;
   }
 
   return facts;
-}
-
-/**
- * The facts the chain already remembers, oldest first, as plain text. The same
- * fold `foldMemoryMd` uses, without the markdown.
- */
-export function memoryTexts(events: readonly Event[]): string[] {
-  return foldFacts(events).map((fact) => fact.text);
-}
-
-/** Newest text per normalised fact, oldest fact first; shared by the two folds. */
-export function foldFacts(events: readonly Event[]): { text: string; seq: number }[] {
-  const kept = new Map<string, { text: string; seq: number }>();
-
-  for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
-    if (event.type !== "memory") continue;
-    const data: unknown = event.data;
-    if (typeof data !== "object" || data === null) continue;
-    const text = (data as Record<string, unknown>)["text"];
-    if (typeof text !== "string") continue;
-    const clean = text.replace(/\s+/g, " ").trim();
-    const key = normaliseFact(clean);
-    if (key.length === 0) continue;
-    // The owner said this is wrong or no longer true: the fact leaves the
-    // fold. Stating it again later brings it back, like any new fact.
-    if ((data as Record<string, unknown>)["forgotten"] === true) {
-      kept.delete(key);
-      continue;
-    }
-    // The newest event wins the text; the key keeps one fact per thing.
-    kept.set(key, { text: clean, seq: event.seq });
-  }
-
-  return [...kept.values()].sort((a, b) => a.seq - b.seq);
 }

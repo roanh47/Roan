@@ -46,6 +46,13 @@ export interface SkillProposal {
   readonly seq: number;
   /** Seq of the first approval; absent while pending. */
   readonly approvedSeq?: number;
+  /** Session the proposal came from, when the event named one. */
+  readonly source?: string;
+  /** Node that proposed it; provenance, never an address. */
+  readonly node?: string;
+  readonly ts?: number;
+  /** True when approval carried the owner's edited text. */
+  readonly edited?: boolean;
 }
 
 /** The minimum a fold needs; the chain's `Event` satisfies it. */
@@ -53,6 +60,8 @@ export interface ProposalEventLike {
   readonly type: string;
   readonly data: unknown;
   readonly seq?: number;
+  readonly node?: string;
+  readonly ts?: number;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -101,11 +110,20 @@ export function foldSkillProposals(events: readonly ProposalEventLike[]): SkillP
       const previous = byId.get(id);
       const description = nonEmptyString(data["description"])?.slice(0, MAX_DESCRIPTION_CHARS);
 
+      const source = nonEmptyString(data["source"]) ?? previous?.source;
       byId.set(id, {
         id,
         name,
         description: description ?? previous?.description ?? deriveDescription(body),
         body,
+        ...(source === undefined ? {} : { source }),
+        ...(previous?.node !== undefined
+          ? { node: previous.node }
+          : event.node === undefined
+            ? {}
+            : { node: event.node }),
+        ...(previous?.ts !== undefined ? { ts: previous.ts } : event.ts === undefined ? {} : { ts: event.ts }),
+        ...(previous?.edited === true ? { edited: true } : {}),
         // Status is never read from the payload: a proposal event proposes.
         // A reworded proposal the owner once refused is a new question.
         status: previous?.status === "approved" ? "approved" : "pending",
@@ -133,7 +151,22 @@ export function foldSkillProposals(events: readonly ProposalEventLike[]): SkillP
     const previous = byId.get(id);
     if (previous === undefined || previous.status !== "pending") continue;
 
-    byId.set(id, { ...previous, status: "approved", approvedSeq: seqOf(event, 0) });
+    // Approval may carry the owner's edit-before-approve text; that text,
+    // not the agent's draft, is the skill that lands and syncs. An edit
+    // that does not validate is ignored rather than half-applied.
+    const editedName = normaliseSkillName(data["name"]);
+    const editedBody = nonEmptyString(data["body"]);
+    const editedDescription = nonEmptyString(data["description"])?.slice(0, MAX_DESCRIPTION_CHARS);
+    const edited =
+      editedBody !== null && editedBody.length <= MAX_BODY_CHARS
+        ? {
+            name: editedName ?? previous.name,
+            description: editedDescription ?? previous.description,
+            body: editedBody,
+            edited: true as const,
+          }
+        : {};
+    byId.set(id, { ...previous, ...edited, status: "approved", approvedSeq: seqOf(event, 0) });
   }
 
   return [...byId.values()];

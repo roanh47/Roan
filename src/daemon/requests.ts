@@ -26,6 +26,8 @@ import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
 import { handleConnectorFrame } from "./connector-frames.js";
+import { handleMemoryFrame } from "./memory-frames.js";
+import { handleSkillFrame } from "./skill-frames.js";
 import { parkLegacyConnectors } from "./legacy-connectors.js";
 import { parkEnv } from "../env/park.js";
 import { dirname, join, resolve, sep } from "node:path";
@@ -39,7 +41,6 @@ import { normalizeUsage } from "../usage.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { removeNode } from "./membership.js";
 import { parseCommandLine } from "../chain/commands.js";
-import { SKILL_APPROVAL_KIND, SKILL_PROPOSAL_EVENT, SKILL_REJECTION_KIND, foldSkillProposals } from "../skills/fold.js";
 import { installSkill } from "../skills/propose-tool.js";
 import { ProcessRegistry } from "../tools/processes.js";
 import { foldFacts } from "../memory/distil.js";
@@ -421,6 +422,29 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
       });
       if (connectorReply !== null) {
         reply(connectorReply);
+        return;
+      }
+      // Memory review queue and skill proposals/bundles: chain state and
+      // the skills directory, answered by their own frame modules.
+      const reviewReply =
+        (await handleMemoryFrame(kind, data, { ctx, clearPrompts })) ??
+        (await handleSkillFrame(kind, data, {
+          ctx,
+          skills,
+          clearPrompts,
+          publish: () => {
+            if (ctx.session === null) return;
+            const current = ctx.session;
+            void publishEnv({
+              store: current.store,
+              chain: current.identity.chainId,
+              node: current.identity.nodeId,
+              home: paths.home,
+            }).catch(() => undefined);
+          },
+        }));
+      if (reviewReply !== null) {
+        reply(reviewReply);
         return;
       }
       if (kind === "update_check" || kind === "update_download") {
@@ -2284,49 +2308,6 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           autostart: ctx.settings.autostart,
           notificationPrefs: ctx.settings.notificationPrefs,
         });
-        return;
-      }
-      if (kind === "skill_approve" || kind === "skill_reject") {
-        // The owner's answer to a skill the agent proposed. A yes writes the
-        // skill to this device; the env loop carries it to the others.
-        const current = ctx.session;
-        const id = typeof data["id"] === "string" ? data["id"].trim() : "";
-        if (current === null || id.length === 0) {
-          reply({ ok: false, error: "no chain, or no proposal id" });
-          return;
-        }
-        const events = current.store.read(current.identity.chainId, 1, 100_000);
-        const proposal = foldSkillProposals(events).find((entry) => entry.id === id);
-        if (proposal === undefined || proposal.status !== "pending") {
-          reply({ ok: false, error: "that proposal is not waiting for an answer" });
-          return;
-        }
-        const approve = kind === "skill_approve";
-        if (approve) {
-          await installSkill(paths.home, {
-            name: proposal.name,
-            description: proposal.description,
-            body: proposal.body,
-          });
-        }
-        const event = current.store.append(current.identity.chainId, {
-          id: uuid(),
-          node: current.identity.nodeId,
-          type: SKILL_PROPOSAL_EVENT,
-          data: approve
-            ? { kind: SKILL_APPROVAL_KIND, id, status: "approved" }
-            : { kind: SKILL_REJECTION_KIND, id },
-        });
-        ctx.control?.broadcast({ t: "append", event });
-        if (approve) {
-          void publishEnv({
-            store: current.store,
-            chain: current.identity.chainId,
-            node: current.identity.nodeId,
-            home: paths.home,
-          }).catch(() => undefined);
-        }
-        reply({ ok: true, name: proposal.name, saved: approve });
         return;
       }
       if (kind === "command_save" || kind === "command_remove") {

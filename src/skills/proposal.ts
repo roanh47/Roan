@@ -72,6 +72,8 @@ export interface SkillProposalAppend {
     readonly description: string;
     readonly body: string;
     readonly status: "pending";
+    /** Session the proposal came from, for the approval screen. */
+    readonly source?: string;
   };
 }
 
@@ -150,7 +152,9 @@ export async function draftSkillProposal(
 export function proposalEvent(
   draft: SkillDraft,
   id: string = proposalId(draft.name),
+  source?: string,
 ): SkillProposalAppend {
+  const cleanSource = nonEmptyString(source);
   return {
     type: SKILL_PROPOSAL_EVENT,
     data: {
@@ -160,6 +164,7 @@ export function proposalEvent(
       description: draft.description,
       body: draft.body,
       status: "pending",
+      ...(cleanSource === null ? {} : { source: cleanSource }),
     },
   };
 }

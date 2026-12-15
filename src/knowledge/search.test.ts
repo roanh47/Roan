@@ -296,3 +296,25 @@ test("the store index updates incrementally and keeps the newest window", () => 
     store.close();
   }
 });
+
+test("recall never returns pending, rejected or forgotten memory", () => {
+  const event = (seq: number, data: Record<string, unknown>): MemoryEventLike => ({
+    chain: "c",
+    seq,
+    type: "memory",
+    data,
+  });
+  const hits = searchMemoryEvents(
+    [
+      event(1, { kind: "memory_candidate", id: "c1", text: "The zebra server is pending", source: "s1" }),
+      event(2, { kind: "memory_decision", id: "c2", decision: "rejected", text: "The zebra fact was refused" }),
+      event(3, { text: "The zebra fact was forgotten", forgotten: true }),
+      event(4, { kind: "memory_decision", id: "c3", decision: "approved", text: "The zebra server runs Debian" }),
+    ],
+    "zebra",
+  );
+  assert.deepEqual(
+    hits.map((hit) => hit.text),
+    ["The zebra server runs Debian"],
+  );
+});

@@ -203,6 +203,18 @@ That includes the small switches: appearance (theme, text size, accent),
 notification choices and model favorites/recents are settings like any
 other, changed on one device and changed on all of them.
 
+What the agent learns about itself waits for the owner. A fact distilled
+from a finished chat lands in the chain as a memory candidate — synced to
+every device, remembered by none — until the owner approves it on the
+Memory screen, edited if it is nearly right; a rejected wording is not
+proposed again. A proposed skill is the same shape: provenance (the chat
+it came from) on the card, edit-before-approve, and approving over an
+existing skill of the same name is an explicit conflict with a diff,
+never a silent overwrite. Skills export to a portable bundle file and
+import through a checked plan — collisions named, scripts and hooks
+flagged and accepted explicitly, support files never executable, and a
+bundled `hooks.json` never becomes the real one.
+
 What never travels is the syncing mechanism itself: `secrets/` holds this
 device's identity, the peer token and the per-device control credential, and
 `state/` holds this device's copy of the chain. Those are plain files

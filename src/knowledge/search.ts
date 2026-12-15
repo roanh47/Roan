@@ -165,6 +165,11 @@ function firstString(...values: unknown[]): string | undefined {
 function payloadOf(data: unknown): Payload | undefined {
   if (typeof data !== "object" || data === null || Array.isArray(data)) return undefined;
   const record = data as Record<string, unknown>;
+  // A fact still waiting in the review queue, one the owner refused, and one
+  // the owner forgot are not memories recall may hand back. An approved
+  // decision carries the final text and stays searchable.
+  if (record["kind"] === "memory_candidate" || record["forgotten"] === true) return undefined;
+  if (record["kind"] === "memory_decision" && record["decision"] !== "approved") return undefined;
   const raw = record["text"];
   if (typeof raw !== "string") return undefined;
   const text = raw.replace(/\s+/g, " ").trim();
