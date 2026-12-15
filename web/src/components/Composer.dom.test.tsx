@@ -106,3 +106,106 @@ describe("the @file mention menu", () => {
     expect(textarea().value).toBe("read @notes/todo.md ");
   });
 });
+
+describe("attachments: paste, drop, chips and refusals", () => {
+  function pasteFiles(files: File[]): Event {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { files } });
+    return event;
+  }
+
+  it("pastes a text file into a removable chip and sends it inline", async () => {
+    const sent: { text: string; attachments: unknown }[] = [];
+    await act(async () => {
+      root.render(
+        <Composer
+          disabled={false}
+          placeholder="Message Roan"
+          onSend={(text, attachments) => sent.push({ text, attachments })}
+        />,
+      );
+    });
+    const field = textarea();
+    await act(async () => {
+      field.dispatchEvent(pasteFiles([new File(["disk full at 03:12"], "server.log", { type: "text/plain" })]));
+    });
+    expect(container.textContent).toContain("server.log");
+    const remove = [...container.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Remove server.log",
+    );
+    expect(remove).toBeDefined();
+
+    await act(async () => {
+      field.dispatchEvent(pasteFiles([new File(["second file"], "notes.md", { type: "text/markdown" })]));
+    });
+    expect(container.textContent).toContain("notes.md");
+    await act(async () => {
+      remove?.click();
+    });
+    expect(container.textContent).not.toContain("server.log");
+
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(field, "what happened?");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(sent).toEqual([
+      {
+        text: "what happened?",
+        attachments: { images: [], texts: [{ name: "notes.md", content: "second file" }] },
+      },
+    ]);
+    expect(container.textContent).not.toContain("notes.md");
+  });
+
+  it("refuses a PDF, a binary and an undecodable photo with reasons, not silence", async () => {
+    await act(async () => {
+      root.render(<Composer disabled={false} placeholder="Message Roan" onSend={() => undefined} />);
+    });
+    const field = textarea();
+    await act(async () => {
+      field.dispatchEvent(
+        pasteFiles([
+          new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" }),
+          new File(["PK\u0000\u0000binary"], "archive.zip", { type: "application/zip" }),
+          new File(["not really a png"], "broken.png", { type: "image/png" }),
+          new File(["real text"], "ok.txt", { type: "text/plain" }),
+        ]),
+      );
+    });
+    // The good file still attaches; each refusal says why.
+    expect(container.textContent).toContain("ok.txt");
+    expect(container.textContent).toContain("paper.pdf");
+    expect(container.textContent).toMatch(/PDF, which Roan cannot read yet/);
+    expect(container.textContent).toMatch(/archive\.zip.*not a photo or a text-like file/);
+    expect(container.textContent).toMatch(/broken\.png.*could not be read as an image/);
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+  });
+
+  it("drops files onto the composer and caps an oversized text file", async () => {
+    await act(async () => {
+      root.render(<Composer disabled={false} placeholder="Message Roan" onSend={() => undefined} />);
+    });
+    const form = container.querySelector("form");
+    if (form === null) throw new Error("no composer form");
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: {
+        files: [
+          new File(["dropped words"], "dropped.txt", { type: "text/plain" }),
+          new File(["x".repeat(70_000)], "huge.log", { type: "text/plain" }),
+        ],
+        types: ["Files"],
+      },
+    });
+    await act(async () => {
+      form.dispatchEvent(drop);
+    });
+    expect(container.textContent).toContain("dropped.txt");
+    expect(container.textContent).toMatch(/huge\.log.*too large to attach/);
+  });
+});

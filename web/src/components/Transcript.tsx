@@ -7,6 +7,7 @@ import { Markdown } from "./Markdown.js";
 // only decides where the line goes.
 import { normalizeUsage, type TokenUsage } from "../../../src/usage.js";
 import CostBadge from "./CostBadge.js";
+import { imagesOf, textAttachmentsOf } from "../../../src/chain/attachments.js";
 
 interface TranscriptProps {
   events: readonly ChainEvent[];
@@ -46,7 +47,15 @@ type ToolRow = {
 };
 
 type Row =
-  | { kind: "user"; key: string; text: string; seq: number; image?: { mime: string; data: string } }
+  | {
+      kind: "user";
+      key: string;
+      text: string;
+      seq: number;
+      images: { mime: string; data: string }[];
+      /** Names of attached text files; the content rides in the chain. */
+      attachmentNames: string[];
+    }
   | {
       kind: "assistant";
       key: string;
@@ -171,7 +180,7 @@ function markLastAnswer(rows: Row[]): Row[] {
   return rows;
 }
 
-export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
+export function buildRows(events: readonly ChainEvent[], _local: string): Row[] {
   const rows: Row[] = [];
   const open: OpenTool[] = [];
   // Approval cards by request and by tool, so an answer resolves its card
@@ -202,21 +211,15 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
     switch (event.type) {
       case "message": {
         flush();
-        const image =
-          typeof (data as { image?: unknown } | null)?.image === "object" && data !== null
-            ? ((data as { image?: { mime?: unknown; data?: unknown } }).image ?? undefined)
-            : undefined;
         rows.push({
-          kind: event.node === local ? "user" : "user",
+          kind: "user",
           key: event.id,
           seq: event.seq,
           // A slash command is shown as it was typed; the model got the prompt.
           text: isRecord(data) && typeof data["typed"] === "string" ? data["typed"] : textOf(data),
-          ...(image !== undefined &&
-          typeof image.mime === "string" &&
-          typeof image.data === "string"
-            ? { image: { mime: image.mime, data: image.data } }
-            : {}),
+          // Legacy single `image` and multi-photo `images` read the same.
+          images: imagesOf(data),
+          attachmentNames: textAttachmentsOf(data).map((entry) => entry.name),
         });
         break;
       }
@@ -484,9 +487,19 @@ function RowView({
     case "user":
       return (
         <div className="bubble bubble--out">
-          {row.image !== undefined ? (
-            <img className="bubble__photo" src={`data:${row.image.mime};base64,${row.image.data}`} alt="" />
-          ) : null}
+          {row.images.map((entry, index) => (
+            <img
+              className="bubble__photo"
+              key={`photo-${String(index)}`}
+              src={`data:${entry.mime};base64,${entry.data}`}
+              alt=""
+            />
+          ))}
+          {row.attachmentNames.map((name, index) => (
+            <span className="bubble__attachment" key={`file-${String(index)}-${name}`} title={name}>
+              {name}
+            </span>
+          ))}
           {row.text}
           {onEditMessage !== undefined && turn === null ? (
             <button

@@ -25,6 +25,7 @@ import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
 import { dirname, join, resolve } from "node:path";
 import { readSessions } from "../chain/sessions.js";
+import { imagesOf, textAttachmentsOf, type AttachedImage, type TextAttachment } from "../chain/attachments.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { removeNode } from "./membership.js";
 import { parseCommandLine } from "../chain/commands.js";
@@ -462,12 +463,18 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         const current = ctx.session;
         let text = "";
         let fromSession: string | undefined;
+        // The question is asked again whole: its photos and attached files
+        // go with it, or the new answer would be to a different question.
+        let images: AttachedImage[] = [];
+        let attachments: TextAttachment[] = [];
         for (const event of current.store.read(current.identity.chainId, 1, 100_000)) {
           if (event.seq > seq) break;
           if (event.type !== "message") continue;
           const payload = event.data as { text?: unknown; session?: unknown };
           if (typeof payload.text === "string" && payload.text.trim().length > 0) {
             text = payload.text;
+            images = imagesOf(event.data);
+            attachments = textAttachmentsOf(event.data);
             if (typeof payload.session === "string") fromSession = payload.session;
           }
         }
@@ -483,7 +490,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         });
         ctx.control?.broadcast({ t: "append", event: marked });
         reply({ ok: true });
-        void runMessage(text, fromSession);
+        void runMessage(text, fromSession, undefined, images, undefined, attachments);
         return;
       }
       if (kind === "edit_branch") {

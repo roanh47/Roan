@@ -2807,3 +2807,75 @@ pre {
   font-size: 12px;
   text-transform: uppercase;
 }
+
+/* Attached files wait in a tray row above the input: photo thumbnails and
+   named text chips, each removable before send; refusals say why. */
+.composer {
+  flex-wrap: wrap;
+}
+.composer--dragover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(126, 226, 184, 0.18);
+}
+.composer__tray {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 4px;
+}
+.composer__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+.composer__chipname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.composer__chipsize {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+.composer__chip button {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+.composer__attacherrors {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  color: var(--danger, #e88);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.composer__attacherrors p {
+  flex: 1;
+  margin: 0;
+}
+.bubble__attachment {
+  display: inline-block;
+  margin: 0 6px 6px 0;
+  padding: 3px 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

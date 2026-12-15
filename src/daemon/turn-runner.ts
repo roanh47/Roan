@@ -20,8 +20,8 @@ export interface TurnRunnerOptions {
   readonly store: EventStore;
   readonly chain: string;
   readonly node: string;
-  /** An image attached to this turn, base64; rides on the live message only. */
-  readonly image?: { readonly mime: string; readonly data: string };
+  /** Photos attached to this turn, base64; they ride on the live message only. */
+  readonly images?: readonly { readonly mime: string; readonly data: string }[];
   readonly provider: {
     baseUrl: string;
     apiKey: string;
@@ -326,7 +326,7 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
     });
 
     try {
-      await agent.send(userText, options.image);
+      await agent.send(userText, options.images);
     } finally {
       // Also on a failed or cancelled turn: the requests that did reach the
       // model were still billed.

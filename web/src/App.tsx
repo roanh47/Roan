@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
 import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
-import { Composer } from "./components/Composer.js";
+import { Composer, type ComposerAttachments } from "./components/Composer.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
 import { SkillProposals } from "./components/SkillProposals.js";
@@ -203,8 +203,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   /** The sent message being edited; sending branches from just before it. */
   const [editing, setEditing] = useState<{ session: string; seq: number } | null>(null);
 
-  function send(text: string, image?: { mime: string; data: string }): void {
-    if (editing !== null && image === undefined) {
+  function send(text: string, attachments: ComposerAttachments): void {
+    const bare = attachments.images.length === 0 && attachments.texts.length === 0;
+    if (editing !== null && bare) {
       const target = editing;
       setEditing(null);
       void client
@@ -221,7 +222,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       return;
     }
     try {
-      client.sendMessage(text, activeSession, image);
+      client.sendMessage(text, activeSession, attachments);
       setNotice(null);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The message could not be sent.");

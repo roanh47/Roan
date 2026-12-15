@@ -437,7 +437,11 @@ async function main(): Promise<void> {
     onPage: handlers.onPage,
     store: () => ctx.session?.store ?? null,
     state,
-    onMessage: runMessage,
+    // The socket hands over photos and text files; a side question is the
+    // only caller that names a parent, and it never comes through here.
+    onMessage: (text, session, echoId, images, attachments) => {
+      void runMessage(text, session, echoId, images, undefined, attachments);
+    },
     onRequest: handlers.onRequest,
     onRewind: handlers.onRewind,
     onRenameNode: handlers.onRenameNode,

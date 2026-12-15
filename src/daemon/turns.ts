@@ -26,6 +26,14 @@ import { ChainTodoList } from "../chain/todo-list.js";
 import { openSession } from "./session-open.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
 import { resolveMessage } from "../chain/commands.js";
+import {
+  imageEventFields,
+  normalizeImages,
+  normalizeTextAttachments,
+  withTextAttachments,
+  type AttachedImage,
+  type TextAttachment,
+} from "../chain/attachments.js";
 import { expandFileMentions } from "./file-mentions.js";
 import { createSkillProposeTool } from "../skills/propose-tool.js";
 import { searchStoreMemories } from "../knowledge/search.js";
@@ -93,8 +101,9 @@ export interface Turns {
     text: string,
     wanted?: string,
     echoId?: string,
-    image?: { mime: string; data: string },
+    images?: readonly AttachedImage[],
     sideOf?: { session: string; seq: number },
+    attachments?: readonly TextAttachment[],
   ) => Promise<void>;
   resolveSession: (wanted?: string) => string | null;
   startSession: (title?: string, branchOf?: { session: string; seq: number }, ephemeral?: boolean) => string | null;
@@ -708,9 +717,14 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     text: string,
     wanted?: string,
     echoId?: string,
-    image?: { mime: string; data: string },
+    imagesIn?: readonly AttachedImage[],
     sideOf?: { session: string; seq: number },
+    attachmentsIn?: readonly TextAttachment[],
   ): Promise<void> => {
+    // Re-capped here as well as at the socket: regenerate and retry hand
+    // stored attachments back in, and no caller may exceed the caps.
+    const images = normalizeImages(undefined, imagesIn);
+    const attachments = normalizeTextAttachments(attachmentsIn);
     if (!ctx.session) return;
     const current = ctx.session;
     if (echoId !== undefined && echoId.length > 0 && !rememberEchoId(echoId)) {
@@ -726,7 +740,9 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // error: the message waits in order and starts as soon as this turn is
     // done, which is what the queue strip above the composer shows.
     if (ctx.activeTurn !== null) {
-      if (image !== undefined) log("queue: a photo cannot wait in the queue; it was not sent");
+      if (images.length > 0 || attachments.length > 0) {
+        log("queue: attachments cannot wait in the queue; they were not sent");
+      }
       queueFor(sessionId).enqueue(text);
       broadcastQueue(sessionId);
       return;
@@ -765,7 +781,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         text: prompt,
         ...(typed !== undefined ? { typed } : {}),
         session: sessionId,
-        ...(image !== undefined ? { image } : {}),
+        // One photo keeps the legacy `image` field; several ride as
+        // `images`. Text files are stored whole, so they sync and replay.
+        ...imageEventFields(images),
+        ...(attachments.length > 0 ? { attachments } : {}),
         ...(sideOf === undefined ? {} : { sideOf }),
       },
     });
@@ -827,9 +846,14 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // looks at it first. When the slot is empty, or the look fails, the image
     // goes to the main model as before.
     const minisDone = finishedMinisNote(minis.takeFinished());
-    let turnText = [prompt, finished, minisDone].filter((part) => part.length > 0).join("\n\n");
-    let turnImage = image;
-    if (image !== undefined) {
+    // Attached files join the live message after the owner's words; the
+    // stored event carries them separately, and history replay re-joins
+    // them the same way, so this turn and later ones read identically.
+    let turnText = [withTextAttachments(prompt, attachments), finished, minisDone]
+      .filter((part) => part.length > 0)
+      .join("\n\n");
+    let turnImages: readonly AttachedImage[] = images;
+    if (images.length > 0) {
       const vision = await auxProvider("vision");
       if (vision !== null) {
         try {
@@ -839,7 +863,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
                 role: "user",
                 content: [
                   { type: "text", text: describeImagePrompt(prompt) },
-                  { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } },
+                  ...images.map((entry) => ({
+                    type: "image_url" as const,
+                    image_url: { url: `data:${entry.mime};base64,${entry.data}` },
+                  })),
                 ],
               },
             ],
@@ -848,7 +875,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           const description = typeof seen.message.content === "string" ? seen.message.content.trim() : "";
           if (description.length > 0) {
             turnText = withImageDescription(turnText, description, vision.model);
-            turnImage = undefined;
+            turnImages = [];
           }
         } catch (error) {
           log("vision: " + (error instanceof Error ? error.message : String(error)));
@@ -882,7 +909,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       }) ?? ctx.settings.model;
     await runTurn(
       {
-        ...(turnImage !== undefined ? { image: turnImage } : {}),
+        ...(turnImages.length > 0 ? { images: turnImages } : {}),
         signal: controller.signal,
         // The app draws the answer as it arrives; the chain still gets the
         // finished assistant event, so a dropped link loses nothing durable.

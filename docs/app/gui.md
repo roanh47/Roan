@@ -72,10 +72,20 @@ bar.
 
 ## Composer
 
-One rounded bar: textarea, attach (photo, downscaled before it leaves the
-phone; workspace files as `@path` mentions, `@node:path` for another node's
-file), mic for dictation (device speech recognition or the configured speech
-server; unsupported devices say so), plan-mode toggle, and send.
+One rounded bar: textarea, attach, mic for dictation (device speech
+recognition or the configured speech server; unsupported devices say so),
+plan-mode toggle, and send.
+
+- **Attachments**: the plus menu's "Photo or file", paste, and drag-and-drop
+  all take several files at once. Photos are downscaled before they leave
+  the device (at most 4); text-like files (txt, md, code, log, json, csv…)
+  are read whole and carried inline with their name (at most 8, 64k
+  characters each, 192k together), so they sync with the conversation and
+  the model sees them again on later turns. Chips above the input remove a
+  file before send. A PDF, a binary, an oversized file or a photo this
+  device cannot decode is refused with the reason on screen, never
+  silently. Workspace files still attach as `@path` mentions (`@node:path`
+  for another node's file), expanded by the daemon.
 
 - **Enter** sends; **Shift+Enter** inserts a newline; IME composition is
   respected.

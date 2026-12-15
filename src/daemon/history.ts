@@ -1,5 +1,6 @@
 import type { ChatMessage } from "../types.js";
 import type { Event } from "../protocol/types.js";
+import { messageTextWithAttachments } from "../chain/attachments.js";
 
 interface MessageData { text?: unknown }
 interface ToolCallData { name?: unknown; args?: unknown }
@@ -20,7 +21,7 @@ export function historyFromEvents(events: readonly Event[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   for (const e of events) {
     if (e.type === "message") {
-      const text = textOf(e.data);
+      const text = messageTextWithAttachments(textOf(e.data), e.data);
       if (text) out.push({ role: "user", content: text });
     } else if (e.type === "assistant") {
       const text = textOf(e.data);

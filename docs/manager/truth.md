@@ -63,7 +63,8 @@ Rules of this list:
 | C21 | shortcuts overlay | UNPROVEN | `web/src/App.tsx:653,811` | no test |
 | C23 | Thought block end to end | UNPROVEN | `src/daemon/thought.test.ts:41`; `src/daemon/turn-runner.ts:288,320`; `web/src/components/Transcript.tsx:430` | no store/UI proof; Google thought parts unmapped |
 | C28 | regenerate answer | UNPROVEN | `src/daemon/main.ts:1954`; `web/src/App.tsx:377` | no route test |
-| C32 | attached photo reaches the model request | UNPROVEN | `src/agent.ts:244`; `src/daemon/control.ts:325` | no request-body test; Anthropic/Google adapters send `[image]` text (M21) |
+| C32 | attached photo reaches the model request | PROVEN | `tests/walking-attachments.test.ts` (legacy `image` and multi-photo `images` in the stub request body); `src/chain/attachments.ts` | real-device decode/downscale unproven; Anthropic/Google image mapping is M21 |
+| C46 | text-file attachments (paste/drop/picker, chips, refusals) reach the turn and replay | PROVEN | `tests/walking-attachments.test.ts` (content + name in the provider request, stored on the event, present again next turn); `web/src/components/Composer.dom.test.tsx` (paste/drop, PDF/binary/undecodable refusals, chip removal); `src/chain/attachments.test.ts` (caps, classification) | real-browser paste/drop and phone picker unproven; PDF still refused, not parsed |
 | C33 | `@file` mention inserts content | UNPROVEN | `web/src/components/Composer.tsx:290` | mention is literal text only; no parser, no test |
 | C34 | slash commands expanded by the daemon | UNPROVEN | `src/daemon/main.ts:1460`; `src/chain/commands-resolve.test.ts` | no socket e2e |
 | C41 | rewind opens a branch session | UNPROVEN | `src/daemon/main.ts:3441`; `src/chain/sessions.ts:123` | no test of the route |
