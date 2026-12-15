@@ -1521,9 +1521,25 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         const repo = paths.workspace;
         if (kind === "git_status") {
           try {
-            const { gitStatus } = await import("../tools/git.js");
+            const { gitStatus, gitWorkspaceDiff } = await import("../tools/git.js");
             const status = await gitStatus(repo);
-            reply({ ok: true, branch: status.branch, entries: status.entries, workspace: repo });
+            // The diff is the review surface of the Git page; if it fails,
+            // the file list still answers and the page says why no diff.
+            let diff = "";
+            let diffError: string | undefined;
+            try {
+              diff = await gitWorkspaceDiff(repo);
+            } catch (error) {
+              diffError = error instanceof Error ? error.message : String(error);
+            }
+            reply({
+              ok: true,
+              branch: status.branch,
+              entries: status.entries,
+              workspace: repo,
+              diff,
+              ...(diffError === undefined ? {} : { diffError }),
+            });
           } catch (error) {
             reply({ ok: false, error: error instanceof Error ? error.message : String(error), workspace: repo });
           }

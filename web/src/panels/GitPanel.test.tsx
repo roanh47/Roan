@@ -45,7 +45,7 @@ const FILES: GitChangedFile[] = [
 
 function render(
   files: readonly GitChangedFile[],
-  extra: { draft?: string; status?: string; busy?: boolean } = {},
+  extra: { draft?: string; status?: string; busy?: boolean; diff?: string; diffError?: string } = {},
 ): string {
   return renderToStaticMarkup(<GitPanel files={files} onCommit={vi.fn()} {...extra} />);
 }
@@ -123,5 +123,27 @@ describe("GitPanel", () => {
 
     expect(html).toContain("1 staged, 1 unstaged, 1 untracked");
     expect(html).toContain("+2 −1");
+  });
+  it("mounts the unified diff under the changed files (T69)", () => {
+    const diff = [
+      "diff --git a/src/a.ts b/src/a.ts",
+      "--- a/src/a.ts",
+      "+++ b/src/a.ts",
+      "@@ -1 +1 @@",
+      "-old line",
+      "+new line",
+      "",
+    ].join("\n");
+    const html = render(FILES, { diff });
+    expect(html).toContain("Staged and unstaged diff");
+    expect(html).toContain("new line");
+    expect(html).toContain("old line");
+    expect(html).toContain("@@ -1 +1 @@");
+  });
+
+  it("explains an absent diff instead of leaving a silent gap", () => {
+    expect(render(FILES)).toContain("untracked files have none");
+    expect(render(FILES, { diffError: "git failed" })).toContain("No diff shown: git failed");
+    expect(render([])).not.toContain("No diff");
   });
 });

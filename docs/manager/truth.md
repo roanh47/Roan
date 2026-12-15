@@ -287,6 +287,12 @@ evidence until this branch merges and is re-audited:
   id, kind, built-in vs home folder, loaded/failed with the loader error —
   and states plugins run in-process. `web/src/panels/PluginsPanel.tsx` +
   DOM tests. Plugin host isolation (T66) is unchanged.
+- Diff view (T69/S42): `git_status` now also replies with the staged then
+  unstaged unified diff (`gitWorkspaceDiff`, read-only, capped; a diff
+  failure is reported as `diffError` without losing the file list), and
+  the Git page mounts `web/src/components/Diff.tsx` under the changed
+  files. Untracked files have no diff and the panel says so. Daemon tests
+  in `src/tools/git.test.ts`; web tests in GitPanel/GitPage.
 
 ## 2. Superseded documents
 

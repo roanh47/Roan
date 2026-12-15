@@ -10,6 +10,8 @@ interface GitStatusReply {
   branch?: string;
   workspace?: string;
   entries?: readonly { status: string; path: string }[];
+  diff?: string;
+  diffError?: string;
 }
 
 function toChangedFiles(entries: GitStatusReply["entries"]): GitChangedFile[] {
@@ -27,7 +29,7 @@ function toChangedFiles(entries: GitStatusReply["entries"]): GitChangedFile[] {
   });
 }
 
-export function GitPage({ client }: { client: ChainClient }): ReactElement {
+export function GitPage({ client }: { client: Pick<ChainClient, "request"> }): ReactElement {
   const [branch, setBranch] = useState<string>("");
   const [workspace, setWorkspace] = useState<string>("");
   const [files, setFiles] = useState<GitChangedFile[]>([]);
@@ -35,6 +37,8 @@ export function GitPage({ client }: { client: ChainClient }): ReactElement {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [diff, setDiff] = useState("");
+  const [diffError, setDiffError] = useState<string | null>(null);
 
   const load = (): void => {
     client
@@ -48,6 +52,8 @@ export function GitPage({ client }: { client: ChainClient }): ReactElement {
         setBranch(reply.branch ?? "");
         setWorkspace(reply.workspace ?? "");
         setFiles(toChangedFiles(reply.entries));
+        setDiff(reply.diff ?? "");
+        setDiffError(reply.diffError ?? null);
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "git did not answer"));
   };
@@ -83,7 +89,7 @@ export function GitPage({ client }: { client: ChainClient }): ReactElement {
             : "Reading the workspace repository…"}
       </p>
       {error === null ? (
-        <GitPanel files={files} onCommit={commit} status={status} draft={draft} busy={busy} />
+        <GitPanel files={files} onCommit={commit} status={status} draft={draft} busy={busy} diff={diff} diffError={diffError} />
       ) : null}
       <button type="button" className="panel__secondary" onClick={load} disabled={busy}>
         Refresh

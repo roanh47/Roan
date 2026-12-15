@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactElement } from "react";
-import { colors } from "../theme";
+import { colors } from "../theme.js";
 
 export type DiffLineKind = "file" | "hunk" | "add" | "del" | "context";
 

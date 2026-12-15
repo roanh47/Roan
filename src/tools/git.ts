@@ -198,6 +198,24 @@ export async function gitDiff(
 }
 
 /**
+ * The whole working-tree diff a person reviews before committing: staged
+ * changes (index against HEAD) first, then unstaged ones (tree against
+ * index). A file changed in both places appears in both halves, which is
+ * the truth of what a commit would and would not include. Untracked files
+ * have no diff until they are added. Read-only, capped like `gitDiff`.
+ */
+export async function gitWorkspaceDiff(repo: string, maxChars = 40_000): Promise<string> {
+  const cap = positiveInt(maxChars, 40_000, "maxChars");
+  const half = Math.max(1, Math.floor(cap / 2));
+  const [staged, unstaged] = await Promise.all([
+    gitDiff(repo, { staged: true, maxChars: half }),
+    gitDiff(repo, { maxChars: half }),
+  ]);
+  const parts = [staged, unstaged].map((part) => part.trimEnd()).filter((part) => part.length > 0);
+  return parts.length === 0 ? "" : `${parts.join("\n")}\n`;
+}
+
+/**
  * Recent commits, newest first. Each entry has the full hash, the committer date
  * in strict ISO 8601 (`%cI`) and the subject line; records are NUL-separated and
  * fields tab-separated, so subjects containing tabs stay intact.
