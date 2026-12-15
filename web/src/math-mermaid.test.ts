@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { mathText, parseMath } from "./math.js";
-import { parseFlowchart } from "./mermaid.js";
+import { parseFlowchart, parseSequence } from "./mermaid.js";
 import { parseBlocks, parseInline } from "./markdown.js";
 
 describe("math subset (C09)", () => {
@@ -87,6 +87,8 @@ describe("mermaid flowchart subset (C10)", () => {
 
   test("unsupported kinds and directives refuse whole, never half-draw", () => {
     expect(parseFlowchart("sequenceDiagram\nA->>B: hi")).toBeNull();
+    expect(parseSequence("sequenceDiagram\nalt ok\nA->>B: hi\nend")).toBeNull();
+    expect(parseSequence("flowchart TD\nA --> B")).toBeNull();
     expect(parseFlowchart("flowchart TD\nsubgraph one\nA --> B\nend")).toBeNull();
     expect(parseFlowchart("flowchart TD\nA --> B\nstyle A fill:#f00")).toBeNull();
     expect(parseFlowchart("not a diagram")).toBeNull();
@@ -97,5 +99,30 @@ describe("mermaid flowchart subset (C10)", () => {
     const lines = ["flowchart TD"];
     for (let i = 0; i < 80; i++) lines.push(`N${String(i)} --> N${String(i + 1)}`);
     expect(parseFlowchart(lines.join("\n"))).toBeNull();
+  });
+});
+
+describe("sequence subset (C10)", () => {
+  test("participants, dashed replies, self-messages and notes parse in order", () => {
+    const diagram = parseSequence(
+      [
+        "sequenceDiagram",
+        "participant U as User",
+        "U->>App: open",
+        "App->>App: think",
+        "App-->>U: shown",
+        "Note over U: waiting",
+      ].join("\n"),
+    );
+    expect(diagram?.actors).toEqual([
+      { id: "U", label: "User" },
+      { id: "App", label: "App" },
+    ]);
+    expect(diagram?.steps.map((step) => [step.kind, step.label, step.dashed])).toEqual([
+      ["message", "open", false],
+      ["message", "think", false],
+      ["message", "shown", true],
+      ["note", "waiting", false],
+    ]);
   });
 });

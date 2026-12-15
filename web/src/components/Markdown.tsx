@@ -1,12 +1,12 @@
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { parseBlocks, parseInline } from "../markdown.js";
-import { MathSpan, MermaidDiagram } from "./Diagram.js";
-import { parseFlowchart } from "../mermaid.js";
+import { MathSpan, MermaidDiagram, SequenceDiagramView } from "./Diagram.js";
+import { parseFlowchart, parseSequence } from "../mermaid.js";
 import { MAX_ARTIFACT_CHARS, artifactDocument, artifactKind } from "../artifact.js";
 
 function parseFlowchartKind(source: string): boolean {
-  return parseFlowchart(source) !== null;
+  return parseFlowchart(source) !== null || parseSequence(source) !== null;
 }
 
 /**
@@ -119,7 +119,12 @@ function renderBlock(block: ParsedBlock, key: number): ReactNode {
   switch (block.kind) {
     case "code": {
       if (block.lang.toLowerCase() === "mermaid") {
-        const diagram = <MermaidDiagram source={block.text} key={key} />;
+        const diagram =
+          parseSequence(block.text) !== null ? (
+            <SequenceDiagramView source={block.text} key={key} />
+          ) : (
+            <MermaidDiagram source={block.text} key={key} />
+          );
         // Unsupported diagram kinds keep their source, labelled honestly.
         if (parseFlowchartKind(block.text)) return diagram;
         return (

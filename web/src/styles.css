@@ -657,6 +657,12 @@ pre {
   stroke-width: 1.5;
 }
 
+.md__diagram-note {
+  fill: var(--sunken);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
 .md__diagram-edge {
   stroke: var(--muted);
   stroke-width: 1.5;
