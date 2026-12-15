@@ -123,6 +123,7 @@ describe("anthropic prompt caching", () => {
       { type: "message_start", message: { usage: { input_tokens: 10, output_tokens: 1 } } },
       { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hi" } },
       { type: "message_delta", usage: { output_tokens: 3 } },
+      { type: "message_stop" },
     ]);
     const adapter = createAnthropicAdapter(CFG);
     const response = await adapter.send([{ role: "user", content: "hi" }]);

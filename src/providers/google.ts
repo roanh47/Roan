@@ -22,6 +22,14 @@ import { effortParams } from "./effort.js";
 import { parseImageUrl } from "./image-part.js";
 import { findModel } from "./lookup.js";
 import { isAbortError, providerFailure, providerUnreachable } from "./retry.js";
+import {
+  MAX_TOOL_CALLS,
+  asTokenCount,
+  assertStreamText,
+  assertToolArguments,
+  readSseLines,
+  truncatedStream,
+} from "./stream.js";
 
 /* ------------------------------------------------------------------ */
 /* Wire shapes: only the fields this adapter reads or writes.          */
@@ -227,6 +235,9 @@ interface StreamState {
   usage: Usage | null;
   blockReason: string | null;
   finishReason: string | null;
+  /** A candidate said it finished (any finishReason, STOP included). */
+  sawFinish: boolean;
+  reasoningChars: number;
 }
 
 interface StreamListeners {
@@ -235,15 +246,21 @@ interface StreamListeners {
 }
 
 function handleChunk(chunk: GeminiChunk, state: StreamState, listeners: StreamListeners): void {
-  const block = chunk.promptFeedback?.blockReason;
+  // The chunk is typed, but the wire is not: every container is checked
+  // before it is walked, so a malformed chunk is ignored or named, never
+  // a TypeError out of the stream reader.
+  const raw = chunk as unknown;
+  if (!isRecord(raw)) return;
+  const feedback = isRecord(raw["promptFeedback"]) ? raw["promptFeedback"] : null;
+  const block = feedback === null ? undefined : asString(feedback["blockReason"]);
   if (block !== undefined && block !== "" && block !== "BLOCK_REASON_UNSPECIFIED") {
-    state.blockReason = block;
+    state.blockReason = block.slice(0, 256);
   }
 
-  const usage = chunk.usageMetadata;
-  if (usage !== undefined) {
-    const input = asNumber(usage.promptTokenCount);
-    const output = asNumber(usage.candidatesTokenCount);
+  const usage = isRecord(raw["usageMetadata"]) ? raw["usageMetadata"] : null;
+  if (usage !== null) {
+    const input = asTokenCount(usage["promptTokenCount"]);
+    const output = asTokenCount(usage["candidatesTokenCount"]);
     if (input !== undefined || output !== undefined) {
       // Gemini repeats (and grows) the counters on every chunk; the last
       // non-decreasing value is the total for the call.
@@ -254,39 +271,63 @@ function handleChunk(chunk: GeminiChunk, state: StreamState, listeners: StreamLi
     }
   }
 
-  for (const candidate of chunk.candidates ?? []) {
-    const finish = candidate.finishReason;
-    if (finish !== undefined && finish !== "" && finish !== "FINISH_REASON_UNSPECIFIED" && finish !== "STOP") {
-      state.finishReason = finish;
+  const candidates = raw["candidates"];
+  if (!Array.isArray(candidates)) return;
+  for (const candidate of candidates) {
+    if (!isRecord(candidate)) continue;
+    const finish = asString(candidate["finishReason"]);
+    if (finish !== undefined && finish !== "" && finish !== "FINISH_REASON_UNSPECIFIED") {
+      state.sawFinish = true;
+      if (finish !== "STOP") state.finishReason = finish.slice(0, 256);
     }
-
-    for (const part of candidate.content?.parts ?? []) {
-      const text = part.text;
-      if (typeof text === "string" && text !== "") {
-        if (part.thought === true) {
+    const content = isRecord(candidate["content"]) ? candidate["content"] : null;
+    const parts = content?.["parts"];
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      if (!isRecord(part)) continue;
+      const text = asString(part["text"]);
+      if (text !== undefined && text !== "") {
+        if (part["thought"] === true) {
           // A thought summary: shown to the owner as reasoning, never kept
           // in the answer and never sent back to the model.
+          state.reasoningChars += text.length;
+          assertStreamText("google", state.reasoningChars);
           listeners.onReasoning?.(text);
         } else {
           state.text += text;
+          assertStreamText("google", state.text.length);
           listeners.onDelta?.(text);
         }
       }
-      const call = part.functionCall;
-      if (call !== undefined) {
-        const name = call.name;
-        if (typeof name !== "string" || name === "") continue;
-        // Arguments are already an object here, but the agent loop speaks the
-        // OpenAI convention: a JSON string plus a stable call id.
-        state.calls.push({
-          id: `call_${state.calls.length}`,
-          type: "function",
-          function: {
-            name,
-            arguments: JSON.stringify(call.args ?? {}),
-          },
-        });
+      const call = part["functionCall"];
+      if (call === undefined) continue;
+      if (!isRecord(call)) continue;
+      const name = asString(call["name"]);
+      if (name === undefined || name === "" || name.length > 512) continue;
+      if (state.calls.length >= MAX_TOOL_CALLS) {
+        throw new ProviderError(
+          "google",
+          `google asked for more than ${String(MAX_TOOL_CALLS)} tool calls in one response; none were run`,
+          null,
+        );
       }
+      const args = call["args"];
+      if (args !== undefined && !isRecord(args)) {
+        throw new ProviderError(
+          "google",
+          "google tool call arguments were not a JSON object; the call was not run",
+          null,
+        );
+      }
+      const serialised = JSON.stringify(args ?? {});
+      assertToolArguments("google", serialised.length);
+      // Arguments are already an object here, but the agent loop speaks the
+      // OpenAI convention: a JSON string plus a stable call id.
+      state.calls.push({
+        id: `call_${String(state.calls.length)}`,
+        type: "function",
+        function: { name, arguments: serialised },
+      });
     }
   }
 }
@@ -425,27 +466,19 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
         usage: null,
         blockReason: null,
         finishReason: null,
+        sawFinish: false,
+        reasoningChars: 0,
       };
 
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-        buffer += decoder.decode(chunk, { stream: true });
-        let newline: number;
-        while ((newline = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, newline).trim();
-          buffer = buffer.slice(newline + 1);
-          if (!line.startsWith("data:")) continue;
-          const payload = line.slice(5).trim();
-          if (payload === "" || payload === "[DONE]") continue;
-          parseEvent(payload, state, opts);
-        }
-      }
-      const tail = buffer.trim();
-      if (tail.startsWith("data:")) {
-        const payload = tail.slice(5).trim();
-        if (payload !== "" && payload !== "[DONE]") parseEvent(payload, state, opts);
+      await readSseLines("google", res.body, (rawLine) => {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) return;
+        const payload = line.slice(5).trim();
+        if (payload === "" || payload === "[DONE]") return;
+        parseEvent(payload, state, opts);
+      });
+      if (!state.sawFinish && state.blockReason === null) {
+        throw truncatedStream("google", "no finishReason arrived");
       }
 
       const note = stopNote(state);

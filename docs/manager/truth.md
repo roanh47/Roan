@@ -141,6 +141,21 @@ Rules of this list:
   most four commands at once with grants read by type instead of parsing
   the whole chain per request. Proof: `src/sync/replicate-chaos.test.ts`,
   `src/transport/device-chaos.test.ts`.
+- Round 6 batch B, provider streams + agent loop: all three adapters
+  shape-check every chunk (malformed chunks are ignored, never a raw
+  TypeError), bound text/reasoning (4M chars), tool arguments (1M),
+  tool calls (64) and SSE line length (4M), sanitise usage counts, and
+  refuse a stream that ends without its terminator (`[DONE]`/
+  finish_reason, `message_stop`, Gemini finishReason) or dies mid-body —
+  a partial answer is never stored as final and a truncated tool call
+  never runs (Anthropic's invalid argument JSON no longer becomes `{}`,
+  a replayed `content_block_start` does not run a tool twice, Google
+  non-object arguments fail by name). The agent loop answers invalid or
+  non-object tool argument JSON without running the tool, makes
+  duplicate call ids unique, bounds calls per response, and clamps a
+  NaN/absurd step budget. Proof: `src/providers/stream-chaos.test.ts`,
+  `src/agent-chaos.test.ts`. Live-provider terminator behaviour
+  unverified; the terminators required are each API's documented ones.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

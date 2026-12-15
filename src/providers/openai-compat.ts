@@ -20,6 +20,16 @@ import {
 import { effortParams } from "./effort.js";
 import { isAbortError, providerFailure, providerUnreachable } from "./retry.js";
 import { redact } from "../protocol/redact.js";
+import {
+  MAX_TOOL_CALLS,
+  asString,
+  asTokenCount,
+  assertStreamText,
+  assertToolArguments,
+  isRecord,
+  readSseLines,
+  truncatedStream,
+} from "./stream.js";
 
 /** `id` of this adapter; names the wire protocol, not the vendor. */
 const ADAPTER_ID = "openai-compat";
@@ -34,22 +44,6 @@ const BODY_PREVIEW = 400;
  */
 const openCodeSession = randomUUID();
 
-/** One streamed tool-call fragment. Only `index` is guaranteed. */
-interface ToolCallDelta {
-  index: number;
-  id?: string;
-  function?: { name?: string; arguments?: string };
-}
-
-/** The `delta` object of a streamed choice. */
-interface StreamDelta {
-  content?: string | null;
-  /** The model's reasoning, as DeepSeek and most compatible servers spell it. */
-  reasoning_content?: string | null;
-  /** The same thing as OpenRouter-style gateways spell it. */
-  reasoning?: string | null;
-  tool_calls?: ToolCallDelta[];
-}
 
 /** What a caller wants to hear while the answer streams. */
 interface StreamListeners {
@@ -57,17 +51,6 @@ interface StreamListeners {
   readonly onReasoning: ((text: string) => void) | undefined;
 }
 
-/** Token counts some providers attach to the final chunk. */
-interface StreamUsage {
-  prompt_tokens?: number;
-  completion_tokens?: number;
-}
-
-/** A single `data:` payload of the SSE stream. */
-interface StreamChunk {
-  choices?: Array<{ delta?: StreamDelta }>;
-  usage?: StreamUsage | null;
-}
 
 /** Mutable accumulator for one streamed answer. */
 export interface Stream {
@@ -75,6 +58,10 @@ export interface Stream {
   /** Keyed by `index` so fragments that arrive out of order still merge. */
   calls: Map<number, ToolCall>;
   usage: Usage | null;
+  /** The stream said it was done: `[DONE]` or a finish_reason. */
+  finished?: boolean;
+  /** Reasoning characters seen, for the stream bound. */
+  reasoningChars?: number;
 }
 
 /** Joins a base URL and the completions path without doubling slashes. */
@@ -83,47 +70,101 @@ function endpoint(baseUrl: string): string {
 }
 
 /** Withdraws the `usage` object of one chunk into the accumulator, if present. */
-function applyUsage(state: Stream, usage: StreamUsage | null | undefined): void {
-  if (!usage) return;
-  const input = usage.prompt_tokens ?? state.usage?.inputTokens;
-  const output = usage.completion_tokens ?? state.usage?.outputTokens;
+function applyUsage(state: Stream, usage: unknown): void {
+  if (!isRecord(usage)) return;
+  const input = asTokenCount(usage["prompt_tokens"]) ?? state.usage?.inputTokens;
+  const output = asTokenCount(usage["completion_tokens"]) ?? state.usage?.outputTokens;
   if (input === undefined && output === undefined) return;
   state.usage = { inputTokens: input ?? 0, outputTokens: output ?? 0 };
 }
 
-/** Folds one `data:` payload into the accumulator. Malformed JSON is ignored. */
+/**
+ * Folds one `data:` payload into the accumulator.
+ *
+ * Every field is shape-checked: a malformed chunk is ignored, never a
+ * TypeError escaping the stream reader (`null`, `tool_calls: {}` and
+ * `tool_calls: [null]` all used to throw). An `error` chunk and a stream
+ * past its bounds are `ProviderError`s — the turn fails by name instead
+ * of storing a partial answer or running a half-written tool call.
+ */
 export function applyPayload(state: Stream, payload: string, listeners: StreamListeners): void {
-  let chunk: StreamChunk;
+  let chunk: unknown;
   try {
-    chunk = JSON.parse(payload) as StreamChunk;
+    chunk = JSON.parse(payload);
   } catch {
     return;
   }
+  if (!isRecord(chunk)) return;
 
-  applyUsage(state, chunk.usage);
+  if (isRecord(chunk["error"])) {
+    const detail = asString(chunk["error"]["message"]) ?? "unknown stream error";
+    throw new ProviderError(ADAPTER_ID, `stream error: ${detail.slice(0, 400)}`, null);
+  }
 
-  const delta = chunk.choices?.[0]?.delta;
-  if (!delta) return;
+  applyUsage(state, chunk["usage"]);
+
+  const choices = chunk["choices"];
+  if (!Array.isArray(choices)) return;
+  const first: unknown = choices[0];
+  if (!isRecord(first)) return;
+  if (typeof first["finish_reason"] === "string" && first["finish_reason"] !== "") {
+    state.finished = true;
+  }
+  const delta = first["delta"];
+  if (!isRecord(delta)) return;
 
   // Reasoning is handed on and deliberately not kept in the message: it is
   // for the owner to read, and is never sent back as part of the answer.
-  const reasoning = typeof delta.reasoning_content === "string" ? delta.reasoning_content : delta.reasoning;
-  if (typeof reasoning === "string" && reasoning.length > 0) listeners.onReasoning?.(reasoning);
-
-  if (delta.content) {
-    state.content += delta.content;
-    listeners.onDelta?.(delta.content);
+  const reasoning = asString(delta["reasoning_content"]) ?? asString(delta["reasoning"]);
+  if (reasoning !== undefined && reasoning.length > 0) {
+    state.reasoningChars = (state.reasoningChars ?? 0) + reasoning.length;
+    assertStreamText(ADAPTER_ID, state.reasoningChars);
+    listeners.onReasoning?.(reasoning);
   }
 
-  for (const tc of delta.tool_calls ?? []) {
-    let slot = state.calls.get(tc.index);
-    if (!slot) {
-      slot = { id: "", type: "function", function: { name: "", arguments: "" } };
-      state.calls.set(tc.index, slot);
+  const content = asString(delta["content"]);
+  if (content !== undefined && content.length > 0) {
+    state.content += content;
+    assertStreamText(ADAPTER_ID, state.content.length);
+    listeners.onDelta?.(content);
+  }
+
+  const toolCalls = delta["tool_calls"];
+  if (!Array.isArray(toolCalls)) return;
+  for (const rawCall of toolCalls) {
+    if (!isRecord(rawCall)) continue;
+    const index = rawCall["index"];
+    if (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || index > 1024) {
+      continue;
     }
-    if (tc.id) slot.id = tc.id;
-    if (tc.function?.name) slot.function.name += tc.function.name;
-    if (tc.function?.arguments) slot.function.arguments += tc.function.arguments;
+    let slot = state.calls.get(index);
+    if (!slot) {
+      if (state.calls.size >= MAX_TOOL_CALLS) {
+        throw new ProviderError(
+          ADAPTER_ID,
+          `provider asked for more than ${String(MAX_TOOL_CALLS)} tool calls in one response; none were run`,
+          null,
+        );
+      }
+      slot = { id: "", type: "function", function: { name: "", arguments: "" } };
+      state.calls.set(index, slot);
+    }
+    const id = asString(rawCall["id"]);
+    if (id !== undefined && id.length > 0 && id.length <= 512) slot.id = id;
+    const fn = rawCall["function"];
+    if (!isRecord(fn)) continue;
+    const name = asString(fn["name"]);
+    if (name !== undefined) {
+      slot.function.name += name;
+      if (slot.function.name.length > 512) {
+        throw new ProviderError(ADAPTER_ID, "provider tool call name is implausibly long", null);
+      }
+    }
+    const args = asString(fn["arguments"]);
+    if (args !== undefined) {
+      slot.function.arguments += args;
+      assertToolArguments(ADAPTER_ID, slot.function.arguments.length);
+    }
   }
 }
 
@@ -131,27 +172,12 @@ export function applyPayload(state: Stream, payload: string, listeners: StreamLi
 function applyLine(state: Stream, line: string, listeners: StreamListeners): void {
   if (!line.startsWith("data:")) return;
   const payload = line.slice(5).trim();
-  if (payload === "" || payload === "[DONE]") return;
-  applyPayload(state, payload, listeners);
-}
-
-/** Splits a byte stream into lines, keeping the tail between chunks. */
-async function readSse(
-  body: ReadableStream<Uint8Array>,
-  onLine: (line: string) => void,
-): Promise<void> {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, idx).trimEnd();
-      buffer = buffer.slice(idx + 1);
-      onLine(line);
-    }
+  if (payload === "") return;
+  if (payload === "[DONE]") {
+    state.finished = true;
+    return;
   }
-  if (buffer.trim()) onLine(buffer.trim());
+  applyPayload(state, payload, listeners);
 }
 
 /** Turns the accumulated state into the single assistant message. */
@@ -234,7 +260,13 @@ export function createOpenAiCompatAdapter(cfg: AdapterConfig): ChatAdapter {
 
       const state: Stream = { content: "", calls: new Map(), usage: null };
       const listeners: StreamListeners = { onDelta: opts.onDelta, onReasoning: opts.onReasoning };
-      await readSse(res.body, (line) => applyLine(state, line, listeners));
+      await readSseLines(ADAPTER_ID, res.body, (line) => applyLine(state, line, listeners));
+      if (state.finished !== true) {
+        // The socket closed mid-answer (or mid-tool-call): what arrived is
+        // a fragment, and a fragment stored as the answer — or a tool run
+        // on truncated arguments — is worse than a named failure.
+        throw truncatedStream(ADAPTER_ID, "no [DONE] and no finish_reason arrived");
+      }
       return { message: toMessage(state), usage: state.usage };
     },
   };

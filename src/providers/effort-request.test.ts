@@ -23,9 +23,16 @@ beforeEach(() => {
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const raw = typeof init?.body === "string" ? init.body : "";
     bodies.push(JSON.parse(raw) as Record<string, unknown>);
-    // An empty SSE stream: the adapters only need a readable body here, and
-    // every assertion below is about what went out, not what came back.
-    return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
+    // A stream that terminates for every adapter (each ignores the
+    // others' chunks): every assertion below is about what went out.
+    const terminated =
+      'data: {"type":"message_stop"}\n\n' +
+      'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP"}]}\n\n' +
+      "data: [DONE]\n\n";
+    return new Response(terminated, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
   }) as typeof fetch;
 });
 
