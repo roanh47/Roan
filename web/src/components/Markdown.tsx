@@ -5,7 +5,7 @@ import { MathSpan, MermaidDiagram } from "./Diagram.js";
 import { SequenceDiagramView } from "./SequenceDiagram.js";
 import { parseFlowchart } from "../mermaid.js";
 import { parseSequence } from "../mermaid-sequence.js";
-import { MAX_ARTIFACT_CHARS, artifactDocument, artifactKind } from "../artifact.js";
+import { artifactDocument, artifactKind, artifactPreviewable } from "../artifact.js";
 
 function parseFlowchartKind(source: string): boolean {
   return parseFlowchart(source) !== null || parseSequence(source) !== null;
@@ -68,7 +68,7 @@ function CodeBlock({ lang, text }: { lang: string; text: string }): ReactElement
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState(false);
   const kind = artifactKind(lang);
-  const previewable = kind !== null && text.length <= MAX_ARTIFACT_CHARS;
+  const previewable = kind !== null && artifactPreviewable(kind, text);
   return (
     <div className="md__codewrap">
       <div className="md__codebar">
