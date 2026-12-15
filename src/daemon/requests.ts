@@ -59,6 +59,7 @@ import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
 import { exportChain } from "../chain/export.js";
 import { inboundWebhookStatus, removeInboundSecret, setInboundSecret } from "../webhooks/config.js";
 import { restoreChainBackup } from "./restore.js";
+import { verifyBackup, writeExportManifest } from "./backup-verify.js";
 import { importSession, parseSessionImport } from "../chain/import-session.js";
 import { homedir } from "node:os";
 import { isPermissionMode } from "../tools/permission-mode.js";
@@ -1183,6 +1184,11 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         if (what === "chain") {
           const path = join(exports, `chain-${stamp}.jsonl`);
           const result = exportChain(current.store, current.identity.chainId, path);
+          // The sidecar manifest (sha256, count, head, sessions) is written
+          // and the pair verified by reading it back before we call this an
+          // export: a backup nobody checked is a hope, not a backup.
+          const manifestPath = writeExportManifest(path, current.identity.chainId);
+          const verified = verifyBackup(path);
           // The download window, when the owner opened it: a second copy in
           // the Android download map, where a phone can share it.
           const window = join(dirname(paths.home), "downloads");
@@ -1191,11 +1197,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             try {
               shared = join(window, `roan-chain-${stamp}.jsonl`);
               await copyFile(path, shared);
+              await copyFile(manifestPath, `${shared}.manifest.json`);
             } catch {
               shared = null;
             }
           }
-          reply({ ok: true, path, shared, count: result.count });
+          reply({ ok: true, path, shared, count: result.count, manifestPath, verified: true, sessions: verified.sessions, sha256: verified.manifest?.files[0]?.sha256 ?? null });
           return;
         }
         const known = readSessions(allEvents).all.some((entry) => entry.id === what);

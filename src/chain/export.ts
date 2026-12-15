@@ -13,8 +13,8 @@
  * no-op on them anyway).
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
+import { writeFileAtomicSync } from "./atomic-file.js";
 import {
   StoreError,
   type EventStore,
@@ -103,9 +103,10 @@ export function exportChain(
     fromSeq = last.seq + 1;
   }
 
-  mkdirSync(dirname(outPath), { recursive: true });
   const text = lines.length === 0 ? "" : `${lines.join("\n")}\n`;
-  writeFileSync(outPath, text, "utf8");
+  // Atomic and owner-only: a crash never leaves a half export that looks
+  // whole, and the chain carries the env (config and key, rule 7).
+  writeFileAtomicSync(outPath, text);
 
   return { count: lines.length, head };
 }

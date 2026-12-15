@@ -850,3 +850,21 @@ Every new setting is synced (rule 9); no new dependency.
   `web/src/update.test.ts` (daemon-reply parsing), `web/src/App.test.tsx`
   (start-up check banner/badge/dismiss + silent-current). A real update
   feed answer remains unverified here.
+
+### Round 5 batch C on `r5-c` (2026-12-15, data safety, not yet merged)
+
+- Verified backup bundles: `backups/backup-<stamp>/` with `chain.jsonl` +
+  `config.json` + `manifest.json` (chain id, count, head, sessions, SHA-256
+  + bytes per file), built in a temp folder, verified by reading back
+  before and after the rename into place, owner-only 0700/0600 (the bundle
+  carries the config key). Chain export writes a sidecar manifest and
+  verifies the pair on export; restore accepts a bundle, a manifested
+  export, or a legacy plain JSONL (structural verify always, checksum when
+  a manifest exists), refuses any mismatch before anything moves, parks
+  the current config when the bundle brings one, and restores it
+  atomically. Chain exports are atomic writes. Proof:
+  `src/daemon/backup-bundle.test.ts` (create/verify, tampered chain/config/
+  manifest refused, sidecar + legacy, prune, bundle restore of
+  chain/sessions/config, tampered restore moves nothing),
+  `src/daemon/restore.test.ts`. Restore on Windows with the db open remains
+  unverified, as before.
