@@ -117,6 +117,17 @@ waits or gets "busy". Without that lock you get two models answering over each o
 and two tools overwriting the same file. The lock belongs to the turn: once it's
 done, the next one can come from any machine.
 
+Hostile input is a design case, not an afterthought: a peer, a provider or an
+app window can send anything, and none of it may crash or wedge the daemon or
+lose what is already durable. An event type a device does not know yet is
+stored and forwarded verbatim (folds ignore it) so a newer device never
+poison-pills an older one's sync; frames and catch-up batches are bounded by
+bytes as well as count, and a frame the transport refuses is re-offered, never
+silently skipped. A provider stream that ends without its terminator is a
+named failure — a partial answer is not stored as final and a truncated tool
+call does not run. Clock skew beyond one turn TTL expires a lock instead of
+wedging it, and a full disk rolls a batch back whole.
+
 ---
 
 ## What you build
