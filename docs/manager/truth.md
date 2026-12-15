@@ -153,6 +153,19 @@ Rules of this list:
   live model/providers, real school network. Residual risks: legacy
   shared-token migration window, simultaneous invite redemption race,
   revocation cannot unshare history already held.
+- Round 8 batch D on `r8-d` (2026-12-15, hardening + perf budgets):
+  dependency gate `scripts/check-deps.mjs` (`npm run check:deps`) pins
+  the reviewed direct sets (daemon runtime `ws` only; web runtime
+  React + Tauri bridge), lockfile/manifest agreement, integrity
+  hashes, registry-only resolution, a permissive license allowlist
+  (256 locked packages: MIT x184, Apache-2.0 x45, Apache-2.0 OR MIT
+  x13, ISC x6, MIT OR Apache-2.0 x2, BSD-2/3-Clause x2 each,
+  CC-BY-4.0 x1 dev-only caniuse-lite, BlueOak-1.0.0 x1; no copyleft,
+  unknown or missing license) and install-script allowlist (esbuild,
+  fsevents, dev-only). Proof: `tests/check-deps.test.ts`, gate green
+  on this tree. `npm audit` could not run on the build machine (the
+  registry audit endpoint is policy-blocked there, 403); CI runs it.
+  Rust crates have no license/advisory gate yet. Not pushed.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /

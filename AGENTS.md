@@ -132,6 +132,7 @@ npx tsx --test tests/integration/*.test.ts # integration (1 skipped: conflict se
 npm --prefix web test                      # web suite (vitest)
 npm run ownership   # ownership map check; npm run status prints tree facts
 npm run check:release # version copies + Tauri config + workflow/script audit
+npm run check:deps    # reviewed dependency sets, lockfile integrity, license allowlist
 npm run changelog -- --from <tag> --out CHANGELOG.md  # regenerate the changelog
 ```
 

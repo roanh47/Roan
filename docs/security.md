@@ -620,3 +620,28 @@ owner's call or a bigger change than a hardening pass:
 - **Same-user processes** can read `secrets/` and the loopback page;
   the control credential defends against other users, sandboxed
   apps, websites and tailnet peers, not a compromised owner account.
+
+## 13. Supply chain: what CI pins down
+
+The daemon's runtime supply chain is one package: `ws`. The web bundle
+adds React and the Tauri bridge packages; everything else in both
+lockfiles is a dev dependency. `scripts/check-deps.mjs`
+(`npm run check:deps`, plain Node, no install needed) pins that shape:
+the direct dependency sets in `package.json` and `web/package.json`
+must equal the reviewed lists in the script, so adding a dependency
+fails CI until the list is edited in the same commit — that edit is
+the review AGENTS.md asks for. It also proves each lockfile agrees
+with its manifest, every locked package carries an integrity hash and
+resolves only from registry.npmjs.org, every license is on a
+permissive allowlist (MIT/Apache-2.0/ISC/BSD/BlueOak, plus CC-BY-4.0
+for the dev-only caniuse-lite data tables — copyleft, unknown and
+missing licenses fail), and only allowlisted packages (esbuild,
+fsevents, both dev-only) may run install scripts. CI installs with
+`npm ci`, the frozen install: it refuses a lockfile that disagrees
+with the manifest instead of resolving fresh versions.
+
+Known-vulnerability data needs the registry advisory database, which
+the offline script cannot see; CI runs `npm audit` for both trees
+(see `.github/workflows/ci.yml`). The Rust shell's crates are not
+covered by either check yet — `src-tauri/Cargo.lock` is pinned by the
+release build, but no license or advisory gate runs over it.

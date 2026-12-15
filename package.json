@@ -24,7 +24,8 @@
     "check:release": "node scripts/check-release.mjs",
     "changelog": "node scripts/changelog.mjs",
     "build:cli": "tsc -p cli/tsconfig.json",
-    "prepare": "npm run build:cli"
+    "prepare": "npm run build:cli",
+    "check:deps": "node scripts/check-deps.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",
