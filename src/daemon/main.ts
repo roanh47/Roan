@@ -145,7 +145,7 @@ async function main(): Promise<void> {
   // One decision log and rate limiter for this daemon run, shared by local
   // turns and by relayed calls this device executes for a peer.
   const audit = createAuditLog({ capacity: 500 });
-  const limiter = createLimiter({ perMinute: 300, burst: 60 });
+  const limiter = createLimiter(ctx.settings.toolRateLimit);
 
   // Everything this device knows before the first token: its own memory files
   // and the skills on its own disk. Both are copies, never a fetch from a peer.
@@ -296,6 +296,9 @@ async function main(): Promise<void> {
   /** Everything the relay needs, or null before this device has a chain. */
   const relayOptions = (): RelayOptions | null => {
     if (ctx.session === null) return null;
+    // The synced setting applies live, including one that just arrived
+    // from another device; configure is a no-op when nothing changed.
+    limiter.configure(ctx.settings.toolRateLimit);
     return {
       store: ctx.session.store,
       chain: ctx.session.identity.chainId,

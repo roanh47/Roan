@@ -8,6 +8,8 @@ import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { isThemeSetting, loadSettings } from "./settings.js";
+import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
+import { parseToolRateLimit } from "../safety/rate-limit.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
@@ -1966,6 +1968,48 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         });
         ctx.control?.broadcast({ t: "append", event });
         reply({ ok: true, session: wanted, enabled: payload.data.enabled });
+        return;
+      }
+      if (kind === "tool_rate_limit") {
+        // The per-tool rate limit knob. Without values it is a question;
+        // with them it is saved, synced, and honoured live from the next
+        // turn (toolsForTurn re-applies the setting to the limiter).
+        if (data["limit"] === undefined && data["windowSeconds"] === undefined && data["burst"] === undefined) {
+          reply({ ok: true, toolRateLimit: ctx.settings.toolRateLimit });
+          return;
+        }
+        const merged = { ...ctx.settings.toolRateLimit };
+        for (const field of ["limit", "windowSeconds", "burst"] as const) {
+          const value = data[field];
+          if (value === undefined) continue;
+          if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+            reply({ ok: false, error: `${field} must be a positive number` });
+            return;
+          }
+          merged[field] = Math.floor(value);
+        }
+        await saveShared({ toolRateLimit: parseToolRateLimit(merged) });
+        reply({ ok: true, toolRateLimit: ctx.settings.toolRateLimit });
+        return;
+      }
+      if (kind === "voice_settings") {
+        // Read-aloud/dictation switches and speech servers. Keys are never
+        // echoed back: the reply carries only whether one is set.
+        if (data["voice"] === undefined) {
+          reply({ ok: true, voice: publicVoiceSettings(ctx.settings.voice) });
+          return;
+        }
+        if (typeof data["voice"] !== "object" || data["voice"] === null || Array.isArray(data["voice"])) {
+          reply({ ok: false, error: "voice must be an object" });
+          return;
+        }
+        const patch = data["voice"] as Record<string, unknown>;
+        const merged: Record<string, unknown> = { ...ctx.settings.voice };
+        for (const [key, value] of Object.entries(patch)) {
+          if (key in merged) merged[key] = value;
+        }
+        await saveShared({ voice: parseVoiceSettings(merged) });
+        reply({ ok: true, voice: publicVoiceSettings(ctx.settings.voice) });
         return;
       }
       if (kind === "net_probe") {

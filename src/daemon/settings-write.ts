@@ -6,6 +6,8 @@ import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
 import { isThemeSetting, loadSettings, parseComputerGrants, type Settings, type ThemeSetting } from "./settings.js";
 import { parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 import { parseRoleModels, type RolePins } from "../providers/roles.js";
+import { parseVoiceSettings, type VoiceSettings } from "./voice-settings.js";
+import { parseToolRateLimit, type ToolRateLimitSettings } from "../safety/rate-limit.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -25,6 +27,8 @@ const SETTINGS_KEYS = [
   "deviceOnly",
   "theme",
   "computerGrants",
+  "voice",
+  "toolRateLimit",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -51,6 +55,10 @@ export interface SettingsPatch {
   theme?: ThemeSetting;
   /** The whole map; the caller adds or removes one conversation. */
   computerGrants?: Record<string, number>;
+  /** The whole voice object; the caller merges one field at a time. */
+  voice?: VoiceSettings;
+  /** The whole rate-limit object. */
+  toolRateLimit?: ToolRateLimitSettings;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -117,6 +125,15 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "computerGrants") {
       patch.computerGrants = parseComputerGrants(value);
+      continue;
+    }
+    if (key === "voice") {
+      // Parsed, never trusted; keys inside are never echoed in an error.
+      patch.voice = parseVoiceSettings(value);
+      continue;
+    }
+    if (key === "toolRateLimit") {
+      patch.toolRateLimit = parseToolRateLimit(value);
       continue;
     }
     if (typeof value !== "string") {

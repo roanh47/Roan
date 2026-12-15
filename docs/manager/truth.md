@@ -289,6 +289,12 @@ evidence until this branch merges and is re-audited:
   in-memory per-chain store was a second unsynced ledger nobody read, and
   wiring it would double-count. `src/providers/usage.ts` keeps only the
   pure per-turn pricing.
+- Rate-limit knob (A24): `toolRateLimit` synced setting (limit/window/
+  burst, default 300/60s/60) with a `tool_rate_limit` frame and a card in
+  Settings → Tools & rules; the daemon re-applies it live before every
+  turn and relayed call. Voice settings (switches + optional speech
+  servers) joined the synced config in the same step. Proof:
+  `src/safety/rate-limit.test.ts`, `src/daemon/settings.test.ts`.
 
 ## 2. Superseded documents
 

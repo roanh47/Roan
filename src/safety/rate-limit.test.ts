@@ -116,6 +116,8 @@ describe("createLimiter", () => {
 describe("clampRateLimitConfig", () => {
   it("leaves a config within the limits untouched", () => {
     assert.deepEqual(clampRateLimitConfig({ perMinute: 60, burst: 10 }), {
+      limit: 60,
+      windowSeconds: 60,
       perMinute: 60,
       burst: 10,
     });
@@ -211,7 +213,7 @@ describe("describeLimiter", () => {
     const text = lines.join("\n");
     assert.match(text, /60/);
     assert.match(text, /milliseconds|ms/);
-    assert.match(text, /per minute/);
+    assert.match(text, /calls per 60s/);
   });
 
   it("names the recovery interval that goes with perMinute", () => {
@@ -222,5 +224,47 @@ describe("describeLimiter", () => {
   it("is also available as a method on the limiter", () => {
     const limiter = createLimiter({ perMinute: 30, burst: 2 });
     assert.deepEqual(limiter.describeLimiter(), describeLimiter(limiter));
+  });
+});
+
+describe("limit/window shape and live configure", () => {
+  it("refills limit calls over the window", () => {
+    const limiter = createLimiter({ limit: 2, windowSeconds: 10, burst: 2 });
+    assert.equal(limiter.limit, 2);
+    assert.equal(limiter.windowSeconds, 10);
+    assert.equal(limiter.take("tool", T0).ok, true);
+    assert.equal(limiter.take("tool", T0).ok, true);
+    const refused = limiter.take("tool", T0);
+    assert.equal(refused.ok, false);
+    assert.equal(refused.waitMs, 5_000);
+    assert.equal(limiter.take("tool", T0 + 5_000).ok, true);
+  });
+
+  it("configure swaps the budget live without resetting spent buckets", () => {
+    const limiter = createLimiter({ limit: 300, windowSeconds: 60, burst: 60 });
+    for (let i = 0; i < 60; i++) assert.equal(limiter.take("tool", T0).ok, true);
+    assert.equal(limiter.take("tool", T0).ok, false);
+    // Raising the burst does not hand back a fresh bucket beyond the share
+    // already spent: credits were 0, so the next call still waits.
+    limiter.configure({ limit: 300, windowSeconds: 60, burst: 120 });
+    assert.equal(limiter.burst, 120);
+    assert.equal(limiter.take("tool", T0).ok, false);
+    // Lowering the limit bites at once on a fresh tool too.
+    limiter.configure({ limit: 1, windowSeconds: 60, burst: 1 });
+    assert.equal(limiter.take("other", T0).ok, true);
+    assert.equal(limiter.take("other", T0).ok, false);
+    // Re-applying the same setting is a no-op.
+    limiter.configure({ limit: 1, windowSeconds: 60, burst: 1 });
+    assert.equal(limiter.take("other", T0 + 60_000).ok, true);
+  });
+
+  it("parseToolRateLimit falls back on nonsense and clamps the rest", async () => {
+    const { parseToolRateLimit, DEFAULT_TOOL_RATE_LIMIT } = await import("./rate-limit.js");
+    assert.deepEqual(parseToolRateLimit("nope"), DEFAULT_TOOL_RATE_LIMIT);
+    assert.deepEqual(parseToolRateLimit({ limit: 5, windowSeconds: 30, burst: 2 }), {
+      limit: 5,
+      windowSeconds: 30,
+      burst: 2,
+    });
   });
 });
