@@ -30,6 +30,11 @@ import {
   readSseLines,
   truncatedStream,
 } from "./stream.js";
+import {
+  judgeStreamEof,
+  parseStreamTerminatorMode,
+  toolArgumentsComplete,
+} from "./stream-terminator.js";
 
 /** `id` of this adapter; names the wire protocol, not the vendor. */
 const ADAPTER_ID = "openai-compat";
@@ -60,6 +65,10 @@ export interface Stream {
   usage: Usage | null;
   /** The stream said it was done: `[DONE]` or a finish_reason. */
   finished?: boolean;
+  /** A well-formed chunk with a `choices` array arrived. */
+  sawChunk?: boolean;
+  /** A malformed payload carrying content or tool calls was dropped. */
+  lostPayload?: boolean;
   /** Reasoning characters seen, for the stream bound. */
   reasoningChars?: number;
 }
@@ -92,6 +101,16 @@ export function applyPayload(state: Stream, payload: string, listeners: StreamLi
   try {
     chunk = JSON.parse(payload);
   } catch {
+    // A truncated finish chunk is the malformation lenient mode exists
+    // for; a truncated chunk that was carrying the answer is lost text
+    // and stays a failure in both modes (see stream-terminator.ts).
+    if (
+      payload.includes('"content"') ||
+      payload.includes('"tool_calls"') ||
+      payload.includes('"reasoning')
+    ) {
+      state.lostPayload = true;
+    }
     return;
   }
   if (!isRecord(chunk)) return;
@@ -105,6 +124,7 @@ export function applyPayload(state: Stream, payload: string, listeners: StreamLi
 
   const choices = chunk["choices"];
   if (!Array.isArray(choices)) return;
+  state.sawChunk = true;
   const first: unknown = choices[0];
   if (!isRecord(first)) return;
   if (typeof first["finish_reason"] === "string" && first["finish_reason"] !== "") {
@@ -169,11 +189,18 @@ export function applyPayload(state: Stream, payload: string, listeners: StreamLi
 }
 
 /** Consumes one SSE line; non-`data:` lines and `[DONE]` are skipped. */
-function applyLine(state: Stream, line: string, listeners: StreamListeners): void {
+function applyLine(
+  state: Stream,
+  line: string,
+  listeners: StreamListeners,
+  lenient: boolean,
+): void {
   if (!line.startsWith("data:")) return;
   const payload = line.slice(5).trim();
   if (payload === "") return;
-  if (payload === "[DONE]") {
+  // Strict wants the terminator spelled as the protocol spells it;
+  // lenient also accepts a server that lower-cases it.
+  if (payload === "[DONE]" || (lenient && payload.toLowerCase() === "[done]")) {
     state.finished = true;
     return;
   }
@@ -260,13 +287,27 @@ export function createOpenAiCompatAdapter(cfg: AdapterConfig): ChatAdapter {
 
       const state: Stream = { content: "", calls: new Map(), usage: null };
       const listeners: StreamListeners = { onDelta: opts.onDelta, onReasoning: opts.onReasoning };
-      await readSseLines(ADAPTER_ID, res.body, (line) => applyLine(state, line, listeners));
-      if (state.finished !== true) {
-        // The socket closed mid-answer (or mid-tool-call): what arrived is
-        // a fragment, and a fragment stored as the answer — or a tool run
-        // on truncated arguments — is worse than a named failure.
-        throw truncatedStream(ADAPTER_ID, "no [DONE] and no finish_reason arrived");
-      }
+      const mode = parseStreamTerminatorMode(cfg.streamTerminator);
+      await readSseLines(ADAPTER_ID, res.body, (line) =>
+        applyLine(state, line, listeners, mode === "lenient"),
+      );
+      // The body ended cleanly (a transport failure throws inside the
+      // reader, in both modes). Whether that counts as completion is
+      // the per-provider terminator setting; strict is the default.
+      const verdict = judgeStreamEof(
+        mode,
+        {
+          finished: state.finished === true,
+          sawChunk: state.sawChunk === true,
+          incompleteToolCall: [...state.calls.values()].some(
+            (call) =>
+              call.function.name === "" || !toolArgumentsComplete(call.function.arguments),
+          ),
+          lostPayload: state.lostPayload === true,
+        },
+        "[DONE] and no finish_reason",
+      );
+      if (!verdict.ok) throw truncatedStream(ADAPTER_ID, verdict.detail);
       return { message: toMessage(state), usage: state.usage };
     },
   };

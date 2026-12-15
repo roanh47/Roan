@@ -30,6 +30,7 @@ import {
   readSseLines,
   truncatedStream,
 } from "./stream.js";
+import { judgeStreamEof, parseStreamTerminatorMode } from "./stream-terminator.js";
 
 /* ------------------------------------------------------------------ */
 /* Wire shapes: only the fields this adapter reads or writes.          */
@@ -237,6 +238,10 @@ interface StreamState {
   finishReason: string | null;
   /** A candidate said it finished (any finishReason, STOP included). */
   sawFinish: boolean;
+  /** A well-formed chunk with a `candidates` array arrived. */
+  sawChunk: boolean;
+  /** A malformed payload carrying text or a function call was dropped. */
+  lostPayload: boolean;
   reasoningChars: number;
 }
 
@@ -273,6 +278,7 @@ function handleChunk(chunk: GeminiChunk, state: StreamState, listeners: StreamLi
 
   const candidates = raw["candidates"];
   if (!Array.isArray(candidates)) return;
+  state.sawChunk = true;
   for (const candidate of candidates) {
     if (!isRecord(candidate)) continue;
     const finish = asString(candidate["finishReason"]);
@@ -352,6 +358,9 @@ function parseEvent(payload: string, state: StreamState, listeners: StreamListen
   try {
     parsed = JSON.parse(payload);
   } catch {
+    if (payload.includes('"text"') || payload.includes("functionCall")) {
+      state.lostPayload = true;
+    }
     return;
   }
   if (!isRecord(parsed)) return;
@@ -467,6 +476,8 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
         blockReason: null,
         finishReason: null,
         sawFinish: false,
+        sawChunk: false,
+        lostPayload: false,
         reasoningChars: 0,
       };
 
@@ -477,8 +488,22 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
         if (payload === "" || payload === "[DONE]") return;
         parseEvent(payload, state, opts);
       });
-      if (!state.sawFinish && state.blockReason === null) {
-        throw truncatedStream("google", "no finishReason arrived");
+      // A prompt block is a complete answer of its own kind; otherwise
+      // the same terminator setting as the other adapters decides.
+      if (state.blockReason === null) {
+        const verdict = judgeStreamEof(
+          parseStreamTerminatorMode(cfg.streamTerminator),
+          {
+            finished: state.sawFinish,
+            sawChunk: state.sawChunk,
+            // Function-call arguments arrive as whole objects here, so a
+            // half-written call cannot exist to refuse.
+            incompleteToolCall: false,
+            lostPayload: state.lostPayload,
+          },
+          "finishReason",
+        );
+        if (!verdict.ok) throw truncatedStream("google", verdict.detail);
       }
 
       const note = stopNote(state);

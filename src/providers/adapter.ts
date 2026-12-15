@@ -8,6 +8,9 @@
  */
 import type { ChatMessage } from "../types.js";
 import type { EffortLevel } from "./effort.js";
+import type { StreamTerminatorMode } from "./stream-terminator.js";
+
+export type { StreamTerminatorMode } from "./stream-terminator.js";
 
 /** How to reach a provider: where, with which key, for which model. */
 export interface ProviderConfig {
@@ -28,6 +31,13 @@ export interface ProviderConfig {
    * falls back to its own protocol name.
    */
   readonly providerId?: string;
+  /**
+   * How strictly this provider's stream must end. Absent means strict: a
+   * missing terminator is a truncated answer. `"lenient"` is the owner's
+   * per-provider opt-in for a server that closes the body without one;
+   * see stream-terminator.ts for the exact boundary.
+   */
+  readonly streamTerminator?: StreamTerminatorMode;
 }
 
 /** `AdapterConfig` is an alias so adapter files can be read on their own. */

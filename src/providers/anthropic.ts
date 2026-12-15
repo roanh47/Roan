@@ -30,6 +30,11 @@ import {
   readSseLines,
   truncatedStream,
 } from "./stream.js";
+import {
+  judgeStreamEof,
+  parseStreamTerminatorMode,
+  toolArgumentsComplete,
+} from "./stream-terminator.js";
 
 /** Header value the Messages API requires. */
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -381,6 +386,8 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       const toolBlocks = new Map<number, PendingToolBlock>();
       const toolOrder: number[] = [];
       let sawMessageStop = false;
+      let sawChunk = false;
+      let lostPayload = false;
       let reasoningChars = 0;
 
       const handleEvent = (payload: string): void => {
@@ -389,11 +396,28 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
         try {
           parsed = JSON.parse(payload);
         } catch {
+          // Same boundary as openai-compat: a malformed payload that was
+          // carrying text or tool input is lost content in both modes.
+          if (
+            payload.includes('"text"') ||
+            payload.includes("partial_json") ||
+            payload.includes("tool_use")
+          ) {
+            lostPayload = true;
+          }
           return;
         }
         const event = asRecord(parsed);
         if (!event) return;
         const type = asString(event["type"]);
+        if (
+          type === "message_start" ||
+          type === "content_block_start" ||
+          type === "content_block_delta" ||
+          type === "message_delta"
+        ) {
+          sawChunk = true;
+        }
 
         if (type === "message_start") {
           const message = asRecord(event["message"]);
@@ -503,9 +527,19 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       await readSseLines("anthropic", res.body, (line) => {
         if (line.startsWith("data:")) handleEvent(line.slice(5).trim());
       });
-      if (!sawMessageStop) {
-        throw truncatedStream("anthropic", "no message_stop arrived");
-      }
+      const verdict = judgeStreamEof(
+        parseStreamTerminatorMode(cfg.streamTerminator),
+        {
+          finished: sawMessageStop,
+          sawChunk,
+          incompleteToolCall: [...toolBlocks.values()].some(
+            (block) => block.name === "" || !toolArgumentsComplete(block.json),
+          ),
+          lostPayload,
+        },
+        "message_stop",
+      );
+      if (!verdict.ok) throw truncatedStream("anthropic", verdict.detail);
 
       const calls: ToolCall[] = [];
       for (const index of toolOrder) {
