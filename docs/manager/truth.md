@@ -209,6 +209,19 @@ Rules of this list:
   daemon (clean refusal), and the `--help`/usage paths above. Not
   exercised: signing/Android/AppImage/release scripts (keys, SDK,
   artifacts, network) beyond `--help`.
+- Round 9 batch F, CONTRIBUTING verified (2026-12-15): no
+  `CONTRIBUTING.md` existed; created from AGENTS.md/README/manager
+  reality and linked from README. Every command in it was run in the
+  `r9-f` worktree: both `npm ci` installs, typecheck, build, unit
+  (1,878), source (230), integration (14 + 1 skipped S50), web test
+  (427) and build, ownership, check:docs/deps/release, scan:secrets,
+  perf:budget (15/15), status, single-file forms for all three
+  suites, dev/smoke/proof scripts, and changelog generation to a
+  temp file. Every named path exists; check:docs now verifies 74
+  relative links in 61 files including the new one. Caveat: this
+  sandbox's git wrapper strips `core.hooksPath` from config, so that
+  one setup line is verified as a command, not as a persisted
+  setting here.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
