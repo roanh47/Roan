@@ -281,7 +281,7 @@ Rules of this list:
   doing status + To do/Doing/Done sheet (T70 subset), mermaid sequence
   diagrams (C10 remainder), pinned conversations (C53). Gate:
   typecheck, build, 1,758 unit, 208 source, 427 web, web build,
-  ownership check (803 files). Not pushed. Remaining §1.3 gaps are
+  ownership check (805 files). Not pushed. Remaining §1.3 gaps are
   decision/device/dependency-shaped and stay documented there: PTY and
   terminal pane (T14/T15, needs a PTY dependency), Code Mode (T16,
   scope), per-project trust (T23/A07, trust posture is the owner's),
