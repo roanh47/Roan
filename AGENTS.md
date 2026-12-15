@@ -131,6 +131,8 @@ npx tsx --test tests/*.test.ts             # source/walking suite
 npx tsx --test tests/integration/*.test.ts # integration (1 skipped: conflict semantics)
 npm --prefix web test                      # web suite (vitest)
 npm run ownership   # ownership map check; npm run status prints tree facts
+npm run check:release # version copies + Tauri config + workflow/script audit
+npm run changelog -- --from <tag> --out CHANGELOG.md  # regenerate the changelog
 ```
 
 These are developer tools, not a product interface: nothing here is a command the

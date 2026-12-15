@@ -180,6 +180,29 @@ Rules of this list:
   uncaught exception. Gate on `r6-b`: typecheck, build, 1,569 unit,
   177 source, 6 integration + 1 skipped (conflict semantics, owner
   decision), ownership check (720 files). Web untouched. Not pushed.
+- Round 6 batch C on `r6-c` (2026-12-15, release readiness):
+  `scripts/check-release.mjs` (`npm run check:release`, wired into CI
+  and the publish job) proves all 11 version copies agree at 0.1.9
+  (both package.json files, both lockfiles, `src/version.ts`, Cargo
+  toml+lock, tauri.conf, workflow APP_VERSION), the Tauri config points
+  at `../web/dist` with existing icons, updater endpoint/key and the
+  daemon sidecar, workflows only call scripts that exist, and the dry
+  run publishes nothing. `scripts/changelog.mjs` generated `CHANGELOG.md`
+  (115 non-merge commits, `main..HEAD`, muse-build rounds 1–5).
+  `scripts/check-artifacts.sh` no longer expects the old `.exe`/exactly
+  four assets: it requires the four installers plus `latest.json`,
+  allows signed updater artifacts, rejects strays (fake-`gh` tests in
+  `tests/check-artifacts.test.ts`; check/changelog tests in
+  `tests/release-check.test.ts`). Linux dry-runs executed here:
+  typecheck, daemon build, CLI build + typecheck, web build, sidecar
+  SEA build (125 MB) started on a fresh home (`/healthz` ok, UI true),
+  `npm pack` (13 files, 25.4 kB) installed to a scratch prefix and the
+  packed `roan --help` ran, `tauri info` parsed the config. Not proven
+  here: no cargo/rustc/webkit2gtk on this machine, so no AppImage/MSI/
+  DMG/APK build; the published `latest.json` feed and native
+  install/relaunch remain unproven until a real release (S01/S06).
+  Packaging/install/release/updates docs corrected where they still
+  described deleted helpers, NSIS, or a missing updater feed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

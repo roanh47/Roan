@@ -25,38 +25,39 @@ The daemon owns the chain; this code renders events and sends intents.
 
 ## Building
 
-Dependencies are new to this directory (React, Vite, TypeScript types). Per
-`AGENTS.md`, adding them is a decision for the owner; once agreed:
+Dependencies live in this directory (React, Vite, TypeScript types) with
+their own lockfile:
 
 ```bash
-cd web
-npm install
-npm run typecheck   # tsc --noEmit
-npm run build       # tsc --noEmit && vite build → web/dist/
+npm --prefix web ci          # from web/package-lock.json
+npm --prefix web run typecheck   # tsc --noEmit
+npm --prefix web run build       # tsc --noEmit && vite build → web/dist/
 ```
 
 `vite.config.ts` sets `base: "./"`, so `dist/index.html` references its assets
 relatively. That matters because the document is loaded from disk (Tauri) or
 from the APK's assets (Android), not from an HTTP origin.
 
-`npm run dev` starts Vite on port 5173. That is a development convenience for
-working on the UI inside a shell's dev window (`devUrl`), not a product
-interface. Nothing in this directory is part of the root `tsconfig.json` or the
-root build.
+`npm --prefix web run dev` starts Vite on port 5173. That is a development
+convenience only: the shipped `tauri.conf.json` sets no `devUrl`, and
+`npm run check:release` fails if one appears. Nothing in this directory is
+part of the root `tsconfig.json` or the root build.
 
 ## How the shells embed it
 
 ### Desktop (Tauri)
 
 ```jsonc
-// tauri.conf.json
+// src-tauri/tauri.conf.json (as shipped; no devUrl)
 {
   "build": {
-    "frontendDist": "../web/dist",
-    "devUrl": "http://localhost:5173"
+    "beforeBuildCommand": "npm --prefix web run build",
+    "frontendDist": "../web/dist"
   },
   "app": {
-    "windows": [{ "title": "Roan", "width": 1100, "height": 760, "theme": "Dark" }]
+    "windows": [{ "label": "main", "title": "Roan", "width": 1180, "height": 780,
+                  "minWidth": 760, "minHeight": 520, "theme": "Dark",
+                  "decorations": true }]
   }
 }
 ```

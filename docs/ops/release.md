@@ -19,10 +19,12 @@ conf="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 ```
 
 So the tag is `v0.1.9` today, and the next one only after every version copy
-says so: `tauri.conf.json`, `Cargo.toml`, `package.json`, `web/package.json`,
-`src/version.ts` and the workflow's `APP_VERSION` (artifact names come from
-the last). Bump them all in the same commit. v0.1.9 is published with all
-four assets.
+says so — all eleven of them, lockfiles and `Cargo.lock` included.
+`npm run check:release` lists and compares every copy (CI and the publish
+job both run it), and `node scripts/changelog.mjs --from <last-tag> --out
+CHANGELOG.md` regenerates the changelog for the range. Bump them all in
+the same commit. v0.1.9 is published with all four installers; it predates
+the `latest.json` updater feed the workflow now publishes alongside them.
 
 ## Four runners, four builds
 
@@ -56,9 +58,13 @@ Per platform:
   permanent key and verified against `signing/android-cert-sha256.txt`;
   installable with "install unknown apps" enabled.
 
-Each job copies exactly one bundler output into `out/` under the name above,
-deletes `src-tauri/target/*/release/bundle` so no second file can escape, and
-uploads `out/<name>` as an artifact (7-day retention, `if-no-files-found: error`).
+Each job copies its installer into `out/` under the name above — desktop
+jobs also copy the signed updater artifact (`.msi.sig`, `.AppImage.sig`,
+macOS `.app.tar.gz` plus its `.sig`) when the bundler emitted one, warning
+instead of failing when it did not — deletes
+`src-tauri/target/*/release/bundle` so no second file can escape, and
+uploads those exact paths as one artifact (7-day retention,
+`if-no-files-found: error`).
 
 ## The AppImage, built and run on this machine
 
@@ -256,23 +262,31 @@ To ship a build that opens on double-click:
 The `release` job runs only after all four builds succeed (`needs:` all four),
 on `ubuntu-latest`:
 
-1. **Tag matches the config version** — fails otherwise (see above).
-2. **Downloads all four artifacts** with `merge-multiple: true` into `release/`.
-3. **Keeps only the four expected files.** Anything else is deleted as a stray;
-   any missing expected file fails the job:
+1. **Release readiness** — `node scripts/check-release.mjs`: all version
+   copies agree, Tauri config and workflow/script references are sound.
+2. **Tag matches the config version** — fails otherwise (see above).
+3. **Downloads all four artifacts** with `merge-multiple: true` into `release/`.
+4. **Keeps the four installers plus the signed updater artifacts.**
+   Anything else is deleted as a stray; any missing installer fails the
+   job, and `scripts/make-latest-json.mjs` then builds `latest.json`
+   from the `.sig` files, failing the publish when nothing was signed:
 
    ```sh
    expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}.apk"
    ```
 
-4. **Deletes any existing release for the tag** (`gh release delete --yes || true`),
+5. **Deletes any existing release for the tag** (`gh release delete --yes || true`),
    so a re-run replaces the release instead of accumulating old assets.
-5. **Creates the release** with `softprops/action-gh-release@v2`: name
-   `Roan v<version>`, `draft: false`, `prerelease: false`, and
-   `fail_on_unmatched_files: true`.
+6. **Creates the release** with `softprops/action-gh-release@v2`: name
+   `Roan v<version>`, `draft: false`, `prerelease: false`,
+   `fail_on_unmatched_files: true`, files `release/*` (the pruned
+   directory: four installers, `latest.json`, signed updater artifacts).
 
 The release body warns that desktop builds are unsigned and that the APK is
 signed with Roan's own key and installs with "install unknown apps" enabled.
+After publishing, `scripts/check-artifacts.sh v<version>` asserts the
+release carries exactly that set (updater artifacts allowed, strays not);
+against v0.1.9 it reports the then-absent `latest.json`, correctly.
 
 ## Honest state
 
@@ -283,7 +297,7 @@ headlessly, maps its window and runs its sidecar.
 
 Not proven: the MSI and DMG have never been launched on real Windows/macOS,
 the APK has no real-phone proof, desktop code signing and notarisation do
-not exist, no `latest.json` updater feed is published (the in-app check is
-the GitHub-releases path in `docs/ops/updates.md`), and there are no store
-listings or winget manifests. See `docs/ops/packaging.md` and
-`docs/manager/truth.md`.
+not exist, the `latest.json` updater feed the workflow now publishes has
+no live release proving it yet (v0.1.9 predates it; `docs/ops/updates.md`),
+and there are no store listings or winget manifests. See
+`docs/ops/packaging.md` and `docs/manager/truth.md`.

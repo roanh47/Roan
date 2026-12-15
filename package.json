@@ -21,6 +21,8 @@
     "tauri": "tauri",
     "status": "node scripts/status.mjs",
     "ownership": "node scripts/ownership.mjs --check",
+    "check:release": "node scripts/check-release.mjs",
+    "changelog": "node scripts/changelog.mjs",
     "build:cli": "tsc -p cli/tsconfig.json",
     "prepare": "npm run build:cli"
   },

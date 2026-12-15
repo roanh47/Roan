@@ -109,7 +109,8 @@ Commands
 
 Options
   --url <ws-url>   The daemon port. Default ws://127.0.0.1:6769/, or
-                   ROAN_CONTROL_URL, or ROAN_CONTROL_HOST + ROAN_CONTROL_PORT.
+                   ROAN_CONTROL_URL, or ROAN_HOST + ROAN_PORT (the old
+                   ROAN_CONTROL_HOST + ROAN_CONTROL_PORT still work).
   --json           Print the daemon's answer as JSON.
   -h, --help       Show this text.
 

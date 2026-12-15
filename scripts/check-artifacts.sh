@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Assert that a GitHub release has exactly the four assets we expect, with
-# exact names and nothing else.
+# Assert that a GitHub release carries the four installers and the
+# updater feed release.yml publishes, with exact names and nothing else.
+# The signed updater artifacts (.sig files, the macOS .app.tar.gz) are
+# allowed but not required here: a platform whose bundler emitted none
+# is omitted from latest.json with a workflow warning, by design.
 #
 # Usage: scripts/check-artifacts.sh <tag> [<owner/repo>]
 #
@@ -8,7 +11,7 @@
 # (e.g. v0.0.1) and the version is taken from the tag itself. The repo is
 # auto-detected from the current checkout when not passed.
 #
-# Exit codes: 0 = exactly the four expected assets, 1 = mismatch or lookup
+# Exit codes: 0 = the expected assets and no strays, 1 = mismatch or lookup
 # failure. Never mutates anything; safe to run in CI after a release.
 set -euo pipefail
 
@@ -40,10 +43,20 @@ fi
 version="${BASH_REMATCH[1]}"
 
 expected=(
-  "Roan-${version}-x64.exe"
+  "Roan-${version}-x64.msi"
   "Roan-${version}-arm64.dmg"
   "Roan-${version}-x86_64.AppImage"
   "Roan-${version}.apk"
+  "latest.json"
+)
+
+# Signed updater artifacts the publish job keeps when the bundler made
+# them; anything else on the release is a stray.
+allowed=(
+  "Roan-${version}-x64.msi.sig"
+  "Roan-${version}-arm64.app.tar.gz"
+  "Roan-${version}-arm64.app.tar.gz.sig"
+  "Roan-${version}-x86_64.AppImage.sig"
 )
 
 # --- Fetch the release assets ----------------------------------------------
@@ -74,7 +87,7 @@ for name in "${expected[@]}"; do
 done
 for got in "${actual[@]}"; do
   found=0
-  for name in "${expected[@]}"; do
+  for name in "${expected[@]}" "${allowed[@]}"; do
     if [ "$got" = "$name" ]; then found=1; break; fi
   done
   [ "$found" -eq 1 ] || extra+=("$got")
@@ -85,10 +98,6 @@ echo "assets on release (${#actual[@]}):"
 for got in "${actual[@]}"; do echo "  $got"; done
 
 status=0
-if [ "${#actual[@]}" -ne 4 ]; then
-  echo "error: expected exactly 4 assets, found ${#actual[@]}" >&2
-  status=1
-fi
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "error: missing expected asset(s):" >&2
   for name in "${missing[@]}"; do echo "  - $name" >&2; done
@@ -101,9 +110,9 @@ if [ "${#extra[@]}" -gt 0 ]; then
 fi
 
 if [ "$status" -ne 0 ]; then
-  echo "FAIL: release assets do not match the expected four files" >&2
+  echo "FAIL: release assets do not match the expected installers plus updater feed" >&2
   exit 1
 fi
 
-echo "OK: all four expected assets are present and nothing else"
+echo "OK: the four installers and latest.json are present, updater artifacts allowed, no strays"
 exit 0

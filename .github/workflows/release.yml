@@ -407,6 +407,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # All version copies, Tauri config and workflow/script references
+      # agree before anything is published (scripts/check-release.mjs).
+      - name: Release readiness check
+        run: node scripts/check-release.mjs
+
       - name: Check tag matches the app version
         run: |
           set -euo pipefail
