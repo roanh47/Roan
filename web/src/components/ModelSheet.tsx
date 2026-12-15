@@ -48,12 +48,18 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
     setQuery("");
     if (provider === null) return;
     void (async () => {
-      const answer = await client.request<{ models?: LiveModel[]; error?: string }>("models_list", {
-        id: provider,
-      });
-      if (!alive) return;
-      if (answer.error !== undefined) setError(answer.error);
-      setModels(answer.models ?? []);
+      try {
+        const answer = await client.request<{ models?: LiveModel[]; error?: string }>("models_list", {
+          id: provider,
+        });
+        if (!alive) return;
+        if (answer.error !== undefined) setError(answer.error);
+        setModels(answer.models ?? []);
+      } catch {
+        if (!alive) return;
+        setError("the daemon did not answer — check the connection and reopen this sheet");
+        setModels([]);
+      }
     })();
     return () => {
       alive = false;
@@ -148,7 +154,7 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
               spellCheck={false}
               autoComplete="off"
             />
-            {error !== null ? <p className="sheet__note sheet__note--bad">{error}</p> : null}
+            {error !== null ? <p className="sheet__note sheet__note--bad" role="alert">{error}</p> : null}
             {models === null ? <p className="sheet__note">Loading models…</p> : null}
             {models !== null && models.length === 0 && error === null ? (
               <p className="sheet__note">This provider lists no models.</p>

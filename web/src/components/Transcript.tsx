@@ -453,6 +453,7 @@ export function Transcript({
         {pending.map((item) => (
           <div className="bubble bubble--out bubble--pending" key={item.id}>
             {item.text}
+            {item.queued ? <span className="bubble__queued">queued — sends when the daemon is back</span> : null}
           </div>
         ))}
       </div>

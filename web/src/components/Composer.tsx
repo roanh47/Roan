@@ -81,8 +81,15 @@ const PLAN_PILL_ON: CSSProperties = {
 
 
 interface ComposerProps {
-  /** Locked while a turn is open or the chain is not connected. */
+  /** Locked while a turn is open. */
   disabled: boolean;
+  /**
+   * The daemon is not answering: typing and sending still work (the
+   * message queues and flushes on reconnect), but everything that needs
+   * the daemon — plan toggle, attachments, dictation, slash/mention
+   * menus — is off.
+   */
+  offline?: boolean;
   placeholder: string;
   onSend: (text: string, image?: AttachedImage) => void;
   /** Text handed over by the Android share sheet; the stamp makes it fresh. */
@@ -148,6 +155,7 @@ export const MIC_UNAVAILABLE_HINT =
 
 export function Composer({
   disabled,
+  offline = false,
   placeholder,
   onSend,
   onPickFile,
@@ -179,12 +187,12 @@ export function Composer({
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   // The slash menu lives between the slash and the first space of the draft.
-  const prefix = disabled ? null : slashPrefix(value);
+  const prefix = disabled || offline ? null : slashPrefix(value);
   const offered = prefix !== null && dismissed !== value ? filterCommands(commands, prefix) : [];
   const slashOpen = prefix !== null && offered.length > 0;
   // Typing `@` offers the workspace files; picking one finishes the mention
   // the daemon will expand into that file's content.
-  const partial = disabled || client === undefined ? null : mentionPartial(value);
+  const partial = disabled || offline || client === undefined ? null : mentionPartial(value);
   const offeredFiles =
     partial !== null && dismissed !== value && files !== null
       ? files.filter((file) => file.path.toLowerCase().includes(partial.toLowerCase())).slice(0, 8)
@@ -267,7 +275,7 @@ export function Composer({
    * this component only says which way the user flipped it.
    */
   function setPlan(next: boolean): void {
-    if (disabled || onPlanModeChange === undefined) return;
+    if (disabled || offline || onPlanModeChange === undefined) return;
     setMenuOpen(false);
     onPlanModeChange(next);
   }
@@ -355,7 +363,7 @@ export function Composer({
   }
 
   function toggleRecording(): void {
-    if (disabled || onRecord === undefined) return;
+    if (disabled || offline || onRecord === undefined) return;
     setMenuOpen(false);
     onRecord();
   }
@@ -406,7 +414,7 @@ export function Composer({
               whiteSpace: "nowrap",
               cursor: "pointer",
             }}
-            disabled={disabled || onPlanModeChange === undefined}
+            disabled={disabled || offline || onPlanModeChange === undefined}
             onClick={() => setPlan(false)}
           >
             Approve plan
@@ -459,7 +467,7 @@ export function Composer({
           planning ? "Plan mode is on: read-only. Turn it off" : "Plan mode is off: the agent may write and run commands"
         }
         title="Plan mode: read-only research, nothing is executed until you approve"
-        disabled={disabled || onPlanModeChange === undefined}
+        disabled={disabled || offline || onPlanModeChange === undefined}
         onClick={() => setPlan(!planning)}
       >
         Plan
@@ -471,7 +479,7 @@ export function Composer({
           className={menuOpen ? "composer__plus composer__plus--open" : "composer__plus"}
           aria-label="Add to the message"
           aria-expanded={menuOpen}
-          disabled={disabled}
+          disabled={disabled || offline}
           onClick={() => {
             setMenuOpen((open) => !open);
             if (!menuOpen) void openFiles();
@@ -555,7 +563,7 @@ export function Composer({
               ? "Stop recording and transcribe it"
               : "Record a voice message"
         }
-        disabled={disabled || onRecord === undefined}
+        disabled={disabled || offline || onRecord === undefined}
         onClick={toggleRecording}
       >
         <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false">

@@ -2699,3 +2699,31 @@ pre {
   font-size: 12.5px;
   font-weight: 600;
 }
+
+/* Notices and daemon errors in the main view: visible, dismissible, chrome. */
+.appnotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 720px;
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 13px;
+}
+.appnotice > span {
+  flex: 1;
+  min-width: 0;
+}
+.appnotice--error {
+  border-color: rgba(255, 143, 143, 0.45);
+}
+.bubble__queued {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--faint);
+}

@@ -19,6 +19,8 @@ export interface ConnectionBannerProps {
   status: ConnectionStatus;
   /** Why the connection is down, when the client can say more than the status. */
   reason?: string | null;
+  /** "auth" when the daemon keeps refusing the credential, not merely down. */
+  issue?: "auth" | null;
   onRetry: () => void;
 }
 
@@ -36,7 +38,7 @@ export function connectionDetail(status: ConnectionStatus): string {
   }
 }
 
-export function ConnectionBanner({ status, reason, onRetry }: ConnectionBannerProps): ReactElement | null {
+export function ConnectionBanner({ status, reason, issue, onRetry }: ConnectionBannerProps): ReactElement | null {
   const [dismissed, setDismissed] = useState(false);
 
   // A real connection clears the dismissal: the next failure is new news.
@@ -48,14 +50,14 @@ export function ConnectionBanner({ status, reason, onRetry }: ConnectionBannerPr
   if (status === "open" || status === "idle") return null;
   if (dismissed) return null;
 
-  const detail = connectionDetail(status);
+  const detail = issue === "auth" ? "the connection is refused before it opens" : connectionDetail(status);
   const why = typeof reason === "string" && reason.trim().length > 0 ? reason.trim() : null;
 
   return (
     <div className="connbanner" role="status" aria-live="polite">
       <span className="connbanner__dot" aria-hidden="true" />
       <span className="connbanner__text">
-        <strong className="connbanner__headline">Daemon not connected</strong>
+        <strong className="connbanner__headline">{issue === "auth" ? "Daemon refused this device" : "Daemon not connected"}</strong>
         <span className="connbanner__detail">{why === null ? detail : `${detail} · ${why}`}</span>
       </span>
       <button type="button" className="connbanner__retry" onClick={onRetry}>

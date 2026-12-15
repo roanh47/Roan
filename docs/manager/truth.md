@@ -488,3 +488,15 @@ owner decision (§1.7) in its title and skip reason.
   rows with a "Show earlier messages" expansion; an unresolved approval
   is pinned above the window so it can never be hidden. Proof:
   `web/src/chain.test.ts`, `web/src/transcript.test.ts`.
+- Offline queueing + error surfaces: a message typed while the daemon is
+  down queues in the client (bubble marked queued), flushes in order on
+  reconnect, and a message sent just before a drop is resent with the
+  same id; the daemon now treats a resent client id as a no-op (before,
+  the event deduped but the turn ran twice). Auth refusal is named: no
+  credential, or repeated pre-open refusals, shows "Daemon refused this
+  device" with the recovery instead of "daemon not answering". Bug
+  fixed: app notices (send/export/voice failures) and `control_error`
+  while connected were never rendered in the main view. Proof:
+  `web/src/chain.test.ts`, `web/src/App.test.tsx`,
+  `web/src/components/ConnectionBanner.test.tsx`, walking resent-message
+  test in `tests/walking-turns.test.ts`.

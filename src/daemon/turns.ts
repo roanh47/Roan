@@ -150,6 +150,25 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
 
   /** Messages typed while a turn runs: one queue per conversation, FIFO. */
   const queues = new Map<string, MessageQueue>();
+  /**
+   * Client message ids already accepted, newest last. The app resends a
+   * message whose echo it never saw (sent, then the socket dropped), and
+   * the resend must be a no-op: without this the stored event deduped but
+   * the turn ran a second time. Bounded FIFO; an id older than the window
+   * is a message nobody is still resending.
+   */
+  const acceptedEchoIds: string[] = [];
+  const acceptedEchoIdSet = new Set<string>();
+  const rememberEchoId = (id: string): boolean => {
+    if (acceptedEchoIdSet.has(id)) return false;
+    acceptedEchoIdSet.add(id);
+    acceptedEchoIds.push(id);
+    if (acceptedEchoIds.length > 512) {
+      const oldest = acceptedEchoIds.shift();
+      if (oldest !== undefined) acceptedEchoIdSet.delete(oldest);
+    }
+    return true;
+  };
   /** Questions the owner has not answered yet, keyed by request id. */
   const pendingAsks = new Map<string, { resolve: (answer: string | null) => void; timer: NodeJS.Timeout }>();
   const queueFor = (sessionId: string): MessageQueue => {
@@ -683,6 +702,13 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   ): Promise<void> => {
     if (!ctx.session) return;
     const current = ctx.session;
+    if (echoId !== undefined && echoId.length > 0 && !rememberEchoId(echoId)) {
+      // A resend of a message already accepted: echo the stored event so
+      // the app's pending bubble clears, and run nothing again.
+      const stored = current.store.eventById(current.identity.chainId, echoId);
+      if (stored !== undefined) ctx.control?.broadcast({ t: "append", event: stored });
+      return;
+    }
     const sessionId = resolveSession(wanted) ?? startSession(text.slice(0, 60));
     if (sessionId === null) return;
     // A turn owns the chain until it ends. Typing while it runs is not an
