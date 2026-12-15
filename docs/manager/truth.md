@@ -195,7 +195,7 @@ were not changed.
 | S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/useDeepLink.ts`; single-instance forwarding round 3 (`src/daemon/instance-link.test.ts`) | clicked link landing in the app on a real OS |
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
-| S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; aria/role usage; reduced-motion | no a11y device pass (screen reader, real phone) |
+| S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; `web/src/contrast.test.ts` (AA tokens, both themes/accents); `web/src/components/a11y.dom.test.tsx` (slash-menu keyboard, distinct names); aria/role usage; reduced-motion; round 6 batch E audit | no a11y device pass (screen reader, real phone) |
 | S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket) | native shell on a real device |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | PROVEN | `web/src/panels/JobsPanel.test.tsx`; `tests/walking-tools.test.ts` (S45/S46 frames) | — |
