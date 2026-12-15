@@ -36,6 +36,11 @@ export type EventType =
   | "node"
   /** A machine is no longer part of this chain: { node, by }. */
   | "node_remove"
+  | "node_revoke"
+  | "invite_create"
+  | "invite_revoke"
+  | "invite_redeem"
+  | "device_credential"
   /** An MCP server this chain knows: its shape and whether it is on. */
   | "mcp_server"
   /** Per-tool policy: whether a tool exists and whether it must ask first. */

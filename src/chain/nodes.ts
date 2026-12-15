@@ -12,6 +12,11 @@ import type { Event } from "../protocol/types.js";
  * `node` announcement from that node brings it back. A tombstone therefore only
  * means "nobody has heard from this device since", never "this device is gone
  * for good" — a live device that reconnects is not a ghost.
+ *
+ * `node_revoke` is the other statement: this device is out, for good. No
+ * announcement brings a revoked node back, and peers refuse to sync with it
+ * (see `foldDeviceAccess` in invites.ts). Joining again is a new node id
+ * through a fresh invite, never the old identity knocking again.
  */
 export interface NodeInfo {
   readonly node: string;
@@ -37,6 +42,8 @@ export interface NodeRoster {
    * been taken out of the chain and announce itself again.
    */
   readonly removed: ReadonlySet<string>;
+  /** Ids a `node_revoke` took out for good; announcements do not revive these. */
+  readonly revoked: ReadonlySet<string>;
 }
 
 function readOne(event: Event, data: NodeData): NodeInfo | null {
@@ -65,11 +72,17 @@ function asNodeData(value: unknown): NodeData | null {
 export function foldNodeRoster(events: readonly Event[]): NodeRoster {
   const byNode = new Map<string, NodeInfo>();
   const removed = new Set<string>();
+  const revoked = new Set<string>();
 
   for (const event of events) {
     const data = asNodeData(event.data);
     if (data === null) continue;
 
+    if (event.type === "node_revoke") {
+      const target = typeof data.node === "string" && data.node.length > 0 ? data.node : null;
+      if (target !== null) revoked.add(target);
+      continue;
+    }
     if (event.type === "node_remove") {
       const target = typeof data.node === "string" && data.node.length > 0 ? data.node : null;
       if (target !== null) removed.add(target);
@@ -86,8 +99,10 @@ export function foldNodeRoster(events: readonly Event[]): NodeRoster {
     removed.delete(info.node);
   }
 
-  const visible = [...byNode.values()].filter((info) => !removed.has(info.node));
-  return { visible, removed };
+  const visible = [...byNode.values()].filter(
+    (info) => !removed.has(info.node) && !revoked.has(info.node),
+  );
+  return { visible, removed, revoked };
 }
 
 /**
