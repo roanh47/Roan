@@ -189,6 +189,13 @@ Rules of this list:
   fixed: a revoke/redeem folding before its create was dropped and
   the later create resurrected the invite as pending and usable;
   terminal statements are now tombstones the create lands on.
+  Cron (`src/cron/schedule.property.test.ts`): spec round-trips,
+  junk never throws and accepted specs are in range and schedulable,
+  next firings strictly after now on matching local days, no matching
+  wall-clock minute skipped (documented DST gap/repeat edges allowed),
+  iteration and monotonicity in now; verified under six timezones
+  including 30/45-minute DST zones. Bug fixed: `formatOnce` did not
+  zero-pad years under 1000, producing a spec `parseSchedule` rejects.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

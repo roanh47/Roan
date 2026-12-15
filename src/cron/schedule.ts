@@ -226,7 +226,7 @@ export function formatOnce(at: number): string {
   const date = new Date(at);
   const pad = (value: number): string => String(value).padStart(2, "0");
   return (
-    `once ${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `once ${String(date.getFullYear()).padStart(4, "0")}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
     `${pad(date.getHours())}:${pad(date.getMinutes())}`
   );
 }
