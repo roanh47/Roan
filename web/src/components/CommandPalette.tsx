@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { cssVar, fonts, radii, space } from "../theme";
 import { useModalFocus } from "../useModalFocus.js";
 
-export interface CommandAction { id: string; label: string; hint?: string }
+export interface CommandAction {
+  id: string;
+  label: string;
+  hint?: string;
+  /** Extra words the filter matches but the row does not show. */
+  keywords?: string;
+}
 
 export interface CommandPaletteProps {
   /** Actions offered by the shell. Filtering happens here, the shell owns the list. */
@@ -57,7 +63,7 @@ export function CommandPalette({
     const needle = query.trim().toLowerCase();
     if (needle === "") return actions;
     return actions.filter((action): boolean =>
-      `${action.id} ${action.label} ${action.hint ?? ""}`.toLowerCase().includes(needle),
+      `${action.id} ${action.label} ${action.hint ?? ""} ${action.keywords ?? ""}`.toLowerCase().includes(needle),
     );
   }, [actions, query]);
 

@@ -2055,6 +2055,17 @@ pre {
   gap: 2px;
 }
 
+.settings__search {
+  width: 100%;
+  padding: 11px 14px;
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--fg);
+  font: inherit;
+}
+
 .settings__row {
   display: flex;
   align-items: center;

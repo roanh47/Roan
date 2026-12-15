@@ -399,7 +399,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       setShortcutsOpen(true);
       return;
     }
-    if (id.startsWith("page:")) openSettings(id.slice("page:".length) as SettingsPage);
+    if (id.startsWith("page:")) {
+      // Deep items carry a slug after the page: page:notifications:quiet-hours.
+      openSettings(id.slice("page:".length).split(":")[0] as SettingsPage);
+    }
   }
 
   useGlobalKeys({

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { foldGoals } from "../../../src/chain/goals.js";
 import type { ChainClient, ChainSnapshot, SessionSummary } from "../chain.js";
 import { AppearancePage } from "./AppearancePage.js";
@@ -33,7 +33,7 @@ import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
 import { DevicesPage } from "./DevicesPage.js";
-import { SETTINGS_ROWS, type SettingsPage } from "../settings.js";
+import { searchSettings, type SettingsPage } from "../settings.js";
 import { daemonHttpUrl } from "../host.js";
 
 export interface SettingsViewProps {
@@ -65,11 +65,46 @@ export function SettingsView({
   onLoadLog,
   onVoiceSaved,
 }: SettingsViewProps): ReactElement {
+  const [query, setQuery] = useState("");
+  const found = searchSettings(query);
+  const searching = query.trim().length > 0;
   return (
     <>
     {page === "menu" ? (
         <section className="panel settings">
-          {SETTINGS_ROWS.map(([id, label, hint]) => (
+          <input
+            className="settings__search"
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            spellCheck={false}
+            autoComplete="off"
+          />
+          {found.deep.length > 0 ? (
+            <>
+              <h3 className="panel__subtitle">In settings</h3>
+              {found.deep.map((item) => (
+                <button
+                  key={`${item.page}:${item.label}`}
+                  type="button"
+                  className="settings__row"
+                  onClick={() => onPage(item.page)}
+                >
+                  <span className="settings__cell">
+                    <span className="settings__label">{item.label}</span>
+                    <span className="settings__hint">{item.hint}</span>
+                  </span>
+                  <span className="settings__chevron" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              ))}
+              <h3 className="panel__subtitle">Pages</h3>
+            </>
+          ) : null}
+          {found.rows.map(([id, label, hint]) => (
             <button key={id} type="button" className="settings__row" onClick={() => onPage(id)}>
               <span className="settings__cell">
                 <span className="settings__label">{label}</span>
@@ -80,6 +115,11 @@ export function SettingsView({
               </span>
             </button>
           ))}
+          {searching && found.rows.length === 0 && found.deep.length === 0 ? (
+            <p className="panel__sub" role="status">
+              No settings match “{query.trim()}”.
+            </p>
+          ) : null}
         </section>
       ) : page === "providers" ? (
         <ProvidersPanel

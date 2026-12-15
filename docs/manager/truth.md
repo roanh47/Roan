@@ -786,3 +786,12 @@ Every new setting is synced (rule 9); no new dependency.
   Proof: `src/daemon/notification-prefs.test.ts` (gate + quiet boundaries),
   `web/src/panels/NotificationsPanel.test.tsx`. Native delivery remains
   unverified as before.
+- Settings search: the menu filters by label, hint and per-page keywords
+  (`web/src/settings.ts`), and deep items inside pages (quiet hours, text
+  size, accent, API keys, start at login, pairing, updates, …) are their
+  own results jumping to the page, with a no-match line. Palette parity:
+  `web/src/palette.ts` offers every page and deep item with the same
+  keywords (unique `page:<page>:<slug>` ids; the shell parses the page
+  back out), and the palette filter matches keywords. Proof:
+  `web/src/settings.test.ts` (incl. parity), existing
+  `CommandPalette.test.tsx` uniqueness case.
