@@ -709,6 +709,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         ) : null}
         {view === "chat" ? (
           <Conversation
+            emptyHint={
+              snapshot.modelConfigured === false
+                ? "No model is chosen yet, so Roan has nothing to answer with. Pick one in Settings \u2192 Models & keys and paste its key \u2014 it syncs to every device you add, no server or account needed."
+                : snapshot.sync !== undefined && !snapshot.sync.upToDate
+                  ? "Catching up with the chain this device joined \u2014 the history appears here as it arrives."
+                  : null
+            }
             events={visible}
             pending={snapshot.pending}
             node={snapshot.node}

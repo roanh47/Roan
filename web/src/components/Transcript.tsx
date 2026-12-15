@@ -33,6 +33,8 @@ interface TranscriptProps {
   onReadAloud?: (text: string) => void;
   /** The answer text currently being read aloud, if any. */
   speakingText?: string | null;
+  /** Setup guidance for an empty chat (no model chosen yet), replacing the generic invitation. */
+  emptyHint?: string | null;
 }
 
 /**
@@ -417,6 +419,7 @@ export function Transcript({
   onEditMessage,
   onReadAloud,
   speakingText = null,
+  emptyHint = null,
 }: TranscriptProps): ReactElement {
   const rows = useMemo(() => buildRows(events, node), [events, node]);
   const turn = useMemo(() => openTurn(events), [events]);
@@ -479,10 +482,10 @@ export function Transcript({
         {empty ? (
           <div className="empty">
             <div className="empty__mark" aria-hidden="true" />
-            <p className="empty__title">Where should we start?</p>
+            <p className="empty__title">{emptyHint !== null ? "One step first" : "Where should we start?"}</p>
             <p className="empty__text">
-              Ask anything, have Roan work in the workspace, or plan something for later. Everything
-              you type here is on every device in the chain.
+              {emptyHint ??
+                "Ask anything, have Roan work in the workspace, or plan something for later. Everything you type here is on every device in the chain."}
             </p>
           </div>
         ) : null}
