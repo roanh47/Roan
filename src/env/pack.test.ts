@@ -31,6 +31,36 @@ test("the provider key travels in the env snapshot", async () => {
   }
 });
 
+test("secrets, state and the local workspace never enter the env snapshot", async () => {
+  // Rule 7/9 re-walk (round 7): the key in config.json travels (above),
+  // but the per-device mechanism must not — a snapshot carrying the
+  // control token or chain.db would erase the device distinction.
+  const home = await mkdtemp(join(tmpdir(), "roan-env-"));
+  try {
+    await writeFile(join(home, "config.json"), JSON.stringify({ model: "m" }), "utf8");
+    for (const dir of ["secrets", "state", "workspace", "synced-workspace"]) {
+      await mkdir(join(home, dir), { recursive: true });
+    }
+    await writeFile(join(home, "secrets", "control-token"), "device-secret", "utf8");
+    await writeFile(join(home, "secrets", "identity.json"), "{}", "utf8");
+    await writeFile(join(home, "state", "chain.db"), "db-bytes", "utf8");
+    await writeFile(join(home, "workspace", "note.md"), "local only", "utf8");
+    await writeFile(join(home, "synced-workspace", "shared.md"), "travels as events", "utf8");
+    const entries = await collectEnvEntries({ home });
+    const paths = entries.map((entry) => entry.path);
+    assert.ok(paths.includes("config.json"), "the synced config travels");
+    for (const banned of ["secrets/", "state/", "workspace/", "synced-workspace/"]) {
+      assert.ok(
+        !paths.some((path) => path.startsWith(banned)),
+        `${banned} must never be packed, got ${paths.join(", ")}`,
+      );
+    }
+    assert.ok(!JSON.stringify(entries).includes("device-secret"));
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 test("a snapshot over the entry or total-byte cap is refused whole", () => {
   const entry = (path: string) => ({
     path, kind: "file", sha256: sha256Hex(Buffer.from("x")), size: 1,

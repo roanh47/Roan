@@ -1,6 +1,12 @@
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { parseBlocks, parseInline } from "../markdown.js";
+import { MathSpan, MermaidDiagram } from "./Diagram.js";
+import { parseFlowchart } from "../mermaid.js";
+
+function parseFlowchartKind(source: string): boolean {
+  return parseFlowchart(source) !== null;
+}
 
 /**
  * Renders markdown for one assistant message. Every text node goes through
@@ -31,6 +37,8 @@ function Inline({ source }: { source: string }): ReactElement {
                 {token.text}
               </a>
             );
+          case "math":
+            return <MathSpan source={token.text} key={index} />;
           case "text":
             return <span key={index}>{token.text}</span>;
         }
@@ -84,8 +92,22 @@ function CodeBlock({ lang, text }: { lang: string; text: string }): ReactElement
 
 function renderBlock(block: ParsedBlock, key: number): ReactNode {
   switch (block.kind) {
-    case "code":
+    case "code": {
+      if (block.lang.toLowerCase() === "mermaid") {
+        const diagram = <MermaidDiagram source={block.text} key={key} />;
+        // Unsupported diagram kinds keep their source, labelled honestly.
+        if (parseFlowchartKind(block.text)) return diagram;
+        return (
+          <div key={key}>
+            <p className="md__diagram-note">Diagram source (this kind is not drawn yet):</p>
+            <CodeBlock lang={block.lang} text={block.text} />
+          </div>
+        );
+      }
       return <CodeBlock lang={block.lang} text={block.text} key={key} />;
+    }
+    case "math":
+      return <MathSpan source={block.text} display key={key} />;
     case "heading": {
       const Tag = (block.level === 1 ? "h1" : block.level === 2 ? "h2" : "h3") as "h1" | "h2" | "h3";
       return (

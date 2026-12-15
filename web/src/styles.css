@@ -581,6 +581,93 @@ pre {
   font-weight: 600;
 }
 
+/* Math (C09) and mermaid flowcharts (C10): hand-rolled subsets, no
+   dependency. Fractions stack, roots overline, diagrams are SVG in the
+   theme tokens so both themes and accents hold. */
+.md__math {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.md__math--display {
+  text-align: center;
+  font-size: 1.12em;
+  padding: 6px 0;
+  overflow-x: auto;
+}
+
+.md__frac {
+  display: inline-flex;
+  flex-direction: column;
+  vertical-align: middle;
+  text-align: center;
+  margin: 0 0.15em;
+  font-size: 0.85em;
+  line-height: 1.25;
+}
+
+.md__frac-top {
+  border-bottom: 1px solid currentColor;
+  padding: 0 0.3em;
+}
+
+.md__frac-bottom {
+  padding: 0 0.3em;
+}
+
+.md__sqrt-body {
+  border-top: 1px solid currentColor;
+  padding: 0 0.15em;
+}
+
+.md__diagram {
+  margin: 0;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 8px;
+  overflow-x: auto;
+}
+
+.md__diagram-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.md__diagram-node {
+  fill: var(--surface-2);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.md__diagram-edge {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.md__diagram-arrow {
+  fill: var(--muted);
+}
+
+.md__diagram-label {
+  fill: var(--text);
+  font-size: 13px;
+}
+
+.md__diagram-edgelabel {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.md__diagram-note {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
 /* Per-answer actions: Copy on every answer, Regenerate on the newest one.
    Quiet chips, no chrome — the words are the interface. */
 .answer__actions {

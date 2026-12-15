@@ -45,6 +45,29 @@ describe("persisted audit log", () => {
     assert.doesNotMatch(readFileSync(file, "utf8"), /sk-secretsecretsecret/);
   });
 
+  it("redacts every field in memory, on disk and on restore, not just the reason", async () => {
+    const file = auditFilePath(join(home, "b2"));
+    const log = createPersistedAuditLog({ file });
+    const secret = "sk-ant-abcdefghijklmnopqrstuvwxyz0123456789";
+    log.record({
+      tool: "web_fetch",
+      decision: "allow",
+      paths: [`https://example.test/?token=${secret}`],
+      reason: `fetched with ${secret}`,
+    });
+    // The screen reads the in-memory list: it must already be scrubbed.
+    assert.doesNotMatch(JSON.stringify(log.list()), /sk-ant-/);
+    await log.flush();
+    assert.doesNotMatch(readFileSync(file, "utf8"), /sk-ant-/);
+    const restored = createPersistedAuditLog({ file });
+    assert.doesNotMatch(JSON.stringify(restored.list()), /sk-ant-/);
+    // A legacy line written before full redaction is scrubbed on restore.
+    const legacy = parseAuditLine(
+      JSON.stringify({ seq: 9, at: 1, tool: "x", decision: "allow", paths: [secret], reason: secret }),
+    );
+    assert.doesNotMatch(JSON.stringify(legacy), /sk-ant-/);
+  });
+
   it("rotates at the byte cap and keeps only the archives allowed", async () => {
     const dir = join(home, "c");
     const file = auditFilePath(dir);

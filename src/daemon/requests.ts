@@ -1875,6 +1875,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             summarize(current.store.read(current.identity.chainId, 1, 100_000)),
           );
         }
+        const { crashDoctorLine } = await import("./crash-report.js");
+        const crashLines = [crashDoctorLine(paths.workspace)];
         const backupStatus = backup.status();
         const backupLines = [
           `backup: ${backupStatus.enabled ? `scheduled (${backupStatus.schedule}, keep ${String(backupStatus.keep)})` : "scheduled backups off"}` +
@@ -1897,7 +1899,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           diagnostics,
           chainCheck,
           backup: backupStatus,
-          text: [formatDiagnostics(diagnostics), ...checkLines, ...backupLines].join("\n"),
+          text: [formatDiagnostics(diagnostics), ...checkLines, ...backupLines, ...crashLines].join("\n"),
         });
         return;
       }

@@ -45,10 +45,12 @@ export function ContextMeter({
   meter,
   onCompact,
   compactDisabled,
+  onRecap,
 }: {
   meter: MeterReading | null;
   onCompact: () => void;
   compactDisabled: boolean;
+  onRecap?: () => void;
 }): ReactElement | null {
   if (meter === null) return null;
   const percent = meter.percent ?? 0;
@@ -83,6 +85,16 @@ export function ContextMeter({
       <span className="panel__sub" style={{ whiteSpace: "nowrap" }}>
         context {meterLabel(meter)}
       </span>
+      {onRecap !== undefined ? (
+        <button
+          type="button"
+          className="rail__button"
+          onClick={onRecap}
+          title="What happened in this chat so far"
+        >
+          Recap
+        </button>
+      ) : null}
       <button
         type="button"
         className="rail__button"

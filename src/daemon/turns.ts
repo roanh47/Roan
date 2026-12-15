@@ -20,6 +20,7 @@ import { adoptEnvEvent } from "./env-sync.js";
 import { join, resolve } from "node:path";
 import { callNode, createRunOnNodeTool, type RelayOptions } from "./relay.js";
 import { autoTitleFor, readSessions, sessionMessages } from "../chain/sessions.js";
+import { cleanGeneratedTitle, mayReplaceTitle, titlePrompt } from "./session-title.js";
 import { conversationModel } from "../chain/session-model.js";
 import { modelForTurnRole, type Role } from "../providers/roles.js";
 import { isSideSession } from "../side/side-question.js";
@@ -799,8 +800,17 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // title is a placeholder, and the rename rides the chain like any other.
     const indexAfter = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
     const infoAfter = indexAfter.sessions.find((entry) => entry.id === sessionId);
+    // The slice title this first turn carries, if it is one: either just
+    // applied over a placeholder, or the name startSession gave a brand-new
+    // conversation. A name the owner chose is neither, and is never
+    // replaced by the generated title below (M08).
+    let sliceTitle: string | null = null;
     if (infoAfter !== undefined && infoAfter.messages <= 1) {
       const autoTitle = autoTitleFor(infoAfter.title, text);
+      if (autoTitle !== null) sliceTitle = autoTitle;
+      else if (infoAfter.title === text.slice(0, 60) || infoAfter.title === text.trim().slice(0, 60)) {
+        sliceTitle = infoAfter.title;
+      }
       if (autoTitle !== null) {
         const named = current.store.append(current.identity.chainId, {
           id: uuid(),
@@ -1004,6 +1014,44 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     });
     for (const result of ended) {
       if (result.exitCode !== 0) log(`hook turn_end failed (${String(result.exitCode)}): ${result.command}`);
+    }
+    // Name the conversation properly (M08): only when this was its first
+    // turn, it still carries the slice title, and a background model is
+    // set — the main model is never billed for a title. A rename during
+    // the turn wins; a failed call keeps the slice.
+    if (sliceTitle !== null) {
+      try {
+        const background = await auxProvider("background");
+        if (background !== null) {
+          const messages = sessionMessages(
+            current.store.read(current.identity.chainId, 1, 100_000),
+            sessionId,
+          );
+          const answerText = [...messages].reverse().find((m) => m.role === "assistant")?.text ?? "";
+          const reply = await chat(
+            background,
+            [{ role: "user", content: titlePrompt(text, answerText) }],
+            { maxTokens: 40 },
+          );
+          const generated = cleanGeneratedTitle(
+            typeof reply.content === "string" ? reply.content : "",
+          );
+          const now = readSessions(current.store.read(current.identity.chainId, 1, 100_000));
+          const info = now.sessions.find((entry) => entry.id === sessionId);
+          if (generated !== null && info !== undefined && mayReplaceTitle(info.title, sliceTitle)) {
+            const named = current.store.append(current.identity.chainId, {
+              id: uuid(),
+              node: current.identity.nodeId,
+              type: "session_title",
+              data: { session: sessionId, title: generated },
+            });
+            ctx.control?.broadcast({ t: "append", event: named });
+            ctx.control?.sendState();
+          }
+        }
+      } catch (error) {
+        log(`title: generated title failed, keeping the slice: ${String(error)}`);
+      }
     }
     // Distil at most three durable facts from the finished session. A failed
     // distil never breaks the turn; the fold is a no-op when nothing changed.

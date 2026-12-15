@@ -13,6 +13,7 @@ import { loadIdentity } from "./identity.js";
 import { openStoreWithRecovery, sweepPartialWrites } from "./recovery.js";
 import { recoverConfig } from "./recovery-config.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths } from "./paths.js";
+import { writeCrashReport } from "./crash-report.js";
 import { ensureBootstrapFiles } from "./bootstrap.js";
 import { loadSettings } from "./settings.js";
 import { startControlServer } from "./control.js";
@@ -308,12 +309,16 @@ async function main(): Promise<void> {
   // exception is different: state may be half-mutated, so it is logged
   // and the process exits for its supervisor to restart clean.
   process.on("unhandledRejection", (reason: unknown) => {
+    writeCrashReport(paths.workspace, "unhandled-rejection", reason);
     log(
       "daemon: unhandled rejection contained: " +
         (reason instanceof Error ? reason.message : String(reason)),
     );
   });
   process.on("uncaughtException", (error: Error) => {
+    // Synchronous and redacted: the record survives the restart this
+    // handler is about to cause, and it never leaves this device (S37).
+    writeCrashReport(paths.workspace, "uncaught-exception", error);
     log("daemon: uncaught exception, restarting clean: " + error.message);
     browserLauncher.reap();
     daemonLock.release();

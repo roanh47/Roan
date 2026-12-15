@@ -5,6 +5,8 @@ import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
 import { Composer, type ComposerAttachments } from "./components/Composer.js";
 import { CompactCard, ContextMeter, type CompactPreviewData, type MeterReading } from "./components/ContextMeter.js";
+import { RecapCard } from "./components/RecapCard.js";
+import { sessionRecap } from "./recap.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
 import { SkillProposals } from "./components/SkillProposals.js";
@@ -257,6 +259,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       return true;
     }
     if (name === "compact") void openCompact();
+    else if (name === "recap") setRecapOpen(true);
     else if (name === "new") newChat();
     else if (name === "model") setSheetOpen(true);
     else if (name === "plan") setPlanMode(!planMode);
@@ -356,6 +359,11 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const [meter, setMeter] = useState<MeterReading | null>(null);
   const [compactPreview, setCompactPreview] = useState<CompactPreviewData | null>(null);
   const [compactBusy, setCompactBusy] = useState(false);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const recap = useMemo(
+    () => (recapOpen ? sessionRecap(snapshot.events, activeSession) : null),
+    [recapOpen, snapshot.events, activeSession],
+  );
   const eventCount = snapshot.events.length;
   useEffect(() => {
     if (activeSession === null || snapshot.status !== "open") return;
@@ -890,10 +898,12 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             onCancel={() => setCompactPreview(null)}
           />
         ) : null}
+        {recap !== null ? <RecapCard recap={recap} onClose={() => setRecapOpen(false)} /> : null}
         <ContextMeter
           meter={meter}
           onCompact={() => void openCompact()}
           compactDisabled={compactBusy || turn !== null || activeSession === null}
+          onRecap={() => setRecapOpen(true)}
         />
         <Composer
           disabled={disabled}
