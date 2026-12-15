@@ -103,6 +103,38 @@ export async function checkForUpdate(options: CheckForUpdateOptions = {}): Promi
   }
 }
 
+/** The daemon's `update_check` reply, narrowed for the reader. */
+export interface DaemonUpdateReply {
+  check?: {
+    kind?: string;
+    latest?: string;
+    notes?: string;
+    reason?: string;
+  };
+}
+
+/**
+ * The daemon's answer as an UpdateCheck. "current" and "could not tell"
+ * stay distinct here too: an unreachable release is never "newest".
+ */
+export function parseDaemonUpdateCheck(reply: DaemonUpdateReply): UpdateCheck {
+  const kind = reply.check?.kind;
+  if (kind === "update") {
+    return {
+      status: "available",
+      update: {
+        version: String(reply.check?.latest ?? ""),
+        ...(typeof reply.check?.notes === "string" ? { notes: reply.check.notes } : {}),
+      },
+    };
+  }
+  if (kind === "current") return { status: "newest" };
+  return {
+    status: "unreachable",
+    reason: String(reply.check?.reason ?? "the release could not be read"),
+  };
+}
+
 /** The one sentence the card shows for a check, or null when there is none. */
 export function describeUpdateCheck(result: UpdateCheck): string | null {
   switch (result.status) {

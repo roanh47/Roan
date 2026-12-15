@@ -33,7 +33,19 @@ Settings screens, synced like everything else) and the git panel are wired throu
 daemon too, as are desktop notifications, `roan://` deep links, start-at-login,
 the per-device control credential, deferred tool schemas, the audit screen,
 the tool rate-limit knob, read-aloud/dictation, the hooks and plugins screens,
-the git diff view, edit-and-branch and the conversation tree. Native delivery
+the git diff view, edit-and-branch and the conversation tree. A render
+crash lands on a recovery screen (reload, try again, copy diagnostics)
+instead of a blank app. Appearance carries a synced text size and accent
+colour next to the theme. The model picker stars favorites, remembers
+recent picks (both synced), and answers to the arrow keys. Notifications
+have per-kind switches and quiet hours next to the master switch.
+Settings is searchable, deep items included, and the command palette
+finds the same things by the same words. Empty lists say why they are
+empty, and the keyboard covers the composer, stopping, regenerating,
+switching chats, the model picker, the sidebar and find-in-chats. The
+doctor reads as pass/fail checks with a copy-diagnostics button, and the
+app checks for an update once at start-up (banner plus a Settings badge;
+the manual check stays in About). Native delivery
 of notifications/deep links/autostart and real-device behaviour are still
 unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the

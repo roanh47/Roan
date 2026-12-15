@@ -374,7 +374,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         if (before !== null && after !== null) {
           parts.push(`~${String(Math.round(before / 100) / 10)}k → ~${String(Math.round(after / 100) / 10)}k tokens`);
         }
-        rows.push({ kind: "meta", key: event.id, text: parts.join(" · ") });
+        rows.push({ kind: "meta", key: event.id, seq: event.seq, text: parts.join(" · ") });
         break;
       }
       case "workspace": {
@@ -599,7 +599,7 @@ function RowView({
                 : `${row.tool} — denied`}
           </span>
           {row.preview !== null && row.resolved === null ? (
-            <span className="approval__preview" style={{ display: "block", whiteSpace: "pre-wrap", fontSize: 12, opacity: 0.8 }}>
+            <span className="approval__preview" style={{ display: "block", whiteSpace: "pre-wrap", fontSize: "calc(12px * var(--font-scale))", opacity: 0.8 }}>
               {row.preview}
             </span>
           ) : null}

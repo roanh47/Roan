@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { checkForUpdate, describeUpdateCheck, runsInApp, type UpdateCheck } from "./update.js";
+import {
+  checkForUpdate,
+  describeUpdateCheck,
+  parseDaemonUpdateCheck,
+  runsInApp,
+  type UpdateCheck,
+} from "./update.js";
 
 /**
  * The card's honesty rests on these four outcomes. In particular: a check that
@@ -80,5 +86,22 @@ describe("describeUpdateCheck", () => {
 
   test("has nothing to say in the browser", () => {
     expect(describeUpdateCheck({ status: "browser" })).toBeNull();
+  });
+});
+
+describe("parseDaemonUpdateCheck", () => {
+  test("an available update carries its version and notes", () => {
+    expect(
+      parseDaemonUpdateCheck({ check: { kind: "update", latest: "0.2.0", notes: "fixes" } }),
+    ).toEqual({ status: "available", update: { version: "0.2.0", notes: "fixes" } });
+  });
+
+  test("current is newest; anything else is unreachable, never newest", () => {
+    expect(parseDaemonUpdateCheck({ check: { kind: "current" } })).toEqual({ status: "newest" });
+    expect(parseDaemonUpdateCheck({ check: { kind: "unreachable", reason: "HTTP 503" } })).toEqual({
+      status: "unreachable",
+      reason: "HTTP 503",
+    });
+    expect(parseDaemonUpdateCheck({}).status).toBe("unreachable");
   });
 });

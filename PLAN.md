@@ -180,6 +180,10 @@ that cannot run a turn is a screen, not a peer (AGENTS.md rule 7). The cost is
 stated plainly in `docs/security.md`: a chain copy is as sensitive as the
 provider key in it.
 
+That includes the small switches: appearance (theme, text size, accent),
+notification choices and model favorites/recents are settings like any
+other, changed on one device and changed on all of them.
+
 What never travels is the syncing mechanism itself: `secrets/` holds this
 device's identity, the peer token and the per-device control credential, and
 `state/` holds this device's copy of the chain. Those are plain files

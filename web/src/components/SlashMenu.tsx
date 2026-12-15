@@ -47,10 +47,10 @@ const rowActive: CSSProperties = {
   ...rowStyle, borderColor: cssVar("lineSoft"), background: cssVar("lineSoft"),
 };
 const nameStyle: CSSProperties = {
-  fontFamily: fonts.mono, fontSize: 13, color: cssVar("accent"),
+  fontFamily: fonts.mono, fontSize: "calc(13px * var(--font-scale))", color: cssVar("accent"),
 };
 const descriptionStyle: CSSProperties = {
-  fontSize: 12.5, color: cssVar("muted"), overflow: "hidden",
+  fontSize: "calc(12.5px * var(--font-scale))", color: cssVar("muted"), overflow: "hidden",
   textOverflow: "ellipsis", whiteSpace: "nowrap",
 };
 

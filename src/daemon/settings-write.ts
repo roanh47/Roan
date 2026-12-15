@@ -3,11 +3,31 @@ import { chmod, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
-import { isThemeSetting, loadSettings, parseComputerGrants, type Settings, type ThemeSetting } from "./settings.js";
+import {
+  isAccentSetting,
+  isFontSizeSetting,
+  isThemeSetting,
+  loadSettings,
+  parseComputerGrants,
+  type AccentSetting,
+  type FontSizeSetting,
+  type Settings,
+  type ThemeSetting,
+} from "./settings.js";
 import { parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 import { parseRoleModels, type RolePins } from "../providers/roles.js";
 import { parseVoiceSettings, type VoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit, type ToolRateLimitSettings } from "../safety/rate-limit.js";
+import {
+  parseNotificationPrefs,
+  type NotificationPrefs,
+} from "./notification-prefs.js";
+import {
+  FAVORITE_MODELS_CAP,
+  RECENT_MODELS_CAP,
+  parseModelRefs,
+  type ModelRef,
+} from "./model-prefs.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -27,9 +47,14 @@ const SETTINGS_KEYS = [
   "roleModels",
   "deviceOnly",
   "theme",
+  "fontSize",
+  "accent",
   "computerGrants",
   "notifications",
+  "notificationPrefs",
   "autostart",
+  "favoriteModels",
+  "recentModels",
   "voice",
   "toolRateLimit",
 ] as const satisfies readonly (keyof Settings)[];
@@ -57,10 +82,18 @@ export interface SettingsPatch {
   deviceOnly?: boolean;
   /** dark, light, or follow the operating system. */
   theme?: ThemeSetting;
+  fontSize?: FontSizeSetting;
+  accent?: AccentSetting;
   /** The whole map; the caller adds or removes one conversation. */
   computerGrants?: Record<string, number>;
   notifications?: boolean;
+  /** The whole preference object; the caller merges one field at a time. */
+  notificationPrefs?: NotificationPrefs;
   autostart?: boolean;
+  /** The whole starred list; the caller toggles one entry with `withFavorite`. */
+  favoriteModels?: readonly ModelRef[];
+  /** The whole recent list, newest first; the caller records one pick. */
+  recentModels?: readonly ModelRef[];
   /** The whole voice object; the caller merges one field at a time. */
   voice?: VoiceSettings;
   /** The whole rate-limit object. */
@@ -129,6 +162,16 @@ function parsePatch(input: unknown): SettingsPatch {
       patch.theme = value;
       continue;
     }
+    if (key === "fontSize") {
+      if (!isFontSizeSetting(value)) throw new Error("fontSize must be small, normal, large or xlarge");
+      patch.fontSize = value;
+      continue;
+    }
+    if (key === "accent") {
+      if (!isAccentSetting(value)) throw new Error("accent must be green, blue, purple, orange or rose");
+      patch.accent = value;
+      continue;
+    }
     if (key === "notifications" || key === "autostart") {
       if (typeof value !== "boolean") throw new Error(`setting ${key} must be a boolean`);
       patch[key] = value;
@@ -136,6 +179,18 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "computerGrants") {
       patch.computerGrants = parseComputerGrants(value);
+      continue;
+    }
+    if (key === "notificationPrefs") {
+      patch.notificationPrefs = parseNotificationPrefs(value);
+      continue;
+    }
+    if (key === "favoriteModels") {
+      patch.favoriteModels = parseModelRefs(value, FAVORITE_MODELS_CAP);
+      continue;
+    }
+    if (key === "recentModels") {
+      patch.recentModels = parseModelRefs(value, RECENT_MODELS_CAP);
       continue;
     }
     if (key === "voice") {

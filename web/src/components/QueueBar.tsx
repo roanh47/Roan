@@ -33,7 +33,7 @@ const HEAD: CSSProperties = {
   alignItems: "baseline",
   gap: 6,
   fontFamily: "var(--mono)",
-  fontSize: 11,
+  fontSize: "calc(11px * var(--font-scale))",
   color: "var(--faint)",
 };
 
@@ -50,14 +50,14 @@ const ROW: CSSProperties = {
   display: "flex",
   alignItems: "baseline",
   gap: 8,
-  fontSize: 13,
+  fontSize: "calc(13px * var(--font-scale))",
   color: "var(--muted)",
 };
 
 const POSITION: CSSProperties = {
   flex: "none",
   fontFamily: "var(--mono)",
-  fontSize: 11,
+  fontSize: "calc(11px * var(--font-scale))",
   color: "var(--faint)",
 };
 

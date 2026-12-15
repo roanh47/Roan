@@ -27,6 +27,8 @@ interface FakeOptions {
   readonly models?: { id: string; name: string }[];
   readonly modelsError?: string;
   readonly pickError?: string;
+  readonly favorites?: { provider: string; model: string }[];
+  readonly recents?: { provider: string; model: string }[];
 }
 
 function fakeClient(options: FakeOptions = {}): ChainClient {
@@ -40,6 +42,25 @@ function fakeClient(options: FakeOptions = {}): ChainClient {
             { id: "model-b", name: "Model B" },
           ],
           ...(options.modelsError === undefined ? {} : { error: options.modelsError }),
+        } as T);
+      }
+      if (kind === "model_prefs") {
+        const favorites = [...(options.favorites ?? [])];
+        if (typeof data["favorite"] === "boolean") {
+          const ref = { provider: String(data["provider"]), model: String(data["model"]) };
+          const kept = favorites.filter(
+            (entry) => !(entry.provider === ref.provider && entry.model === ref.model),
+          );
+          return Promise.resolve({
+            ok: true,
+            favorites: data["favorite"] ? [...kept, ref] : kept,
+            recents: options.recents ?? [],
+          } as T);
+        }
+        return Promise.resolve({
+          ok: true,
+          favorites,
+          recents: options.recents ?? [],
         } as T);
       }
       if (kind === "effort") {
@@ -172,5 +193,89 @@ describe("ModelSheet", () => {
 
     await mount(fakeClient({ models: [], modelsError: "the provider refused the key" }));
     expect(container.textContent).toContain("the provider refused the key");
+  });
+
+  it("favorites and recents sit on top, each model once, stale ids hidden", async () => {
+    await mount(
+      fakeClient({
+        models: [
+          { id: "model-a", name: "Model A" },
+          { id: "model-b", name: "Model B" },
+          { id: "model-c", name: "Model C" },
+        ],
+        favorites: [
+          { provider: "prov-1", model: "model-c" },
+          { provider: "other", model: "model-a" },
+          { provider: "prov-1", model: "gone" },
+        ],
+        recents: [
+          { provider: "prov-1", model: "model-b" },
+          { provider: "prov-1", model: "model-c" },
+        ],
+      }),
+    );
+    const text = container.textContent ?? "";
+    expect(text).toContain("Favorites");
+    expect(text).toContain("Recent");
+    expect(text).toContain("All models");
+    expect(text.indexOf("Favorites")).toBeLessThan(text.indexOf("Model C"));
+    expect(text.indexOf("Recent")).toBeLessThan(text.indexOf("Model B"));
+    expect(text.indexOf("All models")).toBeLessThan(text.indexOf("Model A"));
+    // Model C is starred and recent, but listed once.
+    expect(container.querySelectorAll(".sheet__row")).toHaveLength(3);
+    expect(container.querySelector(".sheet__star--on")).not.toBeNull();
+  });
+
+  it("the star toggles through model_prefs and moves the model up", async () => {
+    await mount(fakeClient());
+    const star = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Add Model B to favorites"]',
+    );
+    if (star === null) throw new Error("no star for Model B");
+    await act(async () => {
+      star.click();
+    });
+    expect(asked).toContainEqual({
+      kind: "model_prefs",
+      data: { provider: "prov-1", model: "model-b", favorite: true },
+    });
+    expect(container.textContent).toContain("Favorites");
+    expect(
+      container.querySelector('[aria-label="Remove Model B from favorites"]'),
+    ).not.toBeNull();
+  });
+
+  it("arrows move the highlight and Enter picks; no match says so", async () => {
+    await mount(fakeClient());
+    const search = container.querySelector<HTMLInputElement>(".sheet__search");
+    if (search === null) throw new Error("no search field");
+    const key = async (name: string): Promise<void> => {
+      await act(async () => {
+        search.dispatchEvent(
+          new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+        );
+      });
+    };
+    // Highlight starts on the current model (A); Down moves to B, Enter picks it.
+    expect(container.querySelector(".sheet__row--highlighted")?.textContent).toContain("Model A");
+    await key("ArrowDown");
+    expect(container.querySelector(".sheet__row--highlighted")?.textContent).toContain("Model B");
+    await key("ArrowDown");
+    expect(container.querySelector(".sheet__row--highlighted")?.textContent).toContain("Model A");
+    await key("ArrowUp");
+    await key("Enter");
+    expect(sessionPicks).toEqual([{ session: "s-1", model: "model-b" }]);
+    expect(closed).toBe(1);
+
+    await mount(fakeClient());
+    const searchAgain = container.querySelector<HTMLInputElement>(".sheet__search");
+    if (searchAgain === null) throw new Error("no search field");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(searchAgain, "zzz");
+      searchAgain.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("No models match");
+    expect(container.querySelectorAll(".sheet__row")).toHaveLength(0);
   });
 });

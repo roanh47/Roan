@@ -120,6 +120,8 @@ export function createDaemonState(ctx: DaemonContext): {
       model: ctx.settings.model,
       provider: ctx.settings.provider,
       theme: ctx.settings.theme,
+      fontSize: ctx.settings.fontSize,
+      accent: ctx.settings.accent,
       onboarding: current === null,
       sessions:
         index === null

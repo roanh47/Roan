@@ -80,7 +80,7 @@ export function MinisPanel({ client }: { client: ChainClient }): ReactElement {
             {mini.status !== "working" && mini.result.length > 0 ? (
               <details>
                 <summary style={{ cursor: "pointer" }}>{mini.status === "done" ? "Summary" : "What went wrong"}</summary>
-                <pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0", fontSize: 12.5, lineHeight: 1.45 }}>
+                <pre style={{ whiteSpace: "pre-wrap", margin: "6px 0 0", fontSize: "calc(12.5px * var(--font-scale))", lineHeight: 1.45 }}>
                   {mini.result}
                 </pre>
               </details>

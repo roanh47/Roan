@@ -94,6 +94,8 @@ every broadcast and every `sendState()`.
 | `provider` | `string?` | Current provider id |
 | `sync` | `{ targetHead, upToDate, test?, grants?, peers? }?` | Join progress, sync self-test, device grants, per-link peer detail |
 | `theme` | `"dark" \| "light" \| "system"?` | The synced appearance setting |
+| `fontSize` | `"small" \| "normal" \| "large" \| "xlarge"?` | The synced text-size setting |
+| `accent` | `"green" \| "blue" \| "purple" \| "orange" \| "rose"?` | The synced accent-colour setting |
 | `sessions` | `{ id, title, messages, ephemeral?, branchOf? }[]?` | Conversations in the order they started; deleted and finished ephemeral ones are left out; `branchOf` marks an edit/rewind branch |
 | `archivedSessions` | `{ id, title, messages }[]?` | Archived conversations, hidden from the drawer |
 | `activeSession` | `string \| null?` | The conversation a bare `append` lands in |
@@ -238,6 +240,7 @@ Everything else is a request/reply kind handled by `onRequest` in
 | `provider_remove` | `id` | `{ ok: true }` |
 | `provider_pick` | `id`, `model?` | `{ ok: true, provider, model }` or `{ error: "unknown provider" }` |
 | `models_list` | `id` | `{ models, error? }` or `{ error: "unknown provider" }` |
+| `model_prefs` | `provider?`, `model?`, `favorite?` | `{ ok, favorites, recents }` — the synced starred/recent models; with all three fields it stars or unstars one |
 | `models_search` | `query?` | `{ models: { provider, providerName, model, modelName, context? }[], total, source }` (at most 200) |
 | `settings_save` | any of `apiKey`, `baseUrl`, `model`, `provider` | `{ ok: true, model, provider, keySet }` or `{ error: "nothing to save" }`; the key is never echoed |
 | `model_set` | `provider`, `model` | `{ ok: true, model, baseUrl }` or `{ error }` |
@@ -299,7 +302,7 @@ convention as above and are read from `requests.ts` where a client needs them.
 | Jobs/minis | `jobs_list`, `job_stop`, `minis_list`, `mini_stop` |
 | Computer | `computer_state`, `computer_allow`, `computer_stop`, `device_grant` |
 | Git | `git_status` (files plus staged/unstaged diff, `diffError` when the diff fails), `git_commit` |
-| Platform | `platform_settings` (notifications, autostart), `theme_set`, `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
+| Platform | `platform_settings` (notifications, autostart, notificationPrefs: per-kind switches + quietStart/quietEnd), `appearance_set` (theme, fontSize, accent; `theme_set` is the older name), `voice_settings`, `tts_speak`, `stt_transcribe`, `take_deep_link` |
 | Updates/doctor | `update_check`, `update_download`, `doctor`, `health`, `net_probe`, `sync_test` |
 | Misc | `plugins_list`, `todo_set` |
 

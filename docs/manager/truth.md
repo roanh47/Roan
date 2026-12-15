@@ -749,3 +749,87 @@ owner decision (§1.7) in its title and skip reason.
   motion already covered animations and now also scroll/drawer.
   Proof: `web/src/components/modal-focus.dom.test.tsx`. Real screen
   reader and real small-screen device remain unverified.
+
+### Round 4 batch D on `r4-d` (2026-12-15, not yet merged)
+
+Polish: error boundary, model-picker favorites/recents, appearance
+(font size, accent), settings search, notification granularity, empty
+states, keyboard shortcuts, doctor structure and the update auto-check.
+Every new setting is synced (rule 9); no new dependency.
+
+- Render crash recovery: `web/src/components/ErrorBoundary.tsx` wraps the
+  app in `web/src/main.tsx`; a throw shows reload / try again / copy
+  diagnostics (error, clipped stack, path without the query string, so a
+  `?pair=` code never rides into a bug report) instead of a blank page.
+  Proof: `web/src/components/ErrorBoundary.test.tsx` (5 tests). A real
+  crash in the Tauri/Android shell remains unverified.
+- Appearance text size + accent: synced `fontSize`
+  (small/normal/large/xlarge) and `accent` (green/blue/purple/orange/rose)
+  settings (`src/daemon/settings.ts`, closed sets, hand-edited values fall
+  back), written through `appearance_set` (theme included; `theme_set`
+  kept as the older name) via `saveShared`, so the choice publishes to the
+  chain at once — the old theme handler only saved the file and waited for
+  the env loop. The state frame carries both; the app applies
+  `--font-scale` (every font-size in `styles.css` and the inline styles is
+  `calc(Npx * var(--font-scale))`) and `data-accent` (accent token sets in
+  both themes; hard-coded green rgba values became `color-mix` on
+  `--accent`). Proof: `src/daemon/settings.test.ts` (appearance cases),
+  `web/src/appearance.test.ts`. Real-device rendering unverified.
+- Model picker favorites/recents: synced `favoriteModels`/`recentModels`
+  settings as provider+model pairs (`src/daemon/model-prefs.ts`; malformed
+  entries and duplicates dropped on read, recents capped at 8 newest
+  first). `model_prefs` reads/stars; every pick path records the recent
+  (`provider_pick`, `session_model_set`, `model_set` — the last also had a
+  Dutch error string, now English per rule 11). The sheet groups
+  Favorites / Recent / All models (each model once, ids the provider no
+  longer lists hidden), arrows+Enter drive the highlight from the search
+  field, and a query with no match says so. Proof:
+  `src/daemon/model-prefs.test.ts`, `web/src/components/ModelSheet.test.tsx`
+  (8 tests). Cross-device arrival of a star is the ordinary env sync,
+  unverified on two devices here.
+- Notification granularity: synced `notificationPrefs`
+  (`src/daemon/notification-prefs.ts`) — per-kind switches (turn finished,
+  job ended, question, approval; only a literal `false` turns one off) and
+  a quiet-hours window (`HH:MM`–`HH:MM`, start inclusive/end exclusive,
+  may cross midnight, half or malformed window means none, equal bounds
+  mean none). The daemon gate in `src/daemon/notify.ts` honours master
+  switch, kind switch and quiet window (device-local clock, approvals
+  included) at every existing call site via `ctx.settings`. New Settings →
+  Notifications page; `platform_settings` merges fields and validates.
+  Proof: `src/daemon/notification-prefs.test.ts` (gate + quiet boundaries),
+  `web/src/panels/NotificationsPanel.test.tsx`. Native delivery remains
+  unverified as before.
+- Settings search: the menu filters by label, hint and per-page keywords
+  (`web/src/settings.ts`), and deep items inside pages (quiet hours, text
+  size, accent, API keys, start at login, pairing, updates, …) are their
+  own results jumping to the page, with a no-match line. Palette parity:
+  `web/src/palette.ts` offers every page and deep item with the same
+  keywords (unique `page:<page>:<slug>` ids; the shell parses the page
+  back out), and the palette filter matches keywords. Proof:
+  `web/src/settings.test.ts` (incl. parity), existing
+  `CommandPalette.test.tsx` uniqueness case.
+- Empty states + keyboard: the rail says "No chats yet" or "No chats
+  match …" with a clear-search action (the model sheet's no-match line
+  landed with the picker). New global keys, all Ctrl/Cmd so plain typing
+  can never fire one (`?` help stays outside text fields): `/` focus
+  composer, `.` stop turn, Shift+R regenerate last answer (no key-repeat),
+  Shift+M model picker, `B` sidebar (drawer on narrow, column on wide),
+  `F` find in chats (focuses rail search), Alt+↑/↓ previous/next chat;
+  overlays guard the ones that would act behind a modal. All listed in
+  the Shortcuts dialog. Proof: `web/src/useGlobalKeys.test.tsx`,
+  `web/src/components/Rail.test.tsx`. Browser-reserved combos (Ctrl+F/N/B
+  in a plain browser tab) may still be intercepted by the browser; in the
+  app shell they are Roan's — unverified in a real shell here.
+- Doctor + update auto-check: the doctor card renders the daemon's
+  structured reply as pass/fail/warn checks (daemon, chain, chain
+  integrity with named problems, other devices, model, data folder;
+  `web/src/doctor.ts`), raw text under a fold, and a copy-diagnostics
+  button copying the daemon's own redacted text. On start-up, once the
+  daemon answers and a chain exists, the app asks `update_check` once: an
+  available update shows a dismissible banner (Open About) and an
+  "Update" badge on the rail's Settings entry; current/unreachable stay
+  silent and the manual check in About is unchanged. Proof:
+  `web/src/doctor.test.ts`, `web/src/components/DoctorCard.test.tsx`,
+  `web/src/update.test.ts` (daemon-reply parsing), `web/src/App.test.tsx`
+  (start-up check banner/badge/dismiss + silent-current). A real update
+  feed answer remains unverified here.

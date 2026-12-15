@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { cssVar, fonts, radii, space } from "../theme";
 import { useModalFocus } from "../useModalFocus.js";
 
-export interface CommandAction { id: string; label: string; hint?: string }
+export interface CommandAction {
+  id: string;
+  label: string;
+  hint?: string;
+  /** Extra words the filter matches but the row does not show. */
+  keywords?: string;
+}
 
 export interface CommandPaletteProps {
   /** Actions offered by the shell. Filtering happens here, the shell owns the list. */
@@ -37,12 +43,12 @@ const rowStyle: CSSProperties = {
 };
 const rowActive: CSSProperties = { ...rowStyle, background: cssVar("lineSoft") };
 const hintStyle: CSSProperties = {
-  marginLeft: "auto", fontFamily: fonts.mono, fontSize: 11.5, color: cssVar("faint"),
+  marginLeft: "auto", fontFamily: fonts.mono, fontSize: "calc(11.5px * var(--font-scale))", color: cssVar("faint"),
 };
 const noteStyle: CSSProperties = {
-  margin: 0, padding: `${space.lg}px ${space.md}px`, textAlign: "center", fontSize: 13, color: cssVar("faint"),
+  margin: 0, padding: `${space.lg}px ${space.md}px`, textAlign: "center", fontSize: "calc(13px * var(--font-scale))", color: cssVar("faint"),
 };
-const footerStyle: CSSProperties = { margin: 0, fontSize: 11.5, color: cssVar("faint") };
+const footerStyle: CSSProperties = { margin: 0, fontSize: "calc(11.5px * var(--font-scale))", color: cssVar("faint") };
 
 export function CommandPalette({
   actions, onRun, onClose, placeholder = "Type a command…",
@@ -57,7 +63,7 @@ export function CommandPalette({
     const needle = query.trim().toLowerCase();
     if (needle === "") return actions;
     return actions.filter((action): boolean =>
-      `${action.id} ${action.label} ${action.hint ?? ""}`.toLowerCase().includes(needle),
+      `${action.id} ${action.label} ${action.hint ?? ""} ${action.keywords ?? ""}`.toLowerCase().includes(needle),
     );
   }, [actions, query]);
 

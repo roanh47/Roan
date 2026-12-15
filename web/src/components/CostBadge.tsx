@@ -86,7 +86,7 @@ export default function CostBadge({
           alignItems: "baseline",
           gap: 6,
           fontFamily: "var(--mono)",
-          fontSize: 12,
+          fontSize: "calc(12px * var(--font-scale))",
           color: "var(--muted)",
           whiteSpace: "nowrap",
         }}
@@ -114,7 +114,7 @@ export default function CostBadge({
         borderRadius: 10,
         background: "var(--surface-2)",
         fontFamily: "var(--mono)",
-        fontSize: 12,
+        fontSize: "calc(12px * var(--font-scale))",
         color: "var(--muted)",
       }}
     >

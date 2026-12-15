@@ -9,12 +9,23 @@ import {
   type VoiceSettings,
 } from "./voice-settings.js";
 import {
+  DEFAULT_NOTIFICATION_PREFS,
+  parseNotificationPrefs,
+  type NotificationPrefs,
+} from "./notification-prefs.js";
+import {
+  FAVORITE_MODELS_CAP,
+  RECENT_MODELS_CAP,
+  parseModelRefs,
+  type ModelRef,
+} from "./model-prefs.js";
+import {
   DEFAULT_TOOL_RATE_LIMIT,
   parseToolRateLimit,
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -35,6 +46,26 @@ export type ThemeSetting = "dark" | "light" | "system";
 
 export function isThemeSetting(value: unknown): value is ThemeSetting {
   return value === "dark" || value === "light" || value === "system";
+}
+
+/** How large the app's text is: a setting, so it is the same on every device. */
+export type FontSizeSetting = "small" | "normal" | "large" | "xlarge";
+
+export function isFontSizeSetting(value: unknown): value is FontSizeSetting {
+  return value === "small" || value === "normal" || value === "large" || value === "xlarge";
+}
+
+/** The accent colour family; green is the one the app shipped with. */
+export type AccentSetting = "green" | "blue" | "purple" | "orange" | "rose";
+
+export function isAccentSetting(value: unknown): value is AccentSetting {
+  return (
+    value === "green" ||
+    value === "blue" ||
+    value === "purple" ||
+    value === "orange" ||
+    value === "rose"
+  );
 }
 
 export interface Settings {
@@ -77,6 +108,10 @@ export interface Settings {
   readonly deviceOnly: boolean;
   /** dark, light, or follow the operating system. */
   readonly theme: ThemeSetting;
+  /** Text size in the app; synced like the theme (rule 9). */
+  readonly fontSize: FontSizeSetting;
+  /** Accent colour family in the app; synced like the theme (rule 9). */
+  readonly accent: AccentSetting;
   /**
    * Computer use permissions: conversation id → the moment it ends, in
    * milliseconds. Synced, so a permission given on one device counts on the
@@ -90,11 +125,20 @@ export interface Settings {
    */
   readonly notifications: boolean;
   /**
+   * Per-kind notification switches and the quiet-hours window, refining
+   * the master switch above. Synced like every setting (rule 9).
+   */
+  readonly notificationPrefs: NotificationPrefs;
+  /**
    * Start Roan when the owner logs in to a desktop. Off by default; synced
    * like every setting, and each desktop applies it to itself (the OS entry
    * is per machine, the switch is not). A phone has no login to start at.
    */
   readonly autostart: boolean;
+  /** Models the owner starred in the picker; synced like every setting. */
+  readonly favoriteModels: readonly ModelRef[];
+  /** Models picked most recently, newest first; synced like every setting. */
+  readonly recentModels: readonly ModelRef[];
   /** Read-aloud and dictation: switches plus optional speech servers. */
   readonly voice: VoiceSettings;
   /**
@@ -117,9 +161,14 @@ const DEFAULTS: Settings = {
   roleModels: {},
   deviceOnly: false,
   theme: "system",
+  fontSize: "normal",
+  accent: "green",
   computerGrants: {},
   notifications: true,
+  notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
   autostart: false,
+  favoriteModels: [],
+  recentModels: [],
   voice: DEFAULT_VOICE_SETTINGS,
   toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
 };
@@ -174,9 +223,14 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       roleModels: parseRoleModels(parsed["roleModels"]),
       deviceOnly: parsed["deviceOnly"] === true,
       theme: isThemeSetting(parsed["theme"]) ? parsed["theme"] : DEFAULTS.theme,
+      fontSize: isFontSizeSetting(parsed["fontSize"]) ? parsed["fontSize"] : DEFAULTS.fontSize,
+      accent: isAccentSetting(parsed["accent"]) ? parsed["accent"] : DEFAULTS.accent,
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
       notifications: parsed["notifications"] !== false,
+      notificationPrefs: parseNotificationPrefs(parsed["notificationPrefs"]),
       autostart: parsed["autostart"] === true,
+      favoriteModels: parseModelRefs(parsed["favoriteModels"], FAVORITE_MODELS_CAP),
+      recentModels: parseModelRefs(parsed["recentModels"], RECENT_MODELS_CAP),
       voice: parseVoiceSettings(parsed["voice"]),
       toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
     };

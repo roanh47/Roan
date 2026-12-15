@@ -338,3 +338,44 @@ describe("sending while the daemon is down", () => {
     expect(container.textContent).not.toContain("queued — sends when the daemon is back");
   });
 });
+
+describe("the start-up update check", () => {
+  it("asks once when the daemon answers, banners an update, badges Settings", async () => {
+    await mount();
+    await connect();
+
+    const asked = socket().sent.filter((frame) => frame.t === "update_check");
+    expect(asked).toHaveLength(1);
+    expect(container.querySelector(".updatebanner")).toBeNull();
+
+    await act(async () => {
+      socket().receive({
+        t: "reply",
+        id: asked[0]?.["req"],
+        data: { check: { kind: "update", latest: "0.2.0" } },
+      });
+    });
+    expect(query(".updatebanner").textContent).toContain("Update available: Roan 0.2.0");
+    expect(query(".rail__updatebadge").textContent).toBe("Update");
+
+    // Dismissing the banner keeps the badge until the update lands.
+    await click(".updatebanner__dismiss");
+    expect(container.querySelector(".updatebanner")).toBeNull();
+    expect(container.querySelector(".rail__updatebadge")).not.toBeNull();
+  });
+
+  it("stays silent when the daemon says current", async () => {
+    await mount();
+    await connect();
+    const asked = socket().sent.filter((frame) => frame.t === "update_check");
+    await act(async () => {
+      socket().receive({
+        t: "reply",
+        id: asked[0]?.["req"],
+        data: { check: { kind: "current" } },
+      });
+    });
+    expect(container.querySelector(".updatebanner")).toBeNull();
+    expect(container.querySelector(".rail__updatebadge")).toBeNull();
+  });
+});

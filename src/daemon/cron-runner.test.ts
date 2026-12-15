@@ -26,9 +26,14 @@ function contextFor(paths: RoanPaths, store: EventStore, nodeId: string): Daemon
     auxiliary: NO_AUXILIARY,
     deviceOnly: false,
     theme: "system",
+    fontSize: "normal",
+    accent: "green",
     computerGrants: {},
     roleModels: {},
     notifications: true,
+    notificationPrefs: { turnDone: true, jobDone: true, question: true, approval: true, quietStart: "", quietEnd: "" },
+    favoriteModels: [],
+    recentModels: [],
     autostart: false,
     voice: {
       readAloud: true,
@@ -74,6 +79,59 @@ test("two runners on one chain fire a due job once between them", async () => {
       }),
       "utf8",
     );
+    const contextFor = (nodeId: string): DaemonContext => ({
+      paths,
+      log: () => undefined,
+      settings: {
+        baseUrl: "http://127.0.0.1:1",
+        model: "stub",
+        apiKey: "",
+        provider: "lmstudio",
+        effort: "normal",
+        access: { fullDisk: false },
+        fallbackModel: "",
+        fallbackProvider: "",
+        auxiliary: NO_AUXILIARY,
+        deviceOnly: false,
+        theme: "system",
+        fontSize: "normal",
+        accent: "green",
+        computerGrants: {},
+        roleModels: {},
+        favoriteModels: [],
+        recentModels: [],
+        notifications: true,
+        notificationPrefs: {
+          turnDone: true,
+          jobDone: true,
+          question: true,
+          approval: true,
+          quietStart: null,
+          quietEnd: null,
+        },
+        autostart: false,
+        voice: {
+          readAloud: true,
+          dictation: true,
+          ttsBaseUrl: "",
+          ttsModel: "",
+          ttsVoice: "",
+          ttsApiKey: "",
+          sttBaseUrl: "",
+          sttModel: "",
+          sttApiKey: "",
+        },
+        toolRateLimit: { limit: 300, windowSeconds: 60, burst: 60 },
+      },
+      session: {
+        identity: { nodeId, chainId: "chain-cron", token: "t", createdAt: new Date().toISOString() },
+        store,
+      },
+      syncTargetHead: null,
+      control: null,
+      activeTurn: null,
+      activeSteer: null,
+    });
     const ran: string[] = [];
     const deps = {
       startSession: (title?: string) => `session-${title ?? "x"}`,
@@ -81,8 +139,8 @@ test("two runners on one chain fire a due job once between them", async () => {
         ran.push(text);
       },
     };
-    const laptop = createCronRunner(contextFor(paths, store, "laptop"), deps);
-    const phone = createCronRunner(contextFor(paths, store, "phone"), deps);
+    const laptop = createCronRunner(contextFor("laptop"), deps);
+    const phone = createCronRunner(contextFor("phone"), deps);
     await laptop.tickCron();
     await phone.tickCron();
     await laptop.tickCron();

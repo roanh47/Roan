@@ -7,7 +7,9 @@ import { anchorRelative, cronJobsProblem, loadCron, saveCron, type CronJob } fro
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
-import { isThemeSetting, loadSettings } from "./settings.js";
+import { isAccentSetting, isFontSizeSetting, isThemeSetting, loadSettings } from "./settings.js";
+import { withFavorite, withRecent } from "./model-prefs.js";
+import { isQuietTime, parseNotificationPrefs } from "./notification-prefs.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
@@ -1256,6 +1258,10 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           baseUrl: account.baseUrl,
           ...(account.apiKey.length > 0 ? { apiKey: account.apiKey } : {}),
           ...(model.length > 0 ? { model } : {}),
+          // The picker remembers the pick on every device (rule 9).
+          ...(model.length > 0
+            ? { recentModels: withRecent(ctx.settings.recentModels, { provider: account.id, model }) }
+            : {}),
         });
         ctx.settings = await loadSettings(paths);
         if (ctx.session !== null) {
@@ -1395,7 +1401,37 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           data: { session: wanted, model },
         });
         ctx.control?.broadcast({ t: "append", event });
+        // A conversation pick is still a pick: the picker on every device
+        // lists it under Recent (synced setting, rule 9).
+        await saveShared({
+          recentModels: withRecent(ctx.settings.recentModels, {
+            provider: ctx.settings.provider,
+            model,
+          }),
+        });
         reply({ ok: true, session: wanted, model });
+        return;
+      }
+      if (kind === "model_prefs") {
+        // The picker's memory: starred models and recent picks, synced
+        // like every setting. Without a model it is a question; with
+        // { provider, model, favorite } it stars or unstars one model.
+        const provider = typeof data["provider"] === "string" ? data["provider"].trim() : "";
+        const model = typeof data["model"] === "string" ? data["model"].trim() : "";
+        if (provider.length > 0 && model.length > 0 && typeof data["favorite"] === "boolean") {
+          await saveShared({
+            favoriteModels: withFavorite(
+              ctx.settings.favoriteModels,
+              { provider, model },
+              data["favorite"],
+            ),
+          });
+        }
+        reply({
+          ok: true,
+          favorites: ctx.settings.favoriteModels,
+          recents: ctx.settings.recentModels,
+        });
         return;
       }
       if (kind === "model_set") {
@@ -1403,10 +1439,14 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         const model = typeof data["model"] === "string" ? data["model"] : "";
         const entry = (await loadCatalog()).providers[provider];
         if (entry === undefined || model.length === 0) {
-          reply({ error: "onbekende provider" });
+          reply({ error: "unknown provider" });
           return;
         }
-        const saved = await saveSettings(paths, { model, baseUrl: entry.api });
+        const saved = await saveSettings(paths, {
+          model,
+          baseUrl: entry.api,
+          recentModels: withRecent(ctx.settings.recentModels, { provider, model }),
+        });
         // Picking a model in the app has to take effect in this process; the
         // settings were read once at boot.
         ctx.settings = await loadSettings(paths);
@@ -1933,7 +1973,13 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         // The desktop switches: notifications and start-at-login. Synced
         // like every setting; each device applies them to itself. Without a
         // value it is a question; with one it is saved and published.
-        const patch: { notifications?: boolean; autostart?: boolean } = {};
+        // `notificationPrefs` refines the master switch per kind, plus the
+        // quiet-hours window; fields merge one at a time.
+        const patch: {
+          notifications?: boolean;
+          autostart?: boolean;
+          notificationPrefs?: typeof ctx.settings.notificationPrefs;
+        } = {};
         for (const key of ["notifications", "autostart"] as const) {
           if (data[key] === undefined) continue;
           if (typeof data[key] !== "boolean") {
@@ -1941,6 +1987,31 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             return;
           }
           patch[key] = data[key];
+        }
+        if (data["notificationPrefs"] !== undefined) {
+          const raw = data["notificationPrefs"];
+          if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+            reply({ ok: false, error: "notificationPrefs must be an object" });
+            return;
+          }
+          const merged: Record<string, unknown> = { ...ctx.settings.notificationPrefs };
+          for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+            if (!(key in merged)) {
+              reply({ ok: false, error: `unknown notification preference: ${key}` });
+              return;
+            }
+            if (key === "quietStart" || key === "quietEnd") {
+              if (value !== null && !isQuietTime(value)) {
+                reply({ ok: false, error: `${key} must be HH:MM or null` });
+                return;
+              }
+            } else if (typeof value !== "boolean") {
+              reply({ ok: false, error: `${key} must be true or false` });
+              return;
+            }
+            merged[key] = value;
+          }
+          patch.notificationPrefs = parseNotificationPrefs(merged);
         }
         if (Object.keys(patch).length > 0) {
           await saveShared(patch);
@@ -1952,6 +2023,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           ok: true,
           notifications: ctx.settings.notifications,
           autostart: ctx.settings.autostart,
+          notificationPrefs: ctx.settings.notificationPrefs,
         });
         return;
       }
@@ -2058,22 +2130,50 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true });
         return;
       }
-      if (kind === "theme_set") {
+      if (kind === "theme_set" || kind === "appearance_set") {
         // How the app looks is a setting like the model: it travels with the
-        // env, so changing it on the phone changes it on the PC too.
-        if (data["theme"] === undefined) {
-          reply({ ok: true, theme: ctx.settings.theme });
-          return;
+        // env, so changing it on the phone changes it on the PC too. Theme,
+        // text size and accent are one screen, so they are one request;
+        // `theme_set` stays as the older name for the same handler. Without
+        // values it is a question; with any subset it saves and publishes.
+        const patch: {
+          theme?: typeof ctx.settings.theme;
+          fontSize?: typeof ctx.settings.fontSize;
+          accent?: typeof ctx.settings.accent;
+        } = {};
+        if (data["theme"] !== undefined) {
+          if (!isThemeSetting(data["theme"])) {
+            reply({ ok: false, error: "theme must be dark, light or system" });
+            return;
+          }
+          patch.theme = data["theme"];
         }
-        const requested = typeof data["theme"] === "string" ? data["theme"] : "";
-        if (!isThemeSetting(requested)) {
-          reply({ ok: false, error: "theme must be dark, light or system" });
-          return;
+        if (data["fontSize"] !== undefined) {
+          if (!isFontSizeSetting(data["fontSize"])) {
+            reply({ ok: false, error: "fontSize must be small, normal, large or xlarge" });
+            return;
+          }
+          patch.fontSize = data["fontSize"];
         }
-        await saveSettings(paths, { theme: requested });
-        ctx.settings = await loadSettings(paths);
-        ctx.control?.sendState();
-        reply({ ok: true, theme: ctx.settings.theme });
+        if (data["accent"] !== undefined) {
+          if (!isAccentSetting(data["accent"])) {
+            reply({ ok: false, error: "accent must be green, blue, purple, orange or rose" });
+            return;
+          }
+          patch.accent = data["accent"];
+        }
+        if (Object.keys(patch).length > 0) {
+          // saveShared, not a bare save: the choice must reach the chain
+          // now, not whenever the env loop next notices the file.
+          await saveShared(patch);
+          ctx.control?.sendState();
+        }
+        reply({
+          ok: true,
+          theme: ctx.settings.theme,
+          fontSize: ctx.settings.fontSize,
+          accent: ctx.settings.accent,
+        });
         return;
       }
       if (kind === "effort") {

@@ -19,6 +19,8 @@ export interface RailProps {
   tasks: readonly TodoEntry[];
   exportNote: string | null;
   settingsActive: boolean;
+  /** An update is waiting; the Settings entry wears a badge until it lands. */
+  updateAvailable?: boolean;
   searchRef: RefObject<HTMLInputElement | null>;
   onCloseMenu: () => void;
   onNewChat: () => void;
@@ -51,6 +53,7 @@ export function Rail({
   tasks,
   exportNote,
   settingsActive,
+  updateAvailable,
   searchRef,
   onCloseMenu,
   onNewChat,
@@ -155,7 +158,10 @@ export function Rail({
           {searching ? (
             hits.length === 0 ? (
               <p className="rail__noresults" role="status">
-                No chats match “{query.trim()}”.
+                No chats match “{query.trim()}”.{" "}
+                <button type="button" className="rail__clearsearch" onClick={() => setQuery("")}>
+                  Clear search
+                </button>
               </p>
             ) : (
               <ul className="rail__list" aria-label="Search results">
@@ -181,6 +187,11 @@ export function Rail({
             )
           ) : (
           <>
+          {sessions.length === 0 && archivedSessions.length === 0 ? (
+            <p className="rail__empty" role="status">
+              No chats yet. Start a new chat and it will live here, on every device.
+            </p>
+          ) : null}
           <ul className="rail__list">
             {sessionTree(sessions).map(({ session, depth }) => (
                 <li key={session.id} style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}>
@@ -335,6 +346,11 @@ export function Rail({
           onClick={onOpenSettings}
         >
           ⚙ Settings
+          {updateAvailable === true ? (
+            <span className="rail__updatebadge" role="status">
+              Update
+            </span>
+          ) : null}
         </button>
       </aside>
     </>

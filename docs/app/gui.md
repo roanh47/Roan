@@ -36,14 +36,20 @@ layout.css, i18n.ts, …) were deleted.
   `screens/SettingsView.tsx`), not a drawer of panels: Models & keys, Model
   roles, Skills, Memory, Connections, Commands, Agent, Tools & rules (incl.
   the rate-limit knob), Hooks, Plugins, Workspace, Git (changed files plus
-  the staged/unstaged diff), Appearance, Doctor, Import, Schedules, Mini
+  the staged/unstaged diff), Appearance, Notifications (per-kind switches, quiet hours), Doctor, Import, Schedules, Mini
   Roans, Background jobs, Computer use, Checkpoints, Sync (devices, invite,
   access switch, notifications/autostart switches), Usage, Logs, Audit,
-  Voice, Storage window, About (version, update card).
+  Voice, Storage window, About (version, update card). The menu is
+searchable: rows carry keywords and deep items inside pages (quiet hours,
+text size, start at login, …) are results of their own that jump to the
+page; the command palette offers the same list.
 
 The palette has dark and light sides, chosen by the synced `theme` setting
 (dark, light or system) via `data-theme` on the root; `web/src/theme.ts` and
-`web/src/styles.css` hold the tokens.
+`web/src/styles.css` hold the tokens. The Appearance page also sets the
+synced text size (`fontSize`, applied as the `--font-scale` variable every
+font-size multiplies by) and accent colour (`accent`, applied as
+`data-accent`, which swaps only the accent tokens in both themes).
 
 ## Onboarding
 
