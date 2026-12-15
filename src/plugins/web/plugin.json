@@ -2,6 +2,7 @@
   "id": "web",
   "kind": "web",
   "entry": "index.js",
+  "capabilities": ["tools", "web-providers"],
   "providesTools": ["web_search", "web_fetch"],
   "providesWebProviders": ["bing-rss", "ddg-lite", "wikipedia", "searxng", "page"]
 }

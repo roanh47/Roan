@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { initSchema } from "../chain/schema.js";
 import { EventStore } from "../chain/store.js";
 import type { Event } from "../protocol/types.js";
 import {
@@ -16,7 +15,13 @@ import {
 /** A real store in memory, with the production schema, no files on disk. */
 function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  initSchema(db);
+  // The production DDL from src/chain/store.ts, copied so the search SQL
+  // runs against the real table shape without a second schema module.
+  db.exec(`CREATE TABLE events (
+    chain TEXT NOT NULL, seq INTEGER NOT NULL, id TEXT NOT NULL,
+    node TEXT NOT NULL, ts INTEGER NOT NULL, type TEXT NOT NULL,
+    data TEXT NOT NULL, PRIMARY KEY (chain, seq), UNIQUE (chain, id)
+  ) STRICT;`);
   return db;
 }
 

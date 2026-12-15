@@ -143,8 +143,7 @@ giving up with status `failed`. `progress()` reports status
   catch-up today ships over the `replicate` path, not this one.
 - **Import, verify and compaction have no caller outside tests.** Export is
   served: the daemon's `export` request writes markdown/HTML and, for a whole
-  chain, JSONL through `exportChain`. Nothing calls `importChain`,
-  `verifyStore` or `planCompaction` outside tests. `gc.ts` only plans: no code
+  chain, JSONL through `exportChain`. Verify and summary run in the `doctor` frame; nothing calls `importChain` or `planCompaction` outside tests. No code
   rewrites a chain, and the store offers no path to — folding a payload would
   need an update the schema deliberately forbids.
 - **`exportChain` is not streaming.** It reads page by page but accumulates every

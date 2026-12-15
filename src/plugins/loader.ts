@@ -1,32 +1,91 @@
 import { readFile, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { PluginContext, PluginReport, RoanPlugin } from "./context.js";
+import {
+  PLUGIN_CAPABILITIES,
+  type PluginCapability,
+  type PluginContext,
+  type PluginReport,
+  type RoanPlugin,
+} from "./context.js";
 import { toolSurface } from "../tools/surface.js";
 import { webRegistry } from "../web/runtime.js";
 import { webPlugin } from "./web/index.js";
+import type { Tool } from "../types.js";
+import type { WebProvider } from "../web/types.js";
 
 /**
- * The registrar table: one row per PluginContext method, each pointing at the
- * registry it feeds, so a new
- * capability is a new row — the loader never grows a condition per capability.
+ * Plugin loading with a declared-capability gate (T66, cheap half).
+ *
+ * A home plugin's `plugin.json` must declare `capabilities`
+ * (`"tools"`, `"web-providers"`); the registrar refuses anything the
+ * manifest did not declare, a manifest with no declaration does not
+ * load, the entry module must live inside the plugin's own folder,
+ * and a plugin may not shadow a core tool, another plugin's tool, or
+ * an existing web provider. None of this is isolation — plugin code
+ * runs in-process with the daemon's rights, and docs/security.md
+ * section 11 says so plainly. It is the consent surface: what a
+ * synced plugin registers is what its manifest said, visible on the
+ * Plugins screen before anyone wonders where a tool came from.
  */
-const REGISTRARS: ReadonlyArray<{ method: keyof PluginContext; bind: (value: never, pluginId: string) => void }> = [
-  {
-    method: "registerTool",
-    bind: (tool, pluginId) => toolSurface.register(tool, { source: "plugin", set: pluginId }),
-  },
-  {
-    method: "registerWebProvider",
-    bind: (provider) => webRegistry.register(provider),
-  },
-] as ReadonlyArray<{ method: keyof PluginContext; bind: (value: never, pluginId: string) => void }>;
 
-function contextFor(pluginId: string): PluginContext {
+/** Which plugin registered each web provider, for the shadow check. */
+const webProviderOwners = new Map<string, string>();
+
+function registerToolFor(pluginId: string, tool: Tool): void {
+  const name = tool.name?.trim() ?? "";
+  const owner = name.length > 0 ? toolSurface.ownerOf(name) : undefined;
+  if (owner !== undefined && !(owner.source === "plugin" && owner.set === pluginId)) {
+    throw new Error(
+      `plugin "${pluginId}" may not replace the ${owner.source} tool "${name}"; pick a new tool name`,
+    );
+  }
+  toolSurface.register(tool, { source: "plugin", set: pluginId });
+}
+
+function registerWebProviderFor(pluginId: string, provider: WebProvider): void {
+  const name = provider.name?.trim() ?? "";
+  const owner = name.length > 0 ? webProviderOwners.get(name) : undefined;
+  if (owner !== undefined && owner !== pluginId) {
+    throw new Error(
+      `plugin "${pluginId}" may not replace the web provider "${name}" from plugin "${owner}"; pick a new provider name`,
+    );
+  }
+  if (name.length > 0 && webRegistry.get(name) !== undefined && owner === undefined) {
+    throw new Error(
+      `plugin "${pluginId}" may not replace the existing web provider "${name}"; pick a new provider name`,
+    );
+  }
+  webRegistry.register(provider);
+  if (name.length > 0) webProviderOwners.set(name, pluginId);
+}
+
+/**
+ * The registrar table: one row per PluginContext method, each naming
+ * the capability it needs and the registry it feeds, so a new
+ * capability is a new row — the loader never grows a condition per
+ * capability.
+ */
+const REGISTRARS: ReadonlyArray<{
+  method: keyof PluginContext;
+  capability: PluginCapability;
+  bind: (pluginId: string, value: never) => void;
+}> = [
+  { method: "registerTool", capability: "tools", bind: registerToolFor as never },
+  { method: "registerWebProvider", capability: "web-providers", bind: registerWebProviderFor as never },
+];
+
+function contextFor(pluginId: string, capabilities: readonly PluginCapability[]): PluginContext {
   const ctx = {} as PluginContext;
   for (const row of REGISTRARS) {
-    (ctx as unknown as Record<string, (value: unknown) => void>)[row.method] = (value: unknown) =>
-      (row.bind as unknown as (v: unknown, id: string) => void)(value, pluginId);
+    (ctx as unknown as Record<string, (value: unknown) => void>)[row.method] = (value: unknown) => {
+      if (!capabilities.includes(row.capability)) {
+        throw new Error(
+          `plugin "${pluginId}" tried to use ${row.method} but does not declare the "${row.capability}" capability`,
+        );
+      }
+      (row.bind as unknown as (id: string, v: unknown) => void)(pluginId, value);
+    };
   }
   return ctx;
 }
@@ -39,19 +98,69 @@ export interface PluginManifest {
   readonly kind?: unknown;
   /** Where the module lives, relative to the plugin dir. */
   readonly entry?: unknown;
+  /** What the plugin may register; required for home plugins. */
+  readonly capabilities?: unknown;
+}
+
+/**
+ * The declared capabilities from a manifest, or the reason there are
+ * none usable. Unknown names fail the load: a typo'd capability must
+ * not silently become no capability, or worse, every capability.
+ */
+export function declaredCapabilities(
+  manifest: PluginManifest,
+  pluginId: string,
+): readonly PluginCapability[] {
+  const raw = manifest.capabilities;
+  if (raw === undefined) {
+    throw new Error(
+      `plugin "${pluginId}" does not declare capabilities in plugin.json; add "capabilities": ["tools"] (or "web-providers") naming what it may register`,
+    );
+  }
+  if (!Array.isArray(raw) || raw.some((entry) => typeof entry !== "string")) {
+    throw new Error(`plugin "${pluginId}" capabilities must be an array of strings`);
+  }
+  const declared: PluginCapability[] = [];
+  for (const entry of raw as string[]) {
+    if (!(PLUGIN_CAPABILITIES as readonly string[]).includes(entry)) {
+      throw new Error(
+        `plugin "${pluginId}" declares unknown capability "${entry}"; known: ${PLUGIN_CAPABILITIES.join(", ")}`,
+      );
+    }
+    if (!declared.includes(entry as PluginCapability)) declared.push(entry as PluginCapability);
+  }
+  return declared;
+}
+
+/** The entry module path, confined to the plugin's own folder. */
+export function confinedEntry(dir: string, entry: string, pluginId: string): string {
+  if (isAbsolute(entry)) {
+    throw new Error(`plugin "${pluginId}" entry must be relative to its folder, got "${entry}"`);
+  }
+  const root = resolve(dir);
+  const path = resolve(root, entry);
+  if (path !== root && !path.startsWith(root + sep)) {
+    throw new Error(`plugin "${pluginId}" entry "${entry}" escapes its folder`);
+  }
+  return path;
 }
 
 /** Loads one plugin and reports what happened; a broken plugin never kills boot. */
-function loadOne(plugin: RoanPlugin, source: "bundled" | "home"): PluginReport {
+function loadOne(
+  plugin: RoanPlugin,
+  source: "bundled" | "home",
+  capabilities: readonly PluginCapability[],
+): PluginReport {
   try {
-    plugin.register(contextFor(plugin.id));
-    return { id: plugin.id, kind: plugin.kind ?? "general", source, ok: true };
+    plugin.register(contextFor(plugin.id, capabilities));
+    return { id: plugin.id, kind: plugin.kind ?? "general", source, ok: true, capabilities };
   } catch (error) {
     return {
       id: plugin.id,
       kind: plugin.kind ?? "general",
       source,
       ok: false,
+      capabilities,
       error: error instanceof Error ? error.message : String(error),
     };
   }
@@ -64,13 +173,13 @@ let bundledLoaded = false;
 export function ensureBundledPlugins(): void {
   if (bundledLoaded) return;
   bundledLoaded = true;
-  for (const plugin of BUNDLED) reports.push(loadOne(plugin, "bundled"));
+  for (const plugin of BUNDLED) reports.push(loadOne(plugin, "bundled", plugin.capabilities ?? []));
 }
 
 /**
  * Loads plugins from `<home>/plugins/<name>/plugin.json` (+ the module it
- * names), after the bundled ones: a home plugin with the same id replaces the
- * bundled tool registrations: later wins.
+ * names), after the bundled ones. A home plugin must declare its
+ * capabilities and may not shadow core or bundled registrations.
  */
 export async function loadHomePlugins(home: string): Promise<PluginReport[]> {
   ensureBundledPlugins();
@@ -89,18 +198,35 @@ export async function loadHomePlugins(home: string): Promise<PluginReport[]> {
     } catch {
       continue; // a directory without a manifest is not a plugin
     }
-    const id = typeof manifest.id === "string" && manifest.id.trim().length > 0 ? manifest.id.trim() : entry;
+    const id =
+      typeof manifest.id === "string" && manifest.id.trim().length > 0 ? manifest.id.trim() : entry;
     const kind = typeof manifest.kind === "string" ? manifest.kind : "general";
-    const moduleName = typeof manifest.entry === "string" && manifest.entry.trim().length > 0 ? manifest.entry.trim() : "index.js";
+    const moduleName =
+      typeof manifest.entry === "string" && manifest.entry.trim().length > 0
+        ? manifest.entry.trim()
+        : "index.js";
+    let capabilities: readonly PluginCapability[] = [];
     try {
-      const module = (await import(pathToFileURL(join(dir, moduleName)).href)) as { default?: RoanPlugin; register?: RoanPlugin["register"] };
+      capabilities = declaredCapabilities(manifest, id);
+      const modulePath = confinedEntry(dir, moduleName, id);
+      const module = (await import(pathToFileURL(modulePath).href)) as {
+        default?: RoanPlugin;
+        register?: RoanPlugin["register"];
+      };
       const plugin: RoanPlugin =
         module.default !== undefined
           ? module.default
           : { id, kind, register: (ctx) => (module.register as RoanPlugin["register"])(ctx) };
-      reports.push(loadOne({ ...plugin, id, kind }, "home"));
+      reports.push(loadOne({ ...plugin, id, kind }, "home", capabilities));
     } catch (error) {
-      reports.push({ id, kind, source: "home", ok: false, error: error instanceof Error ? error.message : String(error) });
+      reports.push({
+        id,
+        kind,
+        source: "home",
+        ok: false,
+        capabilities,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   return reports;

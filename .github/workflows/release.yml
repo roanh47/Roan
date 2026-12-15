@@ -83,6 +83,10 @@ jobs:
           msi="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' | head -n 1)"
           test -n "$msi" || { echo "::error::WiX produced no .msi"; exit 1; }
           cp "$msi" "out/Roan-${APP_VERSION}-x64.msi"
+          # The updater signature, when the bundler signed the MSI: the
+          # publish job turns it into latest.json for the in-app updater.
+          sig="$(find src-tauri/target/release/bundle -name '*.msi.sig' | head -n 1)"
+          if [ -n "$sig" ]; then cp "$sig" "out/Roan-${APP_VERSION}-x64.msi.sig"; else echo "::warning::no .msi.sig; Windows in-app update will be absent from latest.json"; fi
           # Drop every other bundler output so nothing else can reach the release.
           rm -rf src-tauri/target/release/bundle
           ls -l out
@@ -90,7 +94,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: out/Roan-${{ env.APP_VERSION }}-x64.msi
+          path: |
+            out/Roan-${{ env.APP_VERSION }}-x64.msi
+            out/Roan-${{ env.APP_VERSION }}-x64.msi.sig
           if-no-files-found: error
           retention-days: 7
 
@@ -157,13 +163,26 @@ jobs:
           dmg="$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)"
           test -n "$dmg" || { echo "::error::DMG bundler produced no .dmg"; exit 1; }
           cp "$dmg" "out/Roan-${APP_VERSION}-arm64.dmg"
+          # The macOS updater artifact is the .app.tar.gz plus its .sig,
+          # when the bundler emits them next to the dmg. Absence is a
+          # warning, not a failure: latest.json then omits darwin.
+          tarball="$(find src-tauri/target/aarch64-apple-darwin/release/bundle -name '*.app.tar.gz' | head -n 1)"
+          if [ -n "$tarball" ]; then
+            cp "$tarball" "out/Roan-${APP_VERSION}-arm64.app.tar.gz"
+            if [ -f "$tarball.sig" ]; then cp "$tarball.sig" "out/Roan-${APP_VERSION}-arm64.app.tar.gz.sig"; fi
+          else
+            echo "::warning::no .app.tar.gz updater artifact; macOS in-app update will be absent from latest.json"
+          fi
           rm -rf src-tauri/target/aarch64-apple-darwin/release/bundle
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64
-          path: out/Roan-${{ env.APP_VERSION }}-arm64.dmg
+          path: |
+            out/Roan-${{ env.APP_VERSION }}-arm64.dmg
+            out/Roan-${{ env.APP_VERSION }}-arm64.app.tar.gz
+            out/Roan-${{ env.APP_VERSION }}-arm64.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 7
 
@@ -228,13 +247,17 @@ jobs:
           test -n "$appimg" || { echo "::error::AppImage bundler produced no .AppImage"; exit 1; }
           cp "$appimg" "out/Roan-${APP_VERSION}-x86_64.AppImage"
           chmod +x "out/Roan-${APP_VERSION}-x86_64.AppImage"
+          sig="$(find src-tauri/target/release/bundle -name '*.AppImage.sig' | head -n 1)"
+          if [ -n "$sig" ]; then cp "$sig" "out/Roan-${APP_VERSION}-x86_64.AppImage.sig"; else echo "::warning::no .AppImage.sig; Linux in-app update will be absent from latest.json"; fi
           rm -rf src-tauri/target/release/bundle
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
-          path: out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage
+          path: |
+            out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage
+            out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage.sig
           if-no-files-found: error
           retention-days: 7
 
@@ -375,7 +398,8 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------- Release --
-  # Publishes a release containing exactly four files and nothing else.
+  # Publishes the four installers plus the updater feed (latest.json)
+  # and the signed updater artifacts it points at.
   release:
     name: Publish release
     needs: [windows, macos, linux, android]
@@ -398,7 +422,7 @@ jobs:
           path: release
           merge-multiple: true
 
-      - name: Keep only the four release files
+      - name: Keep only the release files and build the updater feed
         run: |
           set -euo pipefail
           cd release
@@ -406,20 +430,26 @@ jobs:
           for f in *; do
             case " $expected " in
               *" $f "*) ;;
+              *.sig|*.app.tar.gz) ;;
               *) echo "removing stray file: $f"; rm -rf "$f" ;;
             esac
           done
           for f in $expected; do
             [ -f "$f" ] || { echo "::error::missing expected asset $f"; exit 1; }
           done
-          echo "release assets:"; ls -l
+          cd ..
+          # The in-app updater feed: signed artifacts only, generated
+          # from the .sig files the bundler produced. Fails the publish
+          # when nothing was signed, rather than shipping an empty feed.
+          node scripts/make-latest-json.mjs --version "$APP_VERSION" --dir release --repo "$GITHUB_REPOSITORY"
+          echo "release assets:"; ls -l release
 
       - name: Delete an existing release for this tag (re-runs must not accumulate assets)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release delete "$GITHUB_REF_NAME" --yes --repo "$GITHUB_REPOSITORY" || true
 
-      - name: Create release with the four artifacts
+      - name: Create release with the artifacts and updater feed
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -434,7 +464,4 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            release/Roan-${{ env.APP_VERSION }}-x64.msi
-            release/Roan-${{ env.APP_VERSION }}-arm64.dmg
-            release/Roan-${{ env.APP_VERSION }}-x86_64.AppImage
-            release/Roan-${{ env.APP_VERSION }}.apk
+            release/*

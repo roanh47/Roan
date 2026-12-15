@@ -52,6 +52,17 @@ fn spawn_daemon(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Single instance on desktop: a second copy (deep link click or
+    // relaunch) forwards its link through the running daemon to the
+    // open window and exits; see platform::second_copy_should_exit.
+    #[cfg(desktop)]
+    {
+        let argv: Vec<String> = std::env::args().collect();
+        let link = platform::deep_link_in(argv.iter().map(|arg| arg.as_str()));
+        if platform::second_copy_should_exit(link.as_deref()) {
+            return;
+        }
+    }
     let mut builder = tauri::Builder::default()
         // The updater reads `plugins.updater.endpoints` from the config and
         // checks the signature against the public key before it installs.
@@ -66,9 +77,10 @@ pub fn run() {
         .setup(|app| {
             // A roan:// link that cold-started the app (Windows and Linux
             // hand it over in argv) waits here until the UI asks for it.
-            // There is no single-instance plugin, so a link clicked while
-            // the app already runs starts a second copy on those platforms;
-            // macOS delivers to the running app through RunEvent::Opened.
+            // A link clicked while the app runs never reaches here: the
+            // second copy forwards it through the daemon (single-instance
+            // gate above); macOS delivers to the running app through
+            // RunEvent::Opened.
             let argv: Vec<String> = std::env::args().collect();
             if let Some(link) = platform::deep_link_in(argv.iter().map(|arg| arg.as_str())) {
                 if let Some(state) = app.try_state::<platform::DeepLinkState>() {
@@ -129,7 +141,10 @@ pub fn run() {
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 #[cfg(desktop)]
-                stop_daemon(app_handle);
+                {
+                    platform::release_app_lock();
+                    stop_daemon(app_handle);
+                }
             }
         });
 }

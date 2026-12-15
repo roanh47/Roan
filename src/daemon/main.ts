@@ -1,6 +1,6 @@
 import { EventStore } from "../chain/store.js";
 import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
-import { createDaemonState } from "./state.js";
+import { createDaemonState, dialHosts } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
 import { createControlHandlers } from "./requests.js";
 import { createCronRunner } from "./cron-runner.js";
@@ -47,6 +47,8 @@ import { saveSettings } from "./settings-write.js";
 import { jobDoneFrame } from "./notify.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { loadOrCreateControlToken } from "./control-credential.js";
+import { DaemonLock } from "./singleton.js";
+import { ControlPairing } from "./control-pairing.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -105,6 +107,11 @@ async function main(): Promise<void> {
     );
   }
   await ensurePaths(paths);
+  // One daemon per home: a second copy (a deep link that started the app
+  // again, a stray dev daemon) must not open the same chain store. The lock
+  // names the holder; a stale one from a crashed daemon is reclaimed.
+  const daemonLock = DaemonLock.acquire(paths.state);
+  if (daemonLock.reclaimed) log("daemon: reclaimed the lock from a daemon that is gone");
   // This device's control credential, created on first start and kept in
   // secrets/: the app on this device presents it, nobody else can. The
   // shell may have created the file already to hand it to its webview.
@@ -274,6 +281,7 @@ async function main(): Promise<void> {
   // The process-wide way out: discovery and the peer links belong to this
   // daemon run, so the handler that stops them is registered with it.
   const shutdown = (): void => {
+    daemonLock.release();
     replication.stopDiscovery();
     void stopPeers()
       .catch(() => undefined)
@@ -292,6 +300,7 @@ async function main(): Promise<void> {
    */
   const stopDaemon = async (reason: string): Promise<void> => {
     log("daemon: stopping (" + reason + ")");
+    daemonLock.release();
     try {
       await ctx.control?.close();
     } catch {
@@ -366,7 +375,18 @@ async function main(): Promise<void> {
       void cron.startCron().catch((error: unknown) => log("cron: " + String(error)));
     }, 3_000);
   }
+  // One-time pairing codes for a second browser: minted through an
+  // authenticated frame, redeemed once at POST /pair.
+  const pairing = new ControlPairing();
   const handlers = createControlHandlers(ctx, {
+    pairingCreate: () => {
+      const offer = pairing.create();
+      const urls = dialHosts().map(
+        (host) => `http://${host}:${String(PORT)}/?pair=${offer.code}`,
+      );
+      return { code: offer.code, expiresAt: offer.expiresAt, urls };
+    },
+    pairingCancel: () => pairing.cancel(),
     joinCode,
     saveShared,
     startSession,
@@ -400,6 +420,7 @@ async function main(): Promise<void> {
   ctx.control = await startControlServer({
     port: PORT,
     controlToken,
+    pairing,
     // One address, one port. Loopback by default: the app on this device is
     // the only caller with business on the control socket. A wider bind makes
     // the UI (and `/peer`) reachable; `/ws` still refuses everyone who is not

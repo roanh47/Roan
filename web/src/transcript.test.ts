@@ -217,6 +217,9 @@ describe("thought block (C23)", () => {
     expect(html).toContain("Thought</summary>");
     expect(html).toContain("quiet thinking");
     expect(html.indexOf("quiet thinking")).toBeLessThan(html.indexOf("the answer"));
+  });
+});
+
 describe("transcript windowing", () => {
   function manyMessages(count: number): ChainEvent[] {
     return Array.from({ length: count }, (_, i) => ({

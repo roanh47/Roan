@@ -1,12 +1,11 @@
 /**
- * One daemon per workspace.
+ * One daemon per home.
  *
- * The daemon writes a pid lock to `workspace/daemon.lock` before it opens the
+ * The daemon writes a pid lock to `state/daemon.lock` before it opens the
  * store or binds the control port. The file is created with `O_EXCL`, so the
  * kernel decides the winner when two processes start at the same time.
  *
- * Reclaiming is deliberately different from the store lock in
- * `src/chain/lockfile.ts`. A daemon is long-lived: it may hold the lock for
+ * A daemon is long-lived: it may hold the lock for
  * weeks, so age alone must never take a lock away from a live process. On this
  * host the pid decides:
  *

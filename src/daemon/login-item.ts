@@ -1,8 +1,7 @@
 /**
  * Start Roan at login, per desktop OS.
  *
- * `autostart.ts` is how the app starts the daemon; this is how the OS
- * starts the app. The switch is a synced setting (rule 9), the entry is
+ * The shell starts the daemon; this is how the OS starts the app. The switch is a synced setting (rule 9), the entry is
  * per machine: every desktop applies the switch to itself when it boots
  * and when the setting changes, so turning it on from the phone registers
  * the PC and the laptop, and a phone — no login to start at — does
@@ -20,7 +19,7 @@ import { execFile } from "node:child_process";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { defaultEntry } from "./autostart.js";
+import { fileURLToPath } from "node:url";
 
 export type LoginPlatform = "linux" | "darwin" | "win32" | "other";
 
@@ -54,6 +53,11 @@ function platformOf(options: LoginItemOptions): LoginPlatform {
   return process.platform === "linux" || process.platform === "darwin" || process.platform === "win32"
     ? process.platform
     : "other";
+}
+
+/** The compiled daemon entry beside this module: `dist/daemon/main.js`. */
+function defaultEntry(): string {
+  return fileURLToPath(new URL("./main.js", import.meta.url));
 }
 
 /** The app when the shell named it, else this daemon under its own node. */

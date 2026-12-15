@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { applyDiffStats, parseStatus } from "../../../src/gitpanel/status.js";
 import { GitPanel, type GitChangedFile } from "./GitPanel.js";
 
 /**
@@ -114,12 +113,18 @@ describe("GitPanel", () => {
     expect(html).toContain("git commit failed: nothing to commit");
   });
 
-  it("renders the parser's own output without adaptation", () => {
-    const status = applyDiffStats(parseStatus("MM src/a.ts\u0000?? note.md\u0000"), [
-      { path: "src/a.ts", added: 2, removed: 1, binary: false },
+  it("renders staged, unstaged and untracked counts with diff stats", () => {
+    const html = render([
+      {
+        path: "src/a.ts",
+        code: "MM",
+        staged: true,
+        unstaged: true,
+        untracked: false,
+        stat: { added: 2, removed: 1 },
+      },
+      { path: "note.md", code: "??", staged: false, unstaged: false, untracked: true },
     ]);
-
-    const html = render(status.files);
 
     expect(html).toContain("1 staged, 1 unstaged, 1 untracked");
     expect(html).toContain("+2 −1");

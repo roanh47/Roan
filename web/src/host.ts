@@ -6,8 +6,9 @@
  *
  * The control token is per-device identity material (secrets/control-token
  * on the daemon): the socket refuses anyone who does not present it. A
- * tailnet browser is served the page without it; there the owner pastes a
- * link carrying `?control=…` once, and the value is stripped from the
+ * tailnet browser is served the page without it; there the owner pairs
+ * with a one-time code (`?pair=…`, see pairing.ts) or pastes a link
+ * carrying `?control=…` once, and the value is stripped from the
  * address and kept for the tab session only — never in local storage,
  * never synced.
  */
@@ -103,6 +104,15 @@ function initialControlToken(): string | null {
 
 /** This device's control credential, when the shell or page handed it over. */
 export const CONTROL_TOKEN: string | null = initialControlToken();
+
+/** Keep a paired credential for this tab session, like a pasted one. */
+export function rememberControlToken(token: string): void {
+  try {
+    sessionStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    // Session storage refused; the token still works until reload.
+  }
+}
 
 /**
  * The shell may hand the credential over after the bundle started (it

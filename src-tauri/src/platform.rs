@@ -220,3 +220,140 @@ fn random_hex(bytes: usize) -> Option<String> {
     }
     Some(buffer.iter().map(|byte| format!("{byte:02x}")).collect())
 }
+
+/// Single-instance gate, std only (no single-instance crate).
+///
+/// The first desktop copy creates `~/.Roan/state/app.lock` and holds
+/// it until exit. A second copy — a `roan://` link clicked while the
+/// app runs, or a plain relaunch — forwards its link to the running
+/// daemon (`POST /instance/link`, loopback + the control credential),
+/// which broadcasts it to the open window; if a window heard it, the
+/// second copy exits instead of opening a duplicate. If nobody heard
+/// it (daemon down, no window, stale lock from a crash), the second
+/// copy takes the lock over and opens normally. The link is never
+/// printed: join links carry a secret.
+#[cfg(desktop)]
+fn roan_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("ROAN_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|dir| dir.join(".Roan")))
+}
+
+#[cfg(desktop)]
+fn app_lock_path() -> Option<std::path::PathBuf> {
+    roan_home().map(|home| home.join("state").join("app.lock"))
+}
+
+/// Create the lock with our pid; true when we are the first copy.
+#[cfg(desktop)]
+fn try_acquire_app_lock() -> bool {
+    let Some(path) = app_lock_path() else {
+        return true; // no home to lock in: never block the app opening
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(mut file) => {
+            use std::io::Write;
+            let _ = write!(file, "{}", std::process::id());
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Remove the lock, but only while it still holds our pid.
+#[cfg(desktop)]
+pub fn release_app_lock() {
+    let Some(path) = app_lock_path() else { return };
+    if let Ok(contents) = std::fs::read_to_string(&path) {
+        if contents.trim() == std::process::id().to_string() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// POST the link to the running daemon; true when a window heard it.
+#[cfg(desktop)]
+fn forward_to_running(link: Option<&str>) -> bool {
+    use std::io::{Read, Write};
+    let Some(home) = roan_home() else { return false };
+    let Ok(token) = std::fs::read_to_string(home.join("secrets").join("control-token")) else {
+        return false;
+    };
+    let token = token.trim();
+    if !is_control_token(token) {
+        return false;
+    }
+    let port: u16 = std::env::var("ROAN_PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(6769);
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) =
+        std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(300))
+    else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(800)));
+    let body = match link {
+        Some(link) => format!("{{\"link\":{}}}", json_string(link)),
+        None => "{}".to_string(),
+    };
+    let request = format!(
+        "POST /instance/link HTTP/1.1\r\nhost: 127.0.0.1\r\nauthorization: Bearer {token}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut response = String::new();
+    if stream.read_to_string(&mut response).is_err() {
+        return false;
+    }
+    // The daemon answers {"ok":true,"clients":N}; a window heard it
+    // exactly when N is not zero.
+    response.contains("\"ok\":true") && !response.contains("\"clients\":0")
+}
+
+/// Minimal JSON string escaping for the one field we send.
+#[cfg(desktop)]
+fn json_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// True when this copy should exit: a running window took the link.
+/// False means open normally (first copy, or stale lock taken over).
+#[cfg(desktop)]
+pub fn second_copy_should_exit(link: Option<&str>) -> bool {
+    if try_acquire_app_lock() {
+        return false;
+    }
+    // The first copy may still be starting (daemon or window not up
+    // yet), so forward with a short retry before giving up. A crash
+    // leftover costs that retry once, then the lock is taken over;
+    // lock age cannot tell a crash from a long-running primary, so
+    // it is not consulted.
+    for _ in 0..10 {
+        if forward_to_running(link) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    if let Some(path) = app_lock_path() {
+        let _ = std::fs::remove_file(&path);
+    }
+    let _ = try_acquire_app_lock();
+    false
+}

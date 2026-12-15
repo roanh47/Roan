@@ -10,7 +10,7 @@ export interface GitFileStat {
   readonly binary?: boolean;
 }
 
-/** One changed path, mirroring `ChangedFile` from `src/gitpanel/status.ts`. */
+/** One changed path, as the daemon's `git_status` frame reports it. */
 export interface GitChangedFile {
   readonly path: string;
   readonly originalPath?: string;
@@ -89,7 +89,7 @@ function statLabel(stat: GitFileStat): string {
 }
 
 /**
- * The header line, matching `summarise` in `src/gitpanel/status.ts` — the panel
+ * The header line — the panel
  * counts from the flat list it was handed rather than importing the core.
  */
 function describe(files: readonly GitChangedFile[]): string {

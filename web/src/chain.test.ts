@@ -310,3 +310,20 @@ describe("offline queueing and auth refusal", () => {
     client.disconnect();
   });
 });
+
+describe("deep_link frames", () => {
+  test("a forwarded link parses, and a relaunch is link null", () => {
+    expect(parseFrame(JSON.stringify({ t: "deep_link", link: "roan://session/abc" }))).toEqual({
+      t: "deep_link",
+      link: "roan://session/abc",
+    });
+    expect(parseFrame(JSON.stringify({ t: "deep_link", link: null }))).toEqual({
+      t: "deep_link",
+      link: null,
+    });
+  });
+
+  test("a non-string link is refused", () => {
+    expect(parseFrame(JSON.stringify({ t: "deep_link", link: 42 }))).toBeNull();
+  });
+});

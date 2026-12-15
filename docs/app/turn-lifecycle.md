@@ -86,27 +86,7 @@ and no retry interval.
 
 ## 4. Cancellation
 
-`src/turn/cancel.ts` defines `CancelToken`, deliberately inert — no timer, no
-clock, no I/O:
-
-- `cancel(reason)` validates a non-empty reason, records the **first** one, and
-  ignores later calls. The reason is set before listeners run, so a listener
-  already sees `isCancelled === true`.
-- `onCancel(listener)` returns an unsubscribe. A listener registered after
-  cancellation is called immediately with the stored reason and the unsubscribe
-  is a no-op, so there is no check-then-subscribe gap.
-- Listeners run once, in registration order, then are dropped. A throwing
-  listener does not stop the others; the first failure is rethrown afterwards as
-  an `AggregateError`.
-- `throwIfCancelled()` throws `Error("operation cancelled: <reason>")` with the
-  reason verbatim.
-
-**Where it is observed today:** `CancelToken` itself still has no caller —
-cancellation runs on a plain `AbortSignal`, end to end. The composer's Stop
-sends `cancel_turn`; the daemon aborts the turn's controller, which reaches
-the provider request, the retry loop, each `ToolContext`, and any waiting
-`ask_user`/approval, and the chain `turn_end` records `interrupted`. Stopping
-the daemon is no longer the only way to stop a turn.
+Cancellation is a plain `AbortSignal`: the daemon holds one `AbortController` per running turn, the app stop button sends `cancel_turn`, and the signal reaches the provider request, retry loop, each `ToolContext`, and any waiting `ask_user`/approval; the chain `turn_end` records `interrupted`. There is no separate cancel-token type (deleted round 3 as uncalled).
 
 ## 5. Where errors become events
 
@@ -134,8 +114,6 @@ keeps its startup and fatal lines on `process.stderr` in `src/daemon/main.ts`.
 
 ## 6. Not built yet
 
-- **`CancelToken` as the mechanism.** Cancellation is live via `AbortSignal`
-  (above); the token module remains uncalled.
 - **Mid-flight expiry.** The TTL is only read inside `acquire` and `release`.
   A turn that hangs past five minutes keeps running (the stall watchdog covers
   a silent provider, not a hung tool); the reclaim only happens when the

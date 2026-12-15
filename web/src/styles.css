@@ -249,7 +249,8 @@ pre {
 }
 .connbanner__close:hover { color: var(--fg); }
 
-.connbanner__retry {
+.connbanner__retry,
+.connbanner__pair {
   flex: none;
   padding: 6px 14px;
   border: 1px solid var(--line);
@@ -2793,4 +2794,16 @@ pre {
   .rail {
     transition-duration: 0.001ms;
   }
+}
+
+.connbanner__code {
+  flex: none;
+  width: 150px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 12px;
+  text-transform: uppercase;
 }

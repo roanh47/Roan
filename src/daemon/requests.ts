@@ -18,6 +18,8 @@ import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
 import { readNodes } from "../chain/nodes.js";
+import { verifyStore } from "../chain/verify.js";
+import { formatSummary, summarize } from "../chain/summary.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
 import { publishEnv } from "./env-sync.js";
@@ -57,7 +59,6 @@ import { isConnectionId, loadConnectionToken, removeConnectionToken, saveConnect
 import { authorizeUrl, createPkce, createState, discover, exchangeCode, refreshToken, registerClient, type OAuthClient, type OAuthEndpoints } from "../mcp/oauth.js";
 import { isAuxSlot, withAuxModel } from "./auxiliary.js";
 import { hooksStatus, trustHooks, untrustHooks } from "../hooks/trust.js";
-import { parseMcpConfig } from "./mcp-config.js";
 import { pluginReports } from "../plugins/index.js";
 import { isRole, withRoleModel } from "../providers/roles.js";
 import { McpRuntime } from "./mcp-runtime.js";
@@ -109,6 +110,9 @@ export interface ControlDeps
   readonly tools: readonly Tool[];
   /** This device's decision log, for the Audit screen. Local, never synced. */
   readonly audit: AuditLog;
+  /** Mint a one-time pairing code for a second browser. Authenticated frame only. */
+  readonly pairingCreate?: () => { code: string; expiresAt: number; urls: string[] };
+  readonly pairingCancel?: () => void;
 }
 
 /** Everything the one control server calls into: requests and chain actions. */
@@ -165,6 +169,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     computerDriver,
     tools,
     audit,
+    pairingCreate,
+    pairingCancel,
   } = deps;
 
   /** Set the moment a side question is accepted, before its turn marks itself active. */
@@ -680,49 +686,19 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         });
         return;
       }
-      if (kind === "mcp_list") {
-        // The file is what travels. It is parsed and summarised here so
-        // the screen shows real servers and real errors; starting servers
-        // from it is the MCP runtime's job, and `started` stays honest.
-        const file = join(paths.home, "mcp.json");
-        let text = "";
-        try {
-          text = await readFileAsync(file, "utf8");
-        } catch {
-          text = "{\n  \"servers\": {}\n}\n";
+      if (kind === "control_pairing_create") {
+        if (pairingCreate === undefined) {
+          reply({ ok: false, error: "pairing is not available on this daemon" });
+          return;
         }
-        const report = parseMcpConfig(text);
-        reply({ path: file, text, started: false, servers: report.servers, errors: report.errors });
+        // The code rides this authenticated reply only; it is never
+        // logged, chained, or synced. The urls are where a second
+        // browser redeems it (QR payload is the first url).
+        reply({ ok: true, ...pairingCreate() });
         return;
       }
-      if (kind === "mcp_save") {
-        const text = typeof data["text"] === "string" ? data["text"] : "";
-        const parsed: unknown = (() => {
-          try {
-            return JSON.parse(text);
-          } catch {
-            return null;
-          }
-        })();
-        if (typeof parsed !== "object" || parsed === null) {
-          reply({ error: "that is not valid JSON" });
-          return;
-        }
-        const report = parseMcpConfig(text);
-        if (report.errors.length > 0) {
-          reply({ error: report.errors.join("; "), errors: report.errors });
-          return;
-        }
-        await writeFileAsync(join(paths.home, "mcp.json"), `${JSON.stringify(parsed, null, 2)}\n`, { mode: 0o600 });
-        if (ctx.session !== null) {
-          const current = ctx.session;
-          void publishEnv({
-            store: current.store,
-            chain: current.identity.chainId,
-            node: current.identity.nodeId,
-            home: paths.home,
-          }).catch(() => undefined);
-        }
+      if (kind === "control_pairing_cancel") {
+        pairingCancel?.();
         reply({ ok: true });
         return;
       }
@@ -1541,7 +1517,39 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           workspace: paths.workspace,
           peers: peerList().length,
         });
-        reply({ ok: true, health, diagnostics, text: formatDiagnostics(diagnostics) });
+        // The chain checks itself on demand: integrity (gaps, duplicate
+        // ids, head mismatch) and the one-glance summary ride the same
+        // reply, so the About screen shows them without a second frame.
+        let chainCheck: { ok: boolean; count: number; head: number; problems: string[] } | null = null;
+        let summaryLines: string[] = [];
+        if (ctx.session !== null) {
+          const current = ctx.session;
+          const report = verifyStore(current.store, current.identity.chainId);
+          chainCheck = {
+            ok: report.ok,
+            count: report.count,
+            head: report.head,
+            problems: report.problems.map((problem) => `${problem.code} at seq ${String(problem.seq)}`),
+          };
+          summaryLines = formatSummary(
+            summarize(current.store.read(current.identity.chainId, 1, 100_000)),
+          );
+        }
+        const checkLines =
+          chainCheck === null
+            ? ["chainCheck: no chain on this device yet"]
+            : [
+                `chainCheck: ${chainCheck.ok ? "ok" : "PROBLEMS"} (${String(chainCheck.count)} events, head ${String(chainCheck.head)})`,
+                ...chainCheck.problems.map((problem) => `chainProblem: ${problem}`),
+                ...summaryLines.map((line) => `chainSummary: ${line}`),
+              ];
+        reply({
+          ok: true,
+          health,
+          diagnostics,
+          chainCheck,
+          text: [formatDiagnostics(diagnostics), ...checkLines].join("\n"),
+        });
         return;
       }
       if (kind === "git_status" || kind === "git_commit") {

@@ -21,9 +21,9 @@ Where the code has no answer, this document says so instead of inventing one.
 | Fact | Value | Source |
 | --- | --- | --- |
 | URL | `ws://127.0.0.1:6769/ws` (`/` still works; both speak the same frames) | `control.ts`, `web/src/chain.ts` |
-| Port | `ROAN_PORT`, default `6769` (alias `ROAN_CONTROL_PORT`) | `main.ts`, `autostart.ts` |
+| Port | `ROAN_PORT`, default `6769` (alias `ROAN_CONTROL_PORT`) | `main.ts`, `context.ts` |
 | Host | `ROAN_HOST`, default `0.0.0.0` (alias `ROAN_CONTROL_HOST`); the UI dials loopback/tailnet on it | `context.ts` |
-| Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz` | `control-http.ts` |
+| Other paths | `/` static UI, `/peer` peer sync, `/log` daemon log, `/healthz`, `POST /instance/link` single-instance deep-link forwarding (loopback + credential; broadcasts a `deep_link` frame), `POST /pair` one-time pairing-code redemption (origin-checked, rate-limited) | `control-http.ts`, `control.ts` |
 | Transport | plain WebSocket text frames, JSON only | `control.ts` |
 | Auth | per-device credential in `secrets/control-token`, presented as WebSocket subprotocol `["roan-control", token]` (or bearer header, or `?control=`); unauthenticated upgrades get 401, foreign browser origins 403; non-loopback callers are also refused unless tailnet or `ROAN_ALLOW_REMOTE_CONTROL=1` | `control.ts`, `control-credential.ts` |
 | TLS | none | — |
@@ -243,7 +243,6 @@ Everything else is a request/reply kind handled by `onRequest` in
 
 | Kind | Request data | Reply data |
 | --- | --- | --- |
-| `mcp_list` | — | `{ path, text, started: false, servers, errors }` — `mcp.json` parsed and summarised |
 | `mcp_save` | `text` (whole file) | `{ ok: true }` or `{ error }` — validated before it is written |
 | `mcp_server_save` | `id`, `label?`, `transport?: "stdio" \| "http"`, `url?`, `command?`, `enabled?` | `{ ok: true, id }` or `{ ok: false, error }`; appends an `mcp_server` event |
 | `mcp_server_delete` | `id` | `{ ok: true, id }` or `{ ok: false, error }`; appends a removal event |

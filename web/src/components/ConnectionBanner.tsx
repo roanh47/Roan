@@ -22,6 +22,11 @@ export interface ConnectionBannerProps {
   /** "auth" when the daemon keeps refusing the credential, not merely down. */
   issue?: "auth" | null;
   onRetry: () => void;
+  /**
+   * This browser holds no control credential yet: offer the one-time
+   * pairing code entry. Absent once paired or in the app shell.
+   */
+  onPairCode?: (code: string) => void;
 }
 
 /** The status in the words a reader needs, never the internal name. */
@@ -38,8 +43,9 @@ export function connectionDetail(status: ConnectionStatus): string {
   }
 }
 
-export function ConnectionBanner({ status, reason, issue, onRetry }: ConnectionBannerProps): ReactElement | null {
+export function ConnectionBanner({ status, reason, issue, onRetry, onPairCode }: ConnectionBannerProps): ReactElement | null {
   const [dismissed, setDismissed] = useState(false);
+  const [code, setCode] = useState("");
 
   // A real connection clears the dismissal: the next failure is new news.
   useEffect(() => {
@@ -60,6 +66,26 @@ export function ConnectionBanner({ status, reason, issue, onRetry }: ConnectionB
         <strong className="connbanner__headline">{issue === "auth" ? "Daemon refused this device" : "Daemon not connected"}</strong>
         <span className="connbanner__detail">{why === null ? detail : `${detail} · ${why}`}</span>
       </span>
+      {onPairCode !== undefined ? (
+        <>
+          <input
+            className="connbanner__code"
+            value={code}
+            placeholder="Pairing code"
+            aria-label="Pairing code"
+            autoCapitalize="characters"
+            onChange={(event) => setCode(event.target.value)}
+          />
+          <button
+            type="button"
+            className="connbanner__pair"
+            disabled={code.trim().length === 0}
+            onClick={() => onPairCode(code.trim())}
+          >
+            Pair
+          </button>
+        </>
+      ) : null}
       <button type="button" className="connbanner__retry" onClick={onRetry}>
         Retry
       </button>

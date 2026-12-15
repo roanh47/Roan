@@ -14,7 +14,7 @@ dry-run previews, untrusted marking of web output, hooks, and a persisted
 audit log the owner can read in Settings → Audit. What is still not wired is
 named where it matters and collected in section 8: the registry built from a
 policy, redaction in front of chain appends, the tree-wide secrets scan,
-`run_elevated`, and the rotated file logger.
+elevation (deleted round 3, section 10 options).
 
 ## 1. What travels, and what stays
 
@@ -219,8 +219,7 @@ scrubbed. `collapseHome` only knows one home, and only whole occurrences.
 
 Reach is partial: `redact` is used by the audit store (every audit line is
 scrubbed before it is written), by `src/connectors/github.ts` (live as the
-`github_issues`/`github_file` tools) and by `src/daemon/logging.ts` (the
-rotated file logger, still uncalled). `src/daemon/diagnostics.ts` — live
+`github_issues`/`github_file` tools). `src/daemon/diagnostics.ts` — live
 behind the `doctor`/`health` request — still carries a private copy of a few
 patterns plus its own `collapseHome`, with a stale comment saying `redact.ts`
 "does not exist yet". Event payloads are still never redacted: `redactDeep`
@@ -337,9 +336,9 @@ also asked on the asking node, where the owner is.
 | registry built from a policy | `src/tools/registry.ts` | nothing (the guard is the live seam) |
 | redaction in front of chain appends | `src/protocol/redact.ts` (`redactDeep`) | audit lines and the GitHub connector only |
 | tree-wide secrets scan | `src/tools/secrets-scan.ts` (`scanForSecrets`) | its own test (the content scan is live) |
-| elevation (`run_elevated`) | `src/tools/elevated.ts`, `src/safety/elevation.ts`, `src/sudo/` | nothing registers the tool; section 10 is the design |
+| elevation | — | no tool ships; section 10 lists owner options |
 | inbound webhook trigger | `src/webhooks/dispatch.ts` (`handleIncoming`) | no HTTP route calls it |
-| rotated file logger | `src/daemon/logging.ts`, `log-rotate.ts` | nothing; `/log` serves stderr from memory |
+| rotated file logger | — | deleted round 3; `/log` serves stderr from memory |
 
 **Keys in the chain are the design, not a leak** (section 1): the env carries the
 model key so a joining device can answer. What must stay out is `secrets/` (the
@@ -430,105 +429,64 @@ on settings change) and the builtin file tools resolve through the same
 policy (`setFullDiskAccess`), so `read_file`/`write_file`/`list_dir` see it
 too. The trap list above still refuses with the flag on.
 
-## 10. Passwordless elevation by rule, not by password
+## 10. Elevated execution: owner decision needed (T27)
 
-`src/sudo/install.ts` implements the owner-side switch. The owner runs it once,
-as root; the agent never sees, stores or types a password. The
-`run_elevated` tool (`src/tools/elevated.ts`) would invoke `sudo -n` — the `-n`
-means "fail instead of prompting" — only for a command line that is
-byte-for-byte in the installed allowlist. **It is not registered in a turn
-today**: this section is the implemented design awaiting an owner decision to
-ship it, not a live capability.
+Roan ships **no** elevation: there is no `run_elevated` tool, no sudoers
+or polkit installer, and nothing in the bundle can ask for or use a
+password. An earlier unwired implementation (exact-command NOPASSWD
+sudoers, polkit rules, a one-time-approval store) was deleted in round 3
+rather than shipped dormant; git history has it if an option below is
+chosen. The options, in increasing order of risk:
 
-### sudoers (default, Linux)
+1. **Never elevate (current).** The agent asks the owner to run the
+   privileged command themselves and paste the result. Zero new attack
+   surface; friction exactly where root is involved.
+2. **Exact-command NOPASSWD sudoers, installed by the owner once.**
+   The owner, as root, installs `/etc/sudoers.d/roan-elevation` naming
+   exact command lines (no wildcards, no `ALL`, `visudo -cf` validated
+   before rename); a `run_elevated` tool then runs only byte-for-byte
+   allowlisted lines through `sudo -n` (fail, never prompt), behind the
+   normal approval gate. Linux only. Risk: an allowlisted binary in a
+   user-writable path, or one steerable by an option file, is arbitrary
+   root — the allowlist is the security decision.
+3. **polkit action rules (desktop Linux).** Authorizes named actions
+   for one user, not command lines: `manage-units` means any unit.
+   Coarser than option 2; only sensible where polkit is already the
+   machine's authority. `org.freedesktop.policykit.exec` must stay
+   refused — it runs an arbitrary program.
+4. **Per-command OS prompt.** Each elevation asks the OS (polkit agent,
+   macOS authorization, Windows UAC) and the owner types their password
+   into the OS dialog, never into Roan. Best consent story, worst
+   automation story, and three platform implementations; a headless
+   node cannot prompt at all.
 
-The generated file is `/etc/sudoers.d/roan-elevation`, mode `0440`, owned by
-root, with no `ALL` token and no wildcard:
+Recommendation recorded for the owner: stay on option 1 until a concrete
+recurring need names the exact commands, then option 2 for those lines
+only. Nothing here is implemented; choosing an option is the owner's.
 
-```
-# Managed by Roan. Do not edit by hand; remove with Roan's elevation uninstall.
-# Scope: NOPASSWD for exactly the command lines below. No wildcards, no blanket grant.
-roan <hostname>=(root) NOPASSWD: /usr/bin/systemctl restart roan-daemon, /usr/bin/journalctl -u roan-daemon -n 100
-```
+## 11. Plugins: declared capabilities, not isolation (T66)
 
-The allowlist is injected (`InstallSudoersOptions.commands`), not read from the
-environment by the library. Every entry must be an absolute path; entries with
-`*`, `?`, `[`, `]`, the word `ALL`, a leading `!`, a `#`, a double quote or a
-control character are refused before a file is written. Commas, colons, equals
-and backslashes in arguments are escaped. The rule targets `(root)` and one
-host, so it cannot be widened to another target or matched by prefix.
+Plugins run **in-process** with the daemon's rights. A plugin can import
+`node:fs` and read the home; nothing in this section changes that, and
+the Plugins screen says so. Real isolation would need a separate
+process or a sandbox runtime — a dependency and architecture decision
+for the owner, not a loader tweak. Options when that decision is made:
+a child process per plugin speaking a small RPC (tools only), Node's
+permission model flags for the child, or refusing home plugins
+entirely and shipping only bundled ones.
 
-Install writes a temp file in the *same* directory, runs `visudo -cf <temp>`,
-and only on exit 0 chmods it and renames it over the target. A visudo failure
-removes the temp file, leaves any previous rule untouched and returns a generic
-reason — visudo's stderr is discarded on purpose because it can echo rule text.
-Uninstall unlinks exactly `roan-elevation`; it never globs or removes other
-files in `sudoers.d`, and is idempotent.
+What the loader does enforce today, without new dependencies:
 
-Owner commands (from the repo, with the built `dist/`):
+- A home plugin's `plugin.json` must declare `capabilities`
+  (`"tools"`, `"web-providers"`). No declaration, no load; an unknown
+  capability name fails the load instead of widening it.
+- The registrar refuses a registration the manifest did not declare,
+  so a plugin arriving through the synced home cannot quietly add a
+  tool or web backend its manifest never mentioned.
+- A plugin may not shadow a core tool, another plugin's tool, or an
+  existing web provider.
+- The entry module must live inside the plugin's own folder.
+- The Plugins screen shows each plugin's declared capabilities and
+  its load error, so the consent surface is visible in the app.
 
-```sh
-cat > /tmp/roan-elevated.json <<'JSON'
-["/usr/bin/systemctl restart roan-daemon"]
-JSON
-sudo node dist/sudo/cli.js install --commands-file /tmp/roan-elevated.json
-node dist/sudo/cli.js status          # {"supported":true,"installed":true,...}
-sudo node dist/sudo/cli.js uninstall  # removes only our file
-```
-
-### polkit (desktop Linux alternative)
-
-`installPolkitRule` writes `/etc/polkit-1/rules.d/50-roan-elevation.rules`, mode
-`0644`:
-
-```js
-polkit.addRule(function(action, subject) {
-    var allowed = [
-        "org.freedesktop.systemd1.manage-units"
-    ];
-    if (allowed.indexOf(action.id) !== -1 && subject.user === "roan") {
-        return polkit.Result.YES;
-    }
-});
-```
-
-The actions come from an injected list and must be dotted action ids;
-`org.freedesktop.policykit.exec` is refused because it runs an arbitrary
-program. Enable it with `sudo node dist/sudo/cli.js install --polkit
---actions-file <file>`; uninstall with `--polkit`.
-
-**What polkit does not cover.** polkit authorizes *actions*, not command lines.
-A rule for `manage-units` lets the agent manage any systemd unit, not just
-`roan-daemon`; the action is the coarsest unit polkit offers. Use it when a
-desktop policy service is already the machine's authority; prefer sudoers when
-"these exact commands" is the requirement.
-
-### Platforms without a mechanism
-
-- **Android** — no sudoers and no polkit inside the app sandbox; root is granted
-  per action through adb/Shizuku, not a drop-in file. Refused with that reason.
-- **macOS** — no `/etc/sudoers.d` model; the single `/etc/sudoers` is edited
-  with `visudo`, which Roan will not rewrite. Refused with that reason.
-- **Windows** — no sudoers; run the agent as a service account with the rights
-  it needs.
-
-`elevationStatus()` returns `{supported, installed, mechanism, commands}` (plus a
-`reason` when unsupported) without reading the rule body; the daemon or UI can
-show it directly. `installed` is one existence check on the documented path.
-
-### Threat model and limits
-
-- A NOPASSWD rule for `/usr/bin/systemctl restart roan-daemon` is still root
-  execution of that binary with those arguments. Do not allowlist a shell,
-  interpreter, editor or anything in a directory the agent user can write: a
-  writable binary turns the rule into arbitrary root. Choose system binaries in
-  root-owned paths.
-- `visudo -cf` checks syntax, not safety. Wildcards are refused because a
-  sudoers wildcard is a pattern; argument matching still has sudoers' own
-  subtleties (a command that accepts an option file can be steered by it).
-- The sudoers file is the authority, not the injected list in the process. The
-  tool also checks the injected list, so removing an entry takes both a rule
-  reinstall and a restart; the status call reports what the caller believes, not
-  what the file says.
-- Nothing here logs the rule body. Errors name the directory and the fix
-  (`run this once as root`), never a command line.
+That is audit and consent, honestly labelled — not a sandbox.

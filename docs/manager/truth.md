@@ -31,6 +31,10 @@ Rules of this list:
 - Local gate on `muse-build` after round 2 (2026-12-15): typecheck, build,
   1,744 unit, 152 source, 6 integration (1 skipped: conflict semantics),
   195 web, web build, ownership check. Batches A–D merged; not pushed.
+- Local gate on `muse-build` after round 3 (2026-12-15): typecheck, build,
+  1,369 unit (dead-code deletion removed ~390 tests of unreachable modules),
+  160 source+integration (1 skipped: conflict semantics, §1.7), 246 web,
+  web build, ownership check (609 files). Batches A–D merged; not pushed.
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
@@ -515,6 +519,124 @@ Options for the owner, in increasing order of machinery:
 
 Recommendation recorded for the owner: option 3 if branch plumbing is
 cheap, else option 1. Not implemented; needs the owner's call.
+
+### Round 3 batch C on `muse-r3-c` (2026-12-15, not yet merged)
+
+- Dead-code audit by import graph from the four production entries
+  (`src/daemon/main.ts`, `cli/roan.ts`, `sdk/client.ts`,
+  `web/src/main.tsx`): 331 of 663 TS files reachable; every unreachable
+  non-test module was wired, deleted, or kept frozen with a reason
+  below. Test-only infrastructure (`src/testing/` helpers other tests
+  import, `src/sync/memory-store.ts`, `src/sync/ws-transport.ts` as
+  integration doubles) stays, because tests are its caller.
+- Wired: the daemon pid lock (`src/daemon/singleton.ts`, previously
+  test-only) is taken in `main()` on `state/daemon.lock` before the
+  store opens; a second daemon on the same home refuses naming the
+  holder, a crashed daemon's lock is reclaimed. Chain verify/summary
+  (`src/chain/verify.ts`, `summary.ts`) now run in the `doctor` frame
+  and ride its reply text. `src/daemon/autostart.ts` deleted: only
+  `defaultEntry` had a caller (login item, which now computes it
+  itself); `ensureDaemon`/`stopDaemon` were dead because the shell
+  spawns the sidecar (S04 remainder closed).
+
+- Deleted as unreachable duplicates of live paths (git history keeps
+  them): chain gc/lockfile/schema(+sql, a second DDL copy),
+  `src/config.ts`, connectors/secrets, daemon cron-scheduler/
+  log-rotate/logging/pairing/stream, env/diff, gitpanel, knowledge
+  projects, the TS mobile descriptions (the live shell is Kotlin),
+  `src/net/` (live discovery is daemon/discovery+advertise), packaging
+  appimage/changelog/checksums/desktop-entry/icons/msix/notarize/
+  release-checklist/release-manifest/winget, plugins hooks/registry,
+  protocol compat/event-budget/size/version, providers display/
+  models-filter, research barrel, sync backfill/conflict-report/
+  dedupe/invite/resume, testing assertions/chain-fixture/event-tape,
+  tools/http, transport heartbeat/index/metrics, turn/cancel,
+  web/bundled, with their tests. After this, the only unreachable
+  non-test modules are the LSP client (frozen, T54), elevated/sudo
+  and the voice loop (next commit), and test infrastructure.
+
+- Elevated execution (T27/A27): deleted, not shipped dormant —
+  `src/tools/elevated.ts`, `src/safety/elevation.ts`, `src/sudo/`
+  (installer + CLI) and their tests. A sudo flow is an owner decision;
+  the four options and the recommendation are in `docs/security.md`
+  section 10. Git history keeps the implementation.
+- Voice loop (C19): deleted (`src/voice/loop.ts`, `types.ts`, barrel
+  `index.ts`, tests). Dictation and read-aloud are the live pieces; a
+  hands-free listen→turn→speak loop needs capture/playback and
+  barge-in behaviour only a real device can prove, and unwired loop
+  code rots against the registries it wraps.
+- LSP (T54): kept frozen per owner, now labelled as such in
+  `src/codeintel/lsp.ts`; no caller, do not extend.
+- `mcp.json` dead path removed (T39 remainder): the file was parsed,
+  validated and shown, but its servers never started and it was not in
+  the env sync list despite the screen claiming it travelled. MCP
+  servers are chain config (`mcp_server` events) managed on the Tools
+  and Connections screens; `mcp_list`/`mcp_save` frames, the
+  Capabilities MCP tab and `src/daemon/mcp-config.ts` are deleted.
+  An existing `mcp.json` in a home is left on disk, unread.
+
+- Plugin isolation (T66), cheap half implemented: home plugins must
+  declare `capabilities` in `plugin.json` (`tools`/`web-providers`);
+  the registrar enforces the declaration, unknown capabilities fail
+  the load, entry modules are confined to the plugin folder, and
+  shadowing a core/bundled tool or web provider is refused. The
+  Plugins screen shows declared capabilities. This is consent/audit,
+  not isolation — plugins still run in-process; the real-isolation
+  options are in `docs/security.md` section 11 for the owner.
+  Proof: `src/plugins/loader.test.ts`, PluginsPanel web test.
+
+- Updater feed (S05) + install (S07): the release workflow now
+  collects the bundler's `.sig` updater artifacts (Windows msi,
+  Linux AppImage, macOS app.tar.gz when emitted) and publishes
+  `latest.json` generated by `scripts/make-latest-json.mjs`
+  (tested in `tests/latest-json.test.ts`); a platform without a
+  signed artifact is omitted with a warning, zero signed artifacts
+  fails the publish. The update card installs in place through the
+  Tauri updater plugin on desktop (progress + relaunch) and falls
+  back to the daemon's verified download on failure, Android, or
+  browser. The old self-hosted flat-feed path
+  (`update-feed.ts`/`updater.ts`/`bundle-download.ts`,
+  `checkAndPrepareUpdate`) is deleted. Unverified until a real
+  release: whether the macOS dmg target emits `.app.tar.gz`, and
+  native install/relaunch on Windows/macOS/Linux. Owner options if
+  macOS emits nothing: add the `app` bundle target for the updater
+  artifact, or accept download-only updates on macOS.
+
+- Single-instance deep links (S20 remainder), no new crate: the
+  desktop shell takes `state/app.lock` on first start; a second copy
+  forwards its `roan://` link (or a plain relaunch) to the running
+  daemon at `POST /instance/link` (loopback + control credential,
+  link never logged), the daemon broadcasts a `deep_link` frame to
+  connected windows and answers how many heard it, and the second
+  copy exits only when a window did — otherwise it takes the lock
+  over and opens normally, so a crash leftover costs one 3 s retry.
+  The web routes forwarded links through the same router and tries
+  to focus the window. Proof: `src/daemon/instance-link.test.ts`,
+  chain frame web tests. Unverified: the Rust shell gate is
+  uncompiled here (no cargo toolchain) and native delivery/focus on
+  Windows/macOS/Linux needs a real desktop; if focus is refused by
+  the shell capability, the link still routes.
+
+- Tailnet control-token pairing (A34 UX remainder): from an
+  authenticated session, Settings → Devices mints a one-time code
+  (80-bit grouped base32, 5 min, hash-only storage, one outstanding,
+  burns after 10 failures, per-source rate limit, never logged);
+  a second browser redeems it once at `POST /pair` (origin-checked,
+  no-store) by pairing link `?pair=…` or typed code, receiving the
+  control token into tab-session storage. The link is the QR
+  payload shown as text — no QR renderer exists in the bundle and
+  no dependency was added. Frames `control_pairing_create/cancel`.
+  Proof: `src/daemon/control-pairing.test.ts` (expiry, reuse, wrong
+  code, rate limit, foreign origin, log hygiene), web pairing +
+  PairingCard tests. Unverified on a real tailnet browser/phone.
+
+- Gate on this branch: root typecheck + build + cli/sdk typecheck
+  clean, 1,351 unit tests, 140 source tests, 6 integration (1
+  skipped), web 202 tests + production build, ownership check clean
+  (596 files in scope). Net diff vs `muse-build` is roughly
+  -16,800 lines. Rust shell changes (single-instance gate) are
+  uncompiled here — no cargo toolchain on this machine — and the
+  release workflow changes are unproven until a real release run.
 
 ## 2. Superseded documents
 

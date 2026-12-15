@@ -20,9 +20,7 @@ Start-at-login is a synced setting (`autostart`, default off) applied by
 `src/daemon/login-item.ts` — an XDG `.desktop` entry, a LaunchAgent, or the
 Windows Run key, pointing at the app executable the shell passes as
 `ROAN_APP_EXE`; it is applied at boot, on toggle, and when the setting lands
-from another device. (`src/daemon/autostart.ts`, a detached-daemon
-probe/spawn/stop helper, still has no importer; the shell spawns the sidecar
-itself.) A systemd unit (`docs/app/webui.md`) remains the server startup.
+from another device. (The shell spawns the sidecar itself; the old detached-daemon helper was deleted round 3.) One daemon per home: `main()` takes the pid lock in `state/daemon.lock` (`src/daemon/singleton.ts`) before opening the store; a second copy refuses with the holder named, a stale lock is reclaimed. A systemd unit (`docs/app/webui.md`) remains the server startup.
 
 `main()` runs in this order (`main.ts`, `main()`):
 
@@ -250,8 +248,7 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 
 Other files in the home, written by the handler that needs them:
 `cron.json`, `hooks.json`, `policy.json`, `webhooks.json`, `generate.json`,
-`github.json` (all part of the env), `mcp.json` (`mcp_save`; parsed and
-validated on list/save), `providers.json`, `plugins/<id>/plugin.json`,
+`github.json` (all part of the env), `providers.json`, `plugins/<id>/plugin.json`,
 `exports/` (`export`), `updates/` (`update_download`),
 `secrets/control-token`, `state/hooks-trust.json`,
 `workspace/logs/audit.jsonl`, and the Android one-slot inboxes next to the
@@ -269,10 +266,7 @@ when a required field is absent. `identity.json` holds `nodeId`, `chainId`,
 replayed. `runTurn` prefers `sessionMessages(events, session)` when a session
 is known, so a turn only sees its own conversation.
 
-`log-rotate.ts` stores nothing. `parsePolicy` and `planRotation` are pure;
-`logging.ts` wraps them into a scrubbed, rotated `roan.log`, but nothing
-imports `logging.ts` — the daemon writes to stderr and keeps a bounded ring
-in memory for `/log`. The audit log is the one persisted log (above).
+The daemon writes to stderr and keeps a bounded ring in memory for `/log`; there is no rotated log file (the uncalled logger was deleted round 3). The audit log is the one persisted log (above).
 
 ## 4. One turn end to end
 
@@ -358,12 +352,10 @@ so two awake devices fold the same last-run view and do not both fire).
 - The client's `hello` / `haveSeq` does not drive catch-up; the greeting is
   always the first `10_000` events. (A tokenless app hello is answered with
   `hello` + `state`; a peer hello on `/ws` is refused — peers use `/peer`.)
-- `logging.ts` (scrubbed, rotated `roan.log`) is still not called by the
-  daemon. `/log` serves the last 64 KB of stderr, kept in memory.
+- `/log` serves the last 64 KB of stderr, kept in memory; no log file.
 - Inbound webhooks: `handleIncoming` exists, no HTTP route calls it. Outbound
   (`send_webhook`) and the GitHub connector tools are live.
-- `autostart.ts` (probe, spawn, stop, pid file) is not imported; start-at-login
-  is `login-item.ts`. The desktop daemon still stops when the window closes —
+- Start-at-login is `login-item.ts`. The desktop daemon still stops when the window closes —
   there is no supervisor keeping it alive (Android has the foreground service).
 - `tool_req` / `tool_res` are served for `run_on_node`, but there is no second
   forwarding hop, and ordinary tool calls are not yet addressed per call

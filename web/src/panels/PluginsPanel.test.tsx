@@ -49,7 +49,7 @@ describe("PluginsPanel", () => {
       root.render(
         <PluginsPanel
           client={fakeClient([
-            { id: "web", kind: "web", source: "bundled", ok: true },
+            { id: "web", kind: "web", source: "bundled", ok: true, capabilities: ["tools", "web-providers"] },
             { id: "mine", kind: "general", source: "home", ok: false, error: "boom: no register" },
           ])}
         />,
@@ -59,6 +59,8 @@ describe("PluginsPanel", () => {
     expect(container.textContent).toContain("web");
     expect(container.textContent).toContain("built in");
     expect(container.textContent).toContain("loaded");
+    expect(container.textContent).toContain("may register: tools, web-providers");
+    expect(container.textContent).toContain("declares no capabilities");
     expect(container.textContent).toContain("mine");
     expect(container.textContent).toContain("from your home folder");
     expect(container.textContent).toContain("failed to load");

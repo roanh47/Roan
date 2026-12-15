@@ -21,7 +21,8 @@ import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
 import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
-import { CONTROL_TOKEN, NODE, SOCKET_URL, watchControlToken } from "./host.js";
+import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
+import { pairingCodeFromLocation, redeemPairingCode, stripPairingCode } from "./pairing.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 import { pendingApprovalsBySession, planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
@@ -131,6 +132,38 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   // The shell may deliver the control credential after the bundle started.
   useEffect(() => watchControlToken((token) => client.setControlToken(token)), [client]);
+
+  // A pairing link (?pair=CODE) redeems its one-time code for the
+  // control credential, then reconnects with it. The code leaves the
+  // address first, so a refresh never replays a spent code.
+  const [paired, setPaired] = useState(false);
+  useEffect(() => {
+    const code = pairingCodeFromLocation(window.location.search);
+    if (code === null) return;
+    stripPairingCode();
+    void redeemPairingCode(code)
+      .then((token) => {
+        rememberControlToken(token);
+        client.setControlToken(token);
+        setPaired(true);
+        setNotice("Paired with this device.");
+      })
+      .catch((error: unknown) =>
+        setNotice(error instanceof Error ? error.message : "pairing failed"),
+      );
+  }, [client]);
+
+  async function pairWithCode(code: string): Promise<void> {
+    try {
+      const token = await redeemPairingCode(code);
+      rememberControlToken(token);
+      client.setControlToken(token);
+      setPaired(true);
+      setNotice("Paired with this device.");
+    } catch (error: unknown) {
+      setNotice(error instanceof Error ? error.message : "pairing failed");
+    }
+  }
 
   const sessionText = useMemo(
     () => sessionTextBySession(snapshot.events, snapshot.sessions),
@@ -335,6 +368,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       const answer = await client.request<{ link?: string }>("take_deep_link");
       return typeof answer.link === "string" ? answer.link : "";
     },
+    subscribeForwarded: client.onDeepLink,
   });
 
   useShellTheme(snapshot.theme);
@@ -420,7 +454,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         onOpenSheet={() => setSheetOpen(true)}
       />
 
-      <ConnectionBanner status={snapshot.status} reason={snapshot.error} issue={snapshot.connectionIssue} onRetry={retryConnection} />
+      <ConnectionBanner
+          status={snapshot.status}
+          reason={snapshot.error}
+          issue={snapshot.connectionIssue}
+          onRetry={retryConnection}
+          {...(CONTROL_TOKEN === null && !paired ? { onPairCode: pairWithCode } : {})}
+        />
       <CommandPalette actions={paletteActions} onRun={runPalette} />
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
