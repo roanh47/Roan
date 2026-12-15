@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { GithubTokenCard } from "./GithubTokenCard.js";
 
 /**
  * Connections: the outside services Roan can use.
@@ -29,7 +30,7 @@ interface Answer {
 
 /** Services known to accept a personal token as the sign-in. */
 export const KNOWN_SERVICES: readonly { id: string; label: string; url: string; tokenHint: string }[] = [
-  { id: "github", label: "GitHub", url: "https://api.githubcopilot.com/mcp/", tokenHint: "A personal access token from GitHub → Settings → Developer settings" },
+  { id: "github", label: "GitHub (MCP)", url: "https://api.githubcopilot.com/mcp/", tokenHint: "A personal access token from GitHub → Settings → Developer settings" },
   { id: "linear", label: "Linear", url: "https://mcp.linear.app/mcp", tokenHint: "An API key from Linear → Settings → Security & access" },
   { id: "stripe", label: "Stripe", url: "https://mcp.stripe.com", tokenHint: "A restricted API key from the Stripe dashboard" },
   { id: "huggingface", label: "Hugging Face", url: "https://huggingface.co/mcp", tokenHint: "An access token from Hugging Face → Settings → Access Tokens" },
@@ -241,6 +242,8 @@ export function ConnectionsPanel({ client }: { client: ChainClient }): ReactElem
           <li className="panel__empty">No connections yet. Add one below.</li>
         ) : null}
       </ul>
+
+      <GithubTokenCard client={client} />
 
       {suggestions.length > 0 ? (
         <div className="panel__form">

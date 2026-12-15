@@ -10,6 +10,7 @@ export type SettingsPage =
   | "audit"
   | "voice"
   | "connections"
+  | "integrations"
   | "commands"
   | "jobs"
   | "minis"
@@ -35,6 +36,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["skills", "Skills", "procedures Roan knows, and how often it uses them"],
   ["memory", "Memory", "what Roan remembers about you and your work"],
   ["connections", "Connections", "services Roan can use for you"],
+  ["integrations", "Integrations", "webhook and image generation"],
   ["commands", "Commands", "your own slash commands"],
   ["agent", "Agent", "tools, skills and MCP servers"],
   ["tools", "Tools & rules", "on or off, ask first, MCP servers"],
