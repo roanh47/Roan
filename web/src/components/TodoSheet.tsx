@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useRef } from "react";
+import { useModalFocus } from "../useModalFocus.js";
 import type { ReactElement } from "react";
 
 import type { TodoEntry } from "../../../src/chain/todos.js";
@@ -21,18 +22,13 @@ export function TodoSheet({
   onClear: () => void;
   onClose: () => void;
 }): ReactElement {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const wrap = useRef<HTMLDivElement>(null);
+  useModalFocus(wrap, true, onClose);
 
   const open = tasks.filter((task) => !task.done).length;
 
   return (
-    <div className="sheet__wrap" role="dialog" aria-label="Task list">
+    <div ref={wrap} className="sheet__wrap" role="dialog" aria-modal="true" aria-label="Task list">
       <button type="button" className="sheet__scrim" aria-label="Close" onClick={onClose} />
       <div className="sheet">
         <div className="sheet__grip" aria-hidden="true" />

@@ -206,6 +206,16 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partial]);
 
+  // Escape closes the plus menu from wherever focus is inside the form.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
+
   function completeCommand(name: string): void {
     setValue(`/${name} `);
     setHighlight(0);

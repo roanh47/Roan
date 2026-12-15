@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { TodoEntry } from "../../../src/chain/todos.js";
 import type { SessionSummary } from "../chain.js";
@@ -63,6 +63,33 @@ export function Rail({
   onDelete,
 }: RailProps): ReactElement {
   const [query, setQuery] = useState("");
+  const asideRef = useRef<HTMLElement>(null);
+  const wasOpen = useRef(false);
+  // Drawer keyboard contract: opening moves focus into the drawer (search
+  // first), Escape closes it, and closing hands focus back to the menu
+  // button when focus was inside. On a wide screen the rail is a column
+  // and menuOpen never turns on, so none of this fires there.
+  useEffect(() => {
+    if (menuOpen && !wasOpen.current) {
+      searchRef.current?.focus();
+    }
+    if (!menuOpen && wasOpen.current) {
+      const aside = asideRef.current;
+      if (aside !== null && aside.contains(document.activeElement)) {
+        document.querySelector<HTMLElement>(".titlebar__menu--drawer")?.focus();
+      }
+    }
+    wasOpen.current = menuOpen;
+    if (!menuOpen) return;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseMenu();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menuOpen, onCloseMenu, searchRef]);
   /** The chat being renamed, with its draft title; null when not editing. */
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -77,7 +104,7 @@ export function Rail({
         />
       ) : null}
 
-      <aside id="rail" className={menuOpen ? "rail rail--open" : "rail"} aria-label="Conversations">
+      <aside ref={asideRef} id="rail" className={menuOpen ? "rail rail--open" : "rail"} aria-label="Conversations">
         <div className="rail__brand">
           <span className="rail__mark" aria-hidden="true" />
           <span className="rail__name">Roan</span>

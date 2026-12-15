@@ -500,3 +500,17 @@ owner decision (§1.7) in its title and skip reason.
   `web/src/chain.test.ts`, `web/src/App.test.tsx`,
   `web/src/components/ConnectionBanner.test.tsx`, walking resent-message
   test in `tests/walking-turns.test.ts`.
+- Accessibility + responsive: one modal keyboard contract
+  (`web/src/useModalFocus.ts` — focus in, Tab trap, Escape closes, focus
+  returns to the opener) now covers the command palette, shortcuts help,
+  model sheet and task sheet, none of which trapped Tab before; sheets
+  are `aria-modal`. The closed drawer leaves the tab order and the
+  accessibility tree (`visibility`, not just transform), opens with
+  focus in search, and Escape closes it back to the menu button.
+  Streaming announces "Roan is answering" once instead of re-reading
+  every chunk; approval cards and the ask card are labelled groups with
+  named buttons and focus; outline-none inputs show `:focus-visible`;
+  ≤480 px layout tightens composer/titlebar/banner/sheets; reduced
+  motion already covered animations and now also scroll/drawer.
+  Proof: `web/src/components/modal-focus.dom.test.tsx`. Real screen
+  reader and real small-screen device remain unverified.

@@ -2727,3 +2727,70 @@ pre {
   font-size: 11.5px;
   color: var(--faint);
 }
+
+/* ------------------------------------------------- accessibility (round 3) */
+
+/* A closed drawer is off-screen by transform alone, which leaves it in
+   the tab order and the accessibility tree. Visibility removes it from
+   both; the delay lets the slide-out finish first. Wide screens show the
+   rail as a column and override this below. */
+@media (max-width: 1023px) {
+  .rail {
+    visibility: hidden;
+    transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 200ms;
+  }
+  .rail--open {
+    visibility: visible;
+    transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+
+/* Inputs that opt out of the default outline still show keyboard focus. */
+.rail__search:focus-visible,
+.sheet__search:focus-visible,
+.panel__input:focus-visible,
+.panel__code:focus-visible,
+.panel__textarea:focus-visible,
+.onboarding__input:focus-visible,
+.commandpalette__query:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Small screens: the composer keeps a usable text field next to its four
+   controls, bubbles use the width they have, sheets get the height. */
+@media (max-width: 480px) {
+  .dock {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .composer {
+    gap: 4px;
+    padding-left: 8px;
+  }
+  .titlebar__model {
+    max-width: 28vw;
+  }
+  .bubble {
+    max-width: 92%;
+  }
+  .sheet {
+    max-height: 88dvh;
+  }
+  .conversation--panel {
+    padding: 12px 10px 48px;
+  }
+  .connbanner {
+    top: 50px;
+    width: calc(100vw - 16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .rail {
+    transition-duration: 0.001ms;
+  }
+}

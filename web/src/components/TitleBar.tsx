@@ -51,6 +51,7 @@ export function TitleBar({
           className="titlebar__menu titlebar__menu--drawer"
           aria-label="Menu"
           aria-expanded={menuOpen}
+          aria-controls="rail"
           onClick={onToggleMenu}
         >
           ☰

@@ -509,7 +509,12 @@ function RowView({
       );
     case "approval":
       return (
-        <div className="approval" data-resolved={row.resolved ?? "open"}>
+        <div
+          className="approval"
+          data-resolved={row.resolved ?? "open"}
+          role="group"
+          aria-label={row.resolved === null ? `Approval needed to use ${row.tool}` : `Approval for ${row.tool}: ${row.resolved}`}
+        >
           <span className="approval__text">
             {row.resolved === null
               ? row.reason !== null
@@ -526,10 +531,15 @@ function RowView({
           ) : null}
           {row.resolved === null && onApprove !== undefined ? (
             <span className="approval__buttons">
-              <button type="button" onClick={() => onApprove(row.req, true)}>
+              <button type="button" aria-label={`Approve using ${row.tool}`} onClick={() => onApprove(row.req, true)}>
                 Approve
               </button>
-              <button type="button" className="approval__deny" onClick={() => onApprove(row.req, false)}>
+              <button
+                type="button"
+                className="approval__deny"
+                aria-label={`Deny using ${row.tool}`}
+                onClick={() => onApprove(row.req, false)}
+              >
                 Deny
               </button>
             </span>
