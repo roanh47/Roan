@@ -2,10 +2,13 @@
  * Where the status-bar space comes from.
  *
  * The page is one bundle: a phone, a desktop window and a browser tab all get
- * the same HTML. So the stylesheets may only *read* the platform's insets
- * (`env(safe-area-inset-*, 0px)`); a literal floor of 30 px for a status bar
- * would be a dead strip above the content on a desktop. These checks read the
- * shipped CSS and the shipped page, because that is the contract.
+ * the same HTML. The shell owns the status-bar space (see the header of
+ * styles.css), so the shipped CSS adds no safe-area padding of its own; if it
+ * ever reads an inset it may only be `env(safe-area-inset-*, 0px)`, never a
+ * literal floor of 30 px, which would be a dead strip on a desktop. These
+ * checks read the shipped CSS and the shipped page, because that is the
+ * contract. (They once also read layout.css, which nothing imported — the
+ * env() uses that satisfied them were never shipped.)
  */
 
 import { readFileSync } from "node:fs";
@@ -17,7 +20,6 @@ function read(name: string): string {
 }
 
 const styles = read("./styles.css");
-const layout = read("./layout.css");
 const page = read("../index.html");
 
 /** Comments describe the rules; they must not be mistaken for them. */
@@ -25,7 +27,7 @@ function withoutComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-const css = `${withoutComments(styles)}\n${withoutComments(layout)}`;
+const css = withoutComments(styles);
 
 /** Every `selector { body }` pair that is not itself wrapped in an at-rule. */
 function blocks(source: string): { selector: string; body: string }[] {
@@ -59,10 +61,9 @@ describe("the status-bar space belongs to the shell", () => {
     expect(css).not.toContain(".app-shell");
   });
 
-  it("reads every top inset from env(), with 0px as the fallback", () => {
+  it("reads any top inset from env(), with 0px as the fallback", () => {
     const uses = css.match(/safe-area-inset-top/g) ?? [];
     const envUses = css.match(/env\(\s*safe-area-inset-top\s*,\s*0px\s*\)/g) ?? [];
-    expect(uses.length).toBeGreaterThan(0);
     expect(envUses.length).toBe(uses.length);
     // No `max(env(...), 30px)`: that is a floor, not an inset.
     expect(css).not.toMatch(/max\(\s*env\(\s*safe-area-inset-top/);

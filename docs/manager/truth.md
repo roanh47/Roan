@@ -293,6 +293,19 @@ evidence until this branch merges and is re-audited:
   the Git page mounts `web/src/components/Diff.tsx` under the changed
   files. Untracked files have no diff and the panel says so. Daemon tests
   in `src/tools/git.test.ts`; web tests in GitPanel/GitPage.
+- Dead web code deleted (S43 remainder, M28, M30): every file unreachable
+  from `web/src/main.tsx` (import graph incl. dynamic imports; only the
+  Tauri plugin imports are dynamic) — ErrorBanner, LoadingSkeleton,
+  ModelPicker, Onboarding, ProviderPicker, SessionRow (+test),
+  SettingsPanel (components and panels), Sidebar, Toast, ToolCard,
+  ToolTimeline, TurnStatus, BackgroundPanel (+test, background.ts),
+  ChatScreen, SettingsScreen, i18n.ts, socket.ts, state.ts, and
+  layout.css (never imported; the old Sidebar three-pane grid, while
+  styles.css owns the live layout). Each duplicates a live surface
+  (Rail, Transcript, ConnectionBanner, OnboardingScreen, ModelSheet,
+  ProvidersPanel, Jobs/Schedules panels, App/Conversation, chain.ts).
+  `docs/app/gui.md` still describes several of them; it was already
+  listed stale in 1.5.
 
 ## 2. Superseded documents
 
