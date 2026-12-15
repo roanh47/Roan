@@ -16,7 +16,7 @@ export function WebhookCard({ client }: { client: ChainClient }): ReactElement {
   useEffect(() => {
     let live = true;
     client
-      .request<{ ok?: boolean; configured?: boolean }>("webhook_status")
+      .request<{ ok?: boolean; configured?: boolean }>("webhook_inbound_status")
       .then((answer) => {
         if (live) setConfigured(answer.configured === true);
       })
@@ -28,13 +28,13 @@ export function WebhookCard({ client }: { client: ChainClient }): ReactElement {
     };
   }, [client]);
 
-  async function apply(kind: "webhook_secret_set" | "webhook_secret_remove"): Promise<void> {
+  async function apply(kind: "webhook_inbound_secret_set" | "webhook_inbound_secret_remove"): Promise<void> {
     setBusy(true);
     setNote(null);
     try {
       const answer = await client.request<{ ok?: boolean; configured?: boolean; error?: string }>(
         kind,
-        kind === "webhook_secret_set" ? { secret } : {},
+        kind === "webhook_inbound_secret_set" ? { secret } : {},
       );
       if (answer.ok === true) {
         setConfigured(answer.configured === true);
@@ -85,7 +85,7 @@ export function WebhookCard({ client }: { client: ChainClient }): ReactElement {
           type="button"
           className="panel__secondary"
           disabled={busy || secret.trim().length < 8}
-          onClick={() => void apply("webhook_secret_set")}
+          onClick={() => void apply("webhook_inbound_secret_set")}
         >
           {configured === true ? "Replace secret" : "Turn on"}
         </button>
@@ -94,7 +94,7 @@ export function WebhookCard({ client }: { client: ChainClient }): ReactElement {
             type="button"
             className="panel__leave-open"
             disabled={busy}
-            onClick={() => void apply("webhook_secret_remove")}
+            onClick={() => void apply("webhook_inbound_secret_remove")}
           >
             Turn off
           </button>

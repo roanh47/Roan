@@ -297,7 +297,7 @@ convention as above and are read from `requests.ts` where a client needs them.
 | Safety | `audit_list`, `tool_rate_limit`, `hooks_status`, `hooks_trust`, `hooks_untrust`, `access` |
 | Models | `fallback_model`, `role_models`, `auxiliary` |
 | Connections | `connections_list`, `connection_sign_in`, `connection_token_set`, `connection_token_clear`, `github_token_status`, `github_token_set`, `github_token_remove` (the built-in GitHub tools token; status is `signedIn` boolean only) |
-| Integrations | `webhook_config_status`, `webhook_config_save`, `webhook_secret_set`, `webhook_secret_remove`, `generate_config_status`, `generate_config_save`, `generate_key_set`, `generate_key_remove` (secrets are set/remove/status only, never echoed) |
+| Integrations | `webhook_config_status`, `webhook_config_save`, `webhook_secret_set`, `webhook_secret_remove` (outbound), `webhook_inbound_status`, `webhook_inbound_secret_set`, `webhook_inbound_secret_remove` (inbound), `generate_config_status`, `generate_config_save`, `generate_key_set`, `generate_key_remove` (secrets are set/remove/status only, never echoed) |
 | Skills/memory | `skills_overview`, `skill_read`, `skill_save`, `skill_delete`, `memory_view`, `memory_edit` |
 | Jobs/minis | `jobs_list`, `job_stop`, `minis_list`, `mini_stop` |
 | Computer | `computer_state`, `computer_allow`, `computer_stop`, `device_grant` |

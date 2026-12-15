@@ -21,8 +21,8 @@ function fakeClient(): ChainClient {
   return {
     request<T>(kind: string, data?: Record<string, unknown>): Promise<T> {
       asked.push({ kind, ...(data !== undefined ? { data } : {}) });
-      if (kind === "webhook_secret_set") configured = true;
-      if (kind === "webhook_secret_remove") configured = false;
+      if (kind === "webhook_inbound_secret_set") configured = true;
+      if (kind === "webhook_inbound_secret_remove") configured = false;
       return Promise.resolve({ ok: true, configured } as T);
     },
   } as ChainClient;
@@ -61,7 +61,7 @@ describe("WebhookCard", () => {
     await act(async () => {
       turnOn?.click();
     });
-    expect(asked).toContainEqual({ kind: "webhook_secret_set", data: { secret: "a-long-enough-secret" } });
+    expect(asked).toContainEqual({ kind: "webhook_inbound_secret_set", data: { secret: "a-long-enough-secret" } });
     expect(container.textContent).toContain("Status: on");
     expect(container.querySelector<HTMLInputElement>("#webhook-secret")?.value).toBe("");
     expect(container.textContent).not.toContain("a-long-enough-secret");

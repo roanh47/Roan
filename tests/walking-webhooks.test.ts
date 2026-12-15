@@ -45,9 +45,9 @@ test("inbound webhook: off until a secret is set, then a signed POST runs a turn
     assert.match(String(off.json["error"]), /off/);
 
     // The Settings frame sets it; the reply is a boolean, never the secret.
-    const status = await daemon.request<{ ok: boolean; configured: boolean }>("webhook_status");
+    const status = await daemon.request<{ ok: boolean; configured: boolean }>("webhook_inbound_status");
     assert.deepEqual(status, { ok: true, configured: false });
-    const set = await daemon.request<Record<string, unknown>>("webhook_secret_set", { secret: SECRET });
+    const set = await daemon.request<Record<string, unknown>>("webhook_inbound_secret_set", { secret: SECRET });
     assert.deepEqual(set, { ok: true, configured: true });
     assert.ok(!JSON.stringify(set).includes(SECRET));
 
@@ -83,7 +83,7 @@ test("inbound webhook: off until a secret is set, then a signed POST runs a turn
     assert.equal(daemon.events().filter((event) => event.type === "webhook").length, 1);
 
     // Turning it off refuses even a fresh signed delivery.
-    const removed = await daemon.request<Record<string, unknown>>("webhook_secret_remove");
+    const removed = await daemon.request<Record<string, unknown>>("webhook_inbound_secret_remove");
     assert.deepEqual(removed, { ok: true, configured: false });
     const afterOff = await post(daemon, JSON.stringify({ event: "build.finished", status: "red" }), signed(JSON.stringify({ event: "build.finished", status: "red" })));
     assert.equal(afterOff.status, 404);

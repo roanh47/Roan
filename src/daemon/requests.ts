@@ -782,16 +782,16 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ plugins: pluginReports() });
         return;
       }
-      if (kind === "webhook_status" || kind === "webhook_secret_set" || kind === "webhook_secret_remove") {
+      if (kind === "webhook_inbound_status" || kind === "webhook_inbound_secret_set" || kind === "webhook_inbound_secret_remove") {
         // The inbound secret lives in synced webhooks.json (rule 9); the reply
         // is a boolean status, never the secret itself.
-        if (kind === "webhook_secret_set") {
+        if (kind === "webhook_inbound_secret_set") {
           const secret = typeof data["secret"] === "string" ? data["secret"] : "";
           await setInboundSecret(paths.home, secret);
-        } else if (kind === "webhook_secret_remove") {
+        } else if (kind === "webhook_inbound_secret_remove") {
           await removeInboundSecret(paths.home);
         }
-        if (kind !== "webhook_status" && ctx.session !== null) {
+        if (kind !== "webhook_inbound_status" && ctx.session !== null) {
           const current = ctx.session;
           void publishEnv({
             store: current.store,

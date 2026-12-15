@@ -35,6 +35,21 @@ Rules of this list:
   1,369 unit (dead-code deletion removed ~390 tests of unreachable modules),
   160 source+integration (1 skipped: conflict semantics, §1.7), 246 web,
   web build, ownership check (609 files). Batches A–D merged; not pushed.
+- Local gate on `muse-build` after round 4 (2026-12-15): typecheck, build,
+  1,472 unit, 169 source, 6 integration (1 skipped: conflict semantics),
+  319 web, web build, ownership check (677 files). Batches A–E merged;
+  not pushed. Round 4 closed: connector-token screens + legacy migration +
+  env-apply hardening (A38), paste/drop multi attachments, prompt history,
+  per-session drafts, search jump-to-message, copy/retry actions, cron
+  weekdays/weekly/one-shot, project instruction files + project skills,
+  Anthropic prompt caching, manual /compact with preview + context meter,
+  cross-provider fallback, error boundary, model favorites/recents, font
+  size + accent, settings deep search, notification kinds + quiet hours,
+  empty states, fuller keyboard set, structured doctor, update check on
+  start, browser launcher, inbound webhooks, backup restore + session
+  import, MCP resources/prompts, chart rendering, permission-mode presets.
+  Inbound webhook frames are `webhook_inbound_*` (the outbound config kept
+  `webhook_config_*`/`webhook_secret_*`).
 - Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
   notifications (S03), OS deep links (S19/S20), start-at-login (S04),
   control-socket credential (A34). Gate: typecheck, build, 1,712 unit,

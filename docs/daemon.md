@@ -191,7 +191,8 @@ The request kinds (`src/daemon/requests.ts` plus `connector-frames.ts`):
 `take_shared`, `theme_set`, `todo_set`, `tool_approval_reset`, `tool_approve`,
 `tool_rate_limit`, `tool_rule`, `tools_list`, `tools_state`, `tts_speak`,
 `update_check`, `update_download`, `user_answer`, `voice_settings`, `webhook_config_save`, `webhook_config_status`,
-`webhook_secret_remove`, `webhook_secret_set`, `workspace_list`, `workspace_read`, `workspace_write`. Anything else is
+`webhook_inbound_secret_remove`, `webhook_inbound_secret_set`,
+`webhook_inbound_status`, `webhook_secret_remove`, `webhook_secret_set`, `workspace_list`, `workspace_read`, `workspace_write`. Anything else is
 answered `{ error: "unknown request: <kind>" }`. `docs/api.md` documents the
 shapes.
 
