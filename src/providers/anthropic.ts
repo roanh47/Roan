@@ -8,7 +8,8 @@
  */
 import { ProviderError } from "./adapter.js";
 import type { AdapterConfig, ChatAdapter, ChatOptions, ChatResponse, Usage } from "./adapter.js";
-import type { ChatMessage, ToolCall } from "../types.js";
+import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
+import { parseImageUrl } from "./image-part.js";
 import { effortParams } from "./effort.js";
 
 /** Header value the Messages API requires. */
@@ -33,7 +34,13 @@ interface ToolResultBlock {
   tool_use_id: string;
   content: string;
 }
-type OutgoingBlock = TextBlock | ToolUseBlock | ToolResultBlock;
+interface ImageBlock {
+  type: "image";
+  source:
+    | { type: "base64"; media_type: string; data: string }
+    | { type: "url"; url: string };
+}
+type OutgoingBlock = TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock;
 
 interface OutgoingMessage {
   role: "user" | "assistant";
@@ -95,6 +102,44 @@ function mapTools(tools: unknown[] | undefined): Array<{
   return out.length > 0 ? out : null;
 }
 
+/** Text only, for the system prompt and tool results, which carry no pictures. */
+function flattenContent(content: string | ContentPart[] | null): string {
+  if (typeof content === "string" || content === null) return content ?? "";
+  return content
+    .filter((part) => part.type === "text")
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n");
+}
+
+/**
+ * One message as Anthropic blocks: text stays text, an attached photo
+ * becomes an `image` block (base64 or URL source), so the model sees the
+ * photo instead of a placeholder word. A part neither form can carry is
+ * dropped.
+ */
+function contentBlocks(content: string | ContentPart[] | null): OutgoingBlock[] {
+  if (typeof content === "string" || content === null) {
+    return content === null || content === "" ? [] : [{ type: "text", text: content }];
+  }
+  const blocks: OutgoingBlock[] = [];
+  for (const part of content) {
+    if (part.type === "text") {
+      if (part.text !== "") blocks.push({ type: "text", text: part.text });
+      continue;
+    }
+    const image = parseImageUrl(part.image_url.url);
+    if (image === null) continue;
+    blocks.push({
+      type: "image",
+      source:
+        image.kind === "base64"
+          ? { type: "base64", media_type: image.mediaType, data: image.data }
+          : { type: "url", url: image.url },
+    });
+  }
+  return blocks;
+}
+
 /** Build the outbound `messages` array plus the lifted-out system prompt. */
 function mapMessages(messages: ChatMessage[]): {
   system: string | null;
@@ -104,12 +149,7 @@ function mapMessages(messages: ChatMessage[]): {
   const out: OutgoingMessage[] = [];
 
   for (const msg of messages) {
-    // Images ride the OpenAI-compatible path; here a picture becomes its
-    // text and a placeholder, so the conversation stays coherent.
-    const text =
-      typeof msg.content === "string"
-        ? msg.content
-        : (msg.content ?? []).map((part) => (part.type === "text" ? part.text : "[image]")).join("\n");
+    const text = flattenContent(msg.content);
 
     if (msg.role === "system") {
       if (text !== "") systemParts.push(text);
@@ -147,15 +187,21 @@ function mapMessages(messages: ChatMessage[]): {
         });
       }
       if (callBlocks.length === 0) {
-        out.push({ role: "assistant", content: text });
+        const blocks = contentBlocks(msg.content);
+        const hasImage = blocks.some((block) => block.type === "image");
+        out.push({ role: "assistant", content: hasImage ? blocks : text });
       } else {
-        const blocks: OutgoingBlock[] = text !== "" ? [{ type: "text", text }, ...callBlocks] : callBlocks;
+        const blocks: OutgoingBlock[] = [...contentBlocks(msg.content), ...callBlocks];
         out.push({ role: "assistant", content: blocks });
       }
       continue;
     }
 
-    out.push({ role: "user", content: text });
+    // A photo rides as an image block next to its text; a plain string
+    // message keeps the plain string shape it always had.
+    const blocks = contentBlocks(msg.content);
+    const hasImage = blocks.some((block) => block.type === "image");
+    out.push({ role: "user", content: hasImage ? blocks : text });
   }
 
   return {
