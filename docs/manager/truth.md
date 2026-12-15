@@ -78,7 +78,7 @@ Rules of this list:
 | C46 | project instruction files + project skills | UNPROVEN | `src/context/project.ts` (nested AGENTS.md/CLAUDE.md from cwd to synced-workspace root, caps, symlink skip), `src/context/skills.ts` (project `skills/` merged, home wins), wired in `src/daemon/main.ts` prompt + Mini cwd; tests `src/context/project.test.ts` | daemon prompt assembly not walked end to end (walking harness stubs the prompt) |
 | C45 | export frame (session / chain) | UNPROVEN | `src/daemon/main.ts:2524`; `src/chain/export-*.test.ts` | frame itself untested |
 | M01 | per-conversation model | UNPROVEN | `tests/turn-session-model.test.ts:27`; `web/src/App.tsx:217` | runner proven; sheet click not tested |
-| M04 | fallback model retried once | UNPROVEN | `src/agent.ts:319`; `src/daemon/turn-runner.ts:250`; `web/src/panels/ModelRolesPanel.tsx:148` | no retry test |
+| M04 | fallback model retried once | PROVEN | `tests/turn-fallback.test.ts` (retry once, fallback failure surfaces, no loop) | — |
 | M05 | auxiliary slots (vision/background/mini) | UNPROVEN | `src/daemon/auxiliary.test.ts`; callers `src/daemon/main.ts:1537,1337,1599` | no daemon-level test; background slot speaks OpenAI format to any provider |
 | M26 | live provider catalog + `models_list` | UNPROVEN | `src/providers/live.ts:88`; `src/daemon/main.ts:2656` | no test of fetch or frame |
 | M27 | provider frames (save/pick/remove) | UNPROVEN | `src/daemon/main.ts:2480,2624`; `web/src/panels/ProvidersPanel.tsx:80` | no frame test |
@@ -171,7 +171,7 @@ Rules of this list:
 | C09 | math/LaTeX rendering | no code | later |
 | C10 | mermaid diagrams | no code | later |
 | C11 | artifacts/canvas | no code | later |
-| M03 | cross-provider fallback | `src/daemon/turn-runner.ts:250` same provider only | build or document as one-provider |
+| M03 | cross-provider fallback | PROVEN | synced `fallbackProvider`+`fallbackModel` settings, picker in ModelRolesPanel, `resolvePick` against saved accounts, cost priced on the answering provider; `tests/turn-fallback.test.ts` (provider A fails, B answers; same-provider kept) | live second-provider account unverified |
 | M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | `src/daemon/auxiliary.ts:21` three slots; `ModelRolesPanel.tsx:185` typed id | build the picker first |
 | M08 | model-generated titles | `src/chain/sessions.ts:83` string slice | decide: keep free or use aux model |
 | M09 | advisor/critic role | `src/providers/roles.ts:19` three roles | decide (feature) |

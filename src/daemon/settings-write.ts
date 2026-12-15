@@ -22,6 +22,7 @@ const SETTINGS_KEYS = [
   "effort",
   "access",
   "fallbackModel",
+  "fallbackProvider",
   "auxiliary",
   "roleModels",
   "deviceOnly",
@@ -48,6 +49,7 @@ export interface SettingsPatch {
   effort?: EffortLevel;
   access?: { fullDisk?: boolean };
   fallbackModel?: string;
+  fallbackProvider?: string;
   /** The whole auxiliary object; the caller merges one slot with `withAuxModel`. */
   auxiliary?: AuxiliarySettings;
   /** The whole pin map; the caller merges one role with `withRoleModel`. */
@@ -168,6 +170,9 @@ function parsePatch(input: unknown): SettingsPatch {
         break;
       case "fallbackModel":
         patch.fallbackModel = value.trim();
+        break;
+      case "fallbackProvider":
+        patch.fallbackProvider = value.trim();
         break;
     }
   }

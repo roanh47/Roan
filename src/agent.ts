@@ -223,6 +223,8 @@ export class Agent {
   private spare: ChatAdapter | null;
   /** The model answering now; the fallback's once the turn switched to it. */
   private currentModel: string;
+  /** The catalog provider answering now; the fallback's after a switch. */
+  private currentProviderId: string | undefined;
   /** Every count the provider disclosed this turn, one entry per request. */
   private readonly usages: TokenUsage[] = [];
   /**
@@ -240,6 +242,7 @@ export class Agent {
     this.adapter = buildAdapter(opts.provider);
     this.spare = opts.fallback !== undefined ? buildAdapter(opts.fallback) : null;
     this.currentModel = opts.provider.model;
+    this.currentProviderId = opts.provider.providerId;
     const search = opts.tools.find((tool) => tool.name === "tool_search");
     const bound = search === undefined ? undefined : surfaceFor(search);
     const surface = bound ?? createDeferredSurface(opts.tools);
@@ -271,6 +274,11 @@ export class Agent {
   /** Which model is answering — what a turn's cost must be priced against. */
   get model(): string {
     return this.currentModel;
+  }
+
+  /** Which provider is answering, for pricing a cross-provider fallback. */
+  get providerId(): string | undefined {
+    return this.currentProviderId;
   }
 
   async send(userText: string, image?: { mime: string; data: string }): Promise<string> {
@@ -355,7 +363,10 @@ export class Agent {
           if (spare === null || streamed || this.opts.signal?.aborted === true) throw err;
           this.adapter = spare;
           this.spare = null;
-          if (this.opts.fallback !== undefined) this.currentModel = this.opts.fallback.model;
+          if (this.opts.fallback !== undefined) {
+            this.currentModel = this.opts.fallback.model;
+            this.currentProviderId = this.opts.fallback.providerId;
+          }
           response = await request(spare);
         }
 

@@ -55,7 +55,7 @@ import { latestCompaction } from "../chain/compaction.js";
 import { createComputerTool, describeScreenPrompt } from "../computer/tool.js";
 import { buildAdapter } from "../agent.js";
 import type { ProviderConfig } from "../providers/adapter.js";
-import { describeImagePrompt, resolveAux, withImageDescription, type AuxSlot } from "./auxiliary.js";
+import { describeImagePrompt, resolveAux, resolvePick, withImageDescription, type AuxSlot } from "./auxiliary.js";
 import { McpRuntime } from "./mcp-runtime.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
@@ -911,6 +911,28 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           ? { sideModel: background.model }
           : {}),
       }) ?? ctx.settings.model;
+    // The fallback may live on another saved provider; resolve it against
+    // the accounts so its base URL and key are the ones that provider
+    // saved. A pick naming an account this device does not hold resolves
+    // to nothing — logged, never silently rerouted to the main provider.
+    const fallbackPick = { provider: ctx.settings.fallbackProvider, model: ctx.settings.fallbackModel };
+    const fallbackAccounts =
+      fallbackPick.provider.length > 0 && fallbackPick.provider !== ctx.settings.provider
+        ? (await loadProviders(paths).catch(() => ({ accounts: [] }))).accounts
+        : [];
+    const fallback = resolvePick(
+      fallbackPick,
+      {
+        baseUrl: ctx.settings.baseUrl,
+        apiKey: ctx.settings.apiKey,
+        model: turnModel,
+        providerId: ctx.settings.provider,
+      },
+      fallbackAccounts,
+    );
+    if (fallbackPick.model.length > 0 && fallback === null) {
+      log(`fallback: provider "${fallbackPick.provider}" is not saved on this device; no fallback this turn`);
+    }
     await runTurn(
       {
         ...(turnImage !== undefined ? { image: turnImage } : {}),
@@ -936,7 +958,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           providerId: ctx.settings.provider,
         },
         effort: ctx.settings.effort,
-        fallbackModel: ctx.settings.fallbackModel,
+        ...(fallback !== null ? { fallback } : {}),
         // The older part of a long conversation, summarised once per step by
         // the background model and remembered until the boundary moves again.
         condenseOlder: async (older) => {

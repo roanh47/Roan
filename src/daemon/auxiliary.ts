@@ -86,12 +86,27 @@ export function resolveAux(
 ): ProviderConfig | null {
   const wanted = auxiliary[slot];
   if (wanted === null) return null;
-  if (wanted.provider.length === 0 || wanted.provider === main.providerId) {
-    return { ...main, model: wanted.model };
+  return resolvePick(wanted, main, accounts);
+}
+
+/**
+ * How to reach a picked provider+model — an auxiliary slot, the fallback —
+ * or `null` when the pick is empty or names a provider that is not saved
+ * on this device. An empty provider means the provider in use, with the
+ * picked model; a saved account brings its own base URL and key.
+ */
+export function resolvePick(
+  pick: AuxModel,
+  main: ProviderConfig,
+  accounts: readonly AuxAccount[],
+): ProviderConfig | null {
+  if (pick.model.trim().length === 0) return null;
+  if (pick.provider.length === 0 || pick.provider === main.providerId) {
+    return { ...main, model: pick.model };
   }
-  const account = accounts.find((entry) => entry.id === wanted.provider);
+  const account = accounts.find((entry) => entry.id === pick.provider);
   if (account === undefined) return null;
-  return { baseUrl: account.baseUrl, apiKey: account.apiKey, model: wanted.model, providerId: account.id };
+  return { baseUrl: account.baseUrl, apiKey: account.apiKey, model: pick.model, providerId: account.id };
 }
 
 /** What the vision model is asked about an attached image. */

@@ -1,8 +1,9 @@
 /**
- * The fallback model, walked end to end (M04): a turn whose first request
- * fails before anything streamed is retried once on the fallback model, and
- * a fallback that also fails ends the turn instead of looping. The real
- * runner and store are used; only the provider is a stub.
+ * The fallback model, walked end to end (M04/M03): a turn whose first
+ * request fails before anything streamed is retried once on the fallback
+ * model — on the same provider, or on another provider entirely — and a
+ * fallback that also fails ends the turn instead of looping. The real
+ * runner and store are used; only the providers are stubs.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -35,7 +36,7 @@ async function runOneTurn(stub: StubProvider, store: EventStore, dir: string): P
       chain: CHAIN,
       node: NODE,
       provider: { baseUrl: stub.baseUrl, apiKey: "test-key", model: "primary-model" },
-      fallbackModel: "fallback-model",
+      fallback: { baseUrl: stub.baseUrl, apiKey: "test-key", model: "fallback-model" },
       cwd: dir,
       systemPrompt: "You are Roan.",
       tools: [],
@@ -118,5 +119,46 @@ test("a fallback that also fails is tried exactly once, then the turn ends", asy
     }, "roan-fallback-fail-");
   } finally {
     await stub.close();
+  }
+});
+
+test("a failed provider falls back to a model on another provider", async () => {
+  const primary = await createStubProvider([
+    { error: { status: 400, body: '{"error":{"message":"provider A is down"}}' } },
+  ]);
+  const spare = await createStubProvider([
+    { chunks: [{ content: "Hello from provider B." }] },
+  ]);
+  try {
+    await withTempDir(async (dir) => {
+      const store = seedSession();
+      try {
+        await runTurn(
+          {
+            store,
+            chain: CHAIN,
+            node: NODE,
+            provider: { baseUrl: primary.baseUrl, apiKey: "key-a", model: "model-a", providerId: "lmstudio" },
+            fallback: { baseUrl: spare.baseUrl, apiKey: "key-b", model: "model-b", providerId: "lmstudio" },
+            cwd: dir,
+            systemPrompt: "You are Roan.",
+            tools: [],
+            session: SESSION,
+            onAppend: () => undefined,
+          },
+          "Say hi",
+        );
+        assert.deepEqual(modelsAsked(primary), ["model-a"], "provider A saw only the first request");
+        assert.deepEqual(modelsAsked(spare), ["model-b"], "provider B answered the retry");
+        const answers = eventsOf(store, "assistant");
+        assert.equal(answers.length, 1);
+        assert.match(String((answers[0]?.data as { text?: unknown }).text), /provider B/);
+      } finally {
+        store.close();
+      }
+    }, "roan-fallback-cross-");
+  } finally {
+    await primary.close();
+    await spare.close();
   }
 });

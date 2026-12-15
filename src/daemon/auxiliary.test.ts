@@ -5,6 +5,7 @@ import {
   describeImagePrompt,
   parseAuxiliary,
   resolveAux,
+  resolvePick,
   withAuxModel,
   withImageDescription,
 } from "./auxiliary.js";
@@ -60,5 +61,33 @@ describe("auxiliary models", () => {
     assert.match(text, /^what is this\?/);
     assert.match(text, /see-1 looked at it/);
     assert.match(text, /A red button\.$/);
+  });
+});
+
+describe("resolvePick (the fallback's provider+model)", () => {
+  it("an empty provider is the provider in use, with the picked model", () => {
+    assert.deepEqual(resolvePick({ provider: "", model: "spare" }, main, accounts), {
+      ...main,
+      model: "spare",
+    });
+    assert.deepEqual(resolvePick({ provider: "deepseek", model: "spare" }, main, accounts), {
+      ...main,
+      model: "spare",
+    });
+  });
+
+  it("another saved provider brings its own base URL and key", () => {
+    assert.deepEqual(resolvePick({ provider: "other", model: "spare" }, main, accounts), {
+      baseUrl: "https://other.example/v1",
+      apiKey: "other-key",
+      model: "spare",
+      providerId: "other",
+    });
+  });
+
+  it("an unsaved provider or an empty model resolves to nothing", () => {
+    assert.equal(resolvePick({ provider: "missing", model: "spare" }, main, accounts), null);
+    assert.equal(resolvePick({ provider: "other", model: "  " }, main, accounts), null);
+    assert.equal(resolvePick({ provider: "", model: "" }, main, accounts), null);
   });
 });

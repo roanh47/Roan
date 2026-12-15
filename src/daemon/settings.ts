@@ -51,10 +51,17 @@ export interface Settings {
   readonly effort: EffortLevel;
   readonly access: AccessSettings;
   /**
-   * A second model of the same provider, tried once when a request to the
-   * first one fails before it answered anything. Empty means none.
+   * A second model, tried once when a request to the first one fails
+   * before it answered anything. Empty means none.
    */
   readonly fallbackModel: string;
+  /**
+   * The saved provider account the fallback model lives on; empty means
+   * the provider in use. A fallback on another provider is resolved
+   * against the saved accounts, so its base URL and key travel like the
+   * main provider's do.
+   */
+  readonly fallbackProvider: string;
   /** A model of its own for a job the main one is wrong for; see auxiliary.ts. */
   readonly auxiliary: AuxiliarySettings;
   /**
@@ -105,6 +112,7 @@ const DEFAULTS: Settings = {
   effort: "normal",
   access: { fullDisk: false },
   fallbackModel: "",
+  fallbackProvider: "",
   auxiliary: NO_AUXILIARY,
   roleModels: {},
   deviceOnly: false,
@@ -160,6 +168,8 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       effort: isEffortLevel(level) ? level : DEFAULTS.effort,
       access: parseAccess(parsed["access"]),
       fallbackModel: typeof parsed["fallbackModel"] === "string" ? parsed["fallbackModel"].trim() : "",
+      fallbackProvider:
+        typeof parsed["fallbackProvider"] === "string" ? parsed["fallbackProvider"].trim() : "",
       auxiliary: parseAuxiliary(parsed["auxiliary"]),
       roleModels: parseRoleModels(parsed["roleModels"]),
       deviceOnly: parsed["deviceOnly"] === true,

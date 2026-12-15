@@ -35,8 +35,17 @@ export interface TurnRunnerOptions {
    * older part becomes a plain digest behind a fixed window.
    */
   readonly condenseOlder?: (older: readonly PlainMessage[]) => Promise<string>;
-  /** A second model of the same provider, tried once when the first fails. */
-  readonly fallbackModel?: string;
+  /**
+   * A second provider configuration — same provider, another model, or a
+   * different saved provider entirely — tried once when the first fails
+   * before answering anything.
+   */
+  readonly fallback?: {
+    baseUrl: string;
+    apiKey: string;
+    model: string;
+    readonly providerId?: string;
+  };
   /** How hard the model should think this turn; omitted means "normal". */
   readonly effort?: EffortLevel;
   readonly cwd: string;
@@ -281,10 +290,12 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
 
     const agent = new Agent({
       provider: options.provider,
-      ...(options.fallbackModel !== undefined &&
-      options.fallbackModel.length > 0 &&
-      options.fallbackModel !== options.provider.model
-        ? { fallback: { ...options.provider, model: options.fallbackModel } }
+      ...(options.fallback !== undefined &&
+      !(
+        options.fallback.model === options.provider.model &&
+        options.fallback.baseUrl === options.provider.baseUrl
+      )
+        ? { fallback: options.fallback }
         : {}),
       tools: turnTools,
       systemPrompt: guidedPrompt,
@@ -353,7 +364,7 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
         costUsd:
           usage === null
             ? null
-            : catalogCostUsd(options.provider.providerId, agent.model, usage),
+            : catalogCostUsd(agent.providerId ?? options.provider.providerId, agent.model, usage),
       };
       // What the model thought is kept next to what it said, as its own
       // event: the transcript folds it away and no replay ever reads it. A

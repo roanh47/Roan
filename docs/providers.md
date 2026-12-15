@@ -170,9 +170,14 @@ The loop routes through the factory: `buildAdapter` in `src/agent.ts` picks
 `createAdapter(providerId, cfg)` when the catalog knows the provider id, and
 falls back to the OpenAI-compatible adapter for a custom URL or local server.
 Local presets ship for LM Studio, Ollama and vLLM (`src/daemon/providers.ts`).
-Per-conversation model, a fallback model, planner/executor/side role pins and
-auxiliary slots (vision/background/mini) are settings the daemon resolves
-before the turn; the fallback and role pins stay on the provider in use.
+Per-conversation model, a fallback provider+model pair, planner/executor/side
+role pins and auxiliary slots (vision/background/mini) are settings the daemon
+resolves before the turn. Role pins stay on the provider in use; the fallback
+may name another saved provider account, resolved with that account's base URL
+and key (`resolvePick` in `src/daemon/auxiliary.ts`), and the turn's cost is
+priced against whichever provider actually answered. A fallback naming an
+account the device does not hold resolves to no fallback and is logged, never
+silently rerouted.
 `src/provider.ts` still re-exports the OpenAI-compatible `chat` as the core's
 single import surface. For adding a provider or protocol, follow
 `src/providers/README.md`.

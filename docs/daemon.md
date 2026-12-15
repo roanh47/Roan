@@ -253,7 +253,7 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 | `syncedWorkspace` | `~/.Roan/synced-workspace` | `ensurePaths`; the turn's `cwd` |
 | `state` | `~/.Roan/state` | `ensurePaths`, `migrateStateSplit` |
 | `database` | `~/.Roan/state/chain.db` | `EventStore` — one SQLite file, every chain |
-| `configFile` | `~/.Roan/config.json` | `loadSettings` reads provider/model/key, `effort`, `access.fullDisk`, `fallbackModel`, `auxiliary`, `roleModels`, `deviceOnly`, `theme`, `computerGrants`, `notifications`, `autostart`, `voice`, `toolRateLimit`; `saveSettings` writes it |
+| `configFile` | `~/.Roan/config.json` | `loadSettings` reads provider/model/key, `effort`, `access.fullDisk`, `fallbackModel`/`fallbackProvider`, `auxiliary`, `roleModels`, `deviceOnly`, `theme`, `computerGrants`, `notifications`, `autostart`, `voice`, `toolRateLimit`; `saveSettings` writes it |
 | `identityFile` | `~/.Roan/secrets/identity.json` | `saveIdentity`, mode `0600` |
 
 Other files in the home, written by the handler that needs them:

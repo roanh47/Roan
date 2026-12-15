@@ -1839,17 +1839,22 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         return;
       }
       if (kind === "fallback_model") {
-        // The model a turn retries on when the first one fails. Without a
-        // value it is a question; an empty string turns it off.
+        // The provider+model a turn retries on when the first one fails.
+        // Without a value it is a question; an empty model turns it off.
+        // An empty provider means the provider in use.
         if (data["model"] === undefined) {
-          reply({ ok: true, model: ctx.settings.fallbackModel });
+          reply({ ok: true, model: ctx.settings.fallbackModel, provider: ctx.settings.fallbackProvider });
           return;
         }
         if (typeof data["model"] !== "string") {
           reply({ ok: false, error: "model must be a model id, or empty to turn the fallback off" });
           return;
         }
-        ctx.settings = await saveSettings(paths, { fallbackModel: data["model"] });
+        const provider = typeof data["provider"] === "string" ? data["provider"] : ctx.settings.fallbackProvider;
+        ctx.settings = await saveSettings(paths, {
+          fallbackModel: data["model"],
+          fallbackProvider: data["model"].trim().length === 0 ? "" : provider,
+        });
         if (ctx.session !== null) {
           const current = ctx.session;
           void publishEnv({
@@ -1859,7 +1864,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             home: paths.home,
           }).catch(() => undefined);
         }
-        reply({ ok: true, model: ctx.settings.fallbackModel });
+        reply({ ok: true, model: ctx.settings.fallbackModel, provider: ctx.settings.fallbackProvider });
         return;
       }
       if (kind === "access") {

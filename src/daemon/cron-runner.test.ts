@@ -22,6 +22,7 @@ function contextFor(paths: RoanPaths, store: EventStore, nodeId: string): Daemon
     effort: "normal",
     access: { fullDisk: false },
     fallbackModel: "",
+        fallbackProvider: "",
     auxiliary: NO_AUXILIARY,
     deviceOnly: false,
     theme: "system",
