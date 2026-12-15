@@ -18,7 +18,7 @@ reports `bad-frame`, `chain-mismatch`, `version-mismatch`, `invalid-event` or
 | `id` | Non-empty string, globally unique. Same `seq` means same `id`. |
 | `node` | Non-empty string: the event's author. |
 | `ts` | Safe integer `>= 0`, Unix ms. |
-| `type` | One of the eight names below. Unknown types are rejected. |
+| `type` | One of the 31 names below. Unknown types are rejected. |
 | `data` | Required, any JSON value: finite numbers, no cycles, no `undefined`. |
 
 In an `events` frame, seqs must strictly increase and all events must share one
@@ -41,7 +41,22 @@ producers write and consumers read. Only `message`, `assistant` and
 | `error` | `{ message: string }` | Provider, tool or lock failure. |
 | `turn_start` | `{ ttlMs: number }` | Opens a turn owned by `event.node`. |
 | `turn_end` | `{ reason, usage? }` | Only the owner may close; `reason` is one of `completed`, `budget`, `interrupted`, `watchdog`, `empty`, `overflow`, `released`. |
-| `env` | — | Declared and accepted, but nothing in `src/` writes one yet. |
+| `env` | `{ snapshot }` | The env snapshot; written by `src/daemon/env-sync.ts` when the env hash changes, adopted by peers. |
+| `session` / `session_title` | `{ id, title?, archived?, deleted?, branchOf?, ephemeral? }` / `{ id, title }` | Conversation lifecycle and rename. |
+| `checkpoint` | `{ label, session? }` | A named rewind point. |
+| `workspace` / `blob` | file content / base64 chunk | `synced-workspace/` travelling as events. |
+| `node` / `node_remove` | announcement / `{ node, by }` | The device roster. |
+| `mcp_server` | server shape + enabled | MCP definitions in the chain. |
+| `tool_rule` / `tool_approval` / `approval_request` | policy / decision / question | Tool rules, learned approvals, pending questions. |
+| `goal` / `goal_update` | standing order / status | Goals. |
+| `memory` | distilled fact | Auto-memory. |
+| `plan_mode` / `session_model` | per-conversation switches | Plan mode; per-conversation model. |
+| `todo` | task list | The agent's task list per conversation. |
+| `cron_job` | schedule, or a firing claim | Scheduled tasks; a firing is claimed before the turn runs. |
+| `command` | `{ name, prompt, tombstone? }` | The owner's slash commands. |
+| `reasoning` | `{ text, session? }` | What the model thought; shown folded, never replayed. |
+| `device_grant` / `device_result` | grant / outcome | Device control between own nodes. |
+| `probe` | `{ id, at, by }` | The sync self-test. |
 
 ## Frames
 
@@ -52,6 +67,7 @@ producers write and consumers read. Only `message`, `assistant` and
 | `append` | `{t, event: Event}` | The event's `v`. |
 | `tool_req` | `{t, call, node, tool, args}` | None. |
 | `tool_res` | `{t, call, ok, output}` | None. |
+| `device_req` | `{t, chain, node, command}` | None. |
 
 - `hello` — `haveSeq` is a safe integer `>= 0`; `0` means an empty chain. A
   hello doubles as the catch-up request: the peer answering sends events from
@@ -64,7 +80,11 @@ producers write and consumers read. Only `message`, `assistant` and
   `tool_res`; `args` must be a plain JSON object; `node` names the executor.
 - `tool_res` — `ok` is a boolean, `output` any string (including `""`).
   `tool_req`/`tool_res` are turn-local, never chained, and replication ignores
-  them rather than treating them as errors.
+  them rather than treating them as errors. `run_on_node` is the producer;
+  the executor re-checks the call through its own guard before running it.
+- `device_req` — one allowlisted read-only command for another of the owner's
+  nodes; the target runs it only under a `device_grant` and answers with a
+  `device_result` chain event.
 
 All names (`chain`, `node`, `id`, `call`, `tool`) are non-empty strings;
 `haveSeq` and `ts` are safe integers `>= 0`; `seq >= 1`. `encodeFrame` also

@@ -44,22 +44,26 @@ that do not share state — that this design deliberately avoids having.
 
 ## What already covers the same need
 
-- **Inbound trigger.** `src/webhooks/dispatch.ts` accepts a signed POST and turns
-  it into one event with a stable id. A CI job, a form or a script can start work
-  without an agent on the other end. The shared secret lives in `secrets/`, and a
-  replayed request is refused by the timestamp window and the replay guard.
-- **Outbound notification.** `sendWebhook` posts a signed JSON body to an
-  https endpoint when something ends. That is the "tell another system" half of
-  A2A without the task lifecycle.
+- **Inbound trigger.** `src/webhooks/dispatch.ts` implements accepting a
+  signed POST and turning it into one event with a stable id (timestamp window
+  and replay guard included) — but no HTTP route calls it yet, so today there
+  is no inbound trigger. It is the nearest existing piece, not a live one.
+- **Outbound notification.** The `send_webhook` tool posts a signed JSON body
+  to the owner's configured https endpoint (`webhooks.json`, which travels in
+  the env). That is the "tell another system" half of A2A without the task
+  lifecycle, and it is live.
 - **Peer cooperation.** Invite and join put two machines on one chain; the session
   is the same session on both. No messages are addressed between agents because
   there are no separate agents to address.
 - **Read-only integrations.** `src/connectors/github.ts` reads issues and files
-  through the REST API with a token from `secrets/`. It is a tool, not a peer.
+  through the REST API, live as the `github_issues`/`github_file` tools. It is
+  a tool, not a peer. (Its token still sits under `secrets/connectors/`, which
+  is a known rule-9 exception to fix, not the design.)
 
 The difference matters: a webhook is a *trigger into* an existing chain with a
 shared secret; A2A is a *peer protocol* with identity, capability discovery and a
-task lifecycle. Roan has the first and not the second, on purpose.
+task lifecycle. Roan has the outbound half live and the inbound half written
+but unrouted; it has neither half of A2A, on purpose.
 
 ## What a future adapter would need
 
