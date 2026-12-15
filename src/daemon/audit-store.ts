@@ -77,8 +77,10 @@ export function parseAuditLine(line: string): AuditEntry | null {
     at: typeof at === "number" && Number.isFinite(at) ? at : 0,
     tool,
     decision,
-    paths: Object.freeze([...(paths as string[])]),
-    reason: typeof reason === "string" ? reason : "",
+    // Redacted on the way back in too: a line written before redaction
+    // covered every field must not re-enter the screen unscrubbed.
+    paths: Object.freeze((paths as string[]).map((path) => redact(path))),
+    reason: typeof reason === "string" ? redact(reason) : "",
   });
 }
 
@@ -132,14 +134,22 @@ export function createPersistedAuditLog(options: AuditStoreOptions): PersistedAu
   const append = async (entry: AuditEntry): Promise<void> => {
     await mkdir(dirname(options.file), { recursive: true });
     if ((await sizeOf(options.file)) > maxBytes) await rotate(options.file, maxFiles);
-    const line = `${JSON.stringify({ ...entry, reason: redact(entry.reason) })}\n`;
+    const line = `${JSON.stringify(entry)}\n`;
     await appendFile(options.file, line, { encoding: "utf8", mode: 0o600 });
   };
 
   return {
     file: options.file,
     record(input: AuditEntryInput): AuditEntry {
-      const entry = inner.record(input);
+      // Redact at the boundary, every free-text field: the in-memory list
+      // the Audit screen reads, the file, and a later restore must all
+      // hold the same scrubbed entry (A21/A22 re-walk, round 7).
+      const entry = inner.record({
+        ...input,
+        tool: redact(input.tool),
+        paths: input.paths.map((path) => redact(path)),
+        reason: redact(input.reason),
+      });
       queue = queue
         .then(() => append(entry))
         .catch((error: unknown) => {
