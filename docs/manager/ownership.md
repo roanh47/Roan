@@ -13,8 +13,8 @@ asks that owner; it is never edited by both.
 | Seam | Owner | Charter | Files |
 |---|---|---|---|
 | Core | `lead-core` | The chain and the machines: events, order, sync, peers, identity, the daemon that hosts them, env that travels, workspace replication, schedules. | 213 |
-| Tools | `lead-tools` | The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors. | 276 |
-| App | `lead-app` | Every surface: the web UI, the desktop and Android shells, installers and updates, deep links, mobile integration, the packaging pipeline. | 206 |
+| Tools | `lead-tools` | The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors. | 268 |
+| App | `lead-app` | Every surface: the web UI, the desktop and Android shells, installers and updates, deep links, mobile integration, the packaging pipeline. | 239 |
 
 ## Contracts
 
@@ -41,7 +41,7 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 
 ## Path rules
 
-### Core — 11 path rules
+### Core — 10 path rules
 
 - `src/chain/`
 - `src/sync/`
@@ -49,16 +49,17 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/protocol/`
 - `src/env/`
 - `src/workspace/`
-- `src/net/`
 - `src/cron/`
 - `src/testing/`
 - `src/version.ts`
 - `src/daemon/`
 
-### Tools — 54 path rules
+### Tools — 53 path rules
 
 - `src/agent.ts`
 - `src/agent.test.ts`
+- `src/agent-chaos.test.ts`
+- `src/chaos-fuzz.test.ts`
 - `src/tools.ts`
 - `src/tools/`
 - `src/safety/`
@@ -67,7 +68,6 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/provider.ts`
 - `src/context/`
 - `src/types.ts`
-- `src/config.ts`
 - `src/usage.ts`
 - `src/usage.test.ts`
 - `src/memory/`
@@ -84,12 +84,10 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/webhooks/`
 - `src/connectors/`
 - `src/import/`
-- `src/sudo/`
 - `src/codeintel/`
 - `src/voice/`
 - `src/stt/`
 - `src/side/`
-- `src/gitpanel/`
 - `src/web/`
 - `src/daemon/auxiliary.ts`
 - `src/daemon/auxiliary.test.ts`
@@ -112,7 +110,7 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/daemon/thought.test.ts`
 - `src/daemon/history.ts`
 
-### App — 6 path rules
+### App — 8 path rules
 
 - `web/`
 - `src-tauri/`
@@ -120,6 +118,8 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/packaging/`
 - `src/deeplink.ts`
 - `src/deeplink.test.ts`
+- `src/keybindings.ts`
+- `src/keybindings.test.ts`
 
 Outside the three seams (manager-owned until assigned): `docs/`, `scripts/`, `.github/`, `.githooks/`, `tests/`, `cli/`, `sdk/`, `AGENTS.md`, `PLAN.md`, `README.md`, `TODO.md`, `package.json`, `package-lock.json`, `tsconfig.json`.
 

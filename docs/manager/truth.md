@@ -170,6 +170,16 @@ Rules of this list:
   whole with the chain readable and integrity-clean. Proof:
   `src/turn/lock-chaos.test.ts`, `src/daemon/relay-chaos.test.ts`,
   `src/chain/store-chaos.test.ts`.
+- Round 6 batch B, fuzz + last resort: a seeded mutation fuzzer
+  (`src/chaos-fuzz.test.ts`, fixed seeds) drives frame parsing, protocol
+  validation, provider chunk folding and replication delivery — parsers
+  never throw, validation only throws `ProtocolError`, chunk folding
+  only `ProviderError`, and stored seqs stay contiguous with no
+  duplicate ids. The daemon logs and contains a stray unhandled
+  rejection, and logs + exits for a clean supervisor restart on an
+  uncaught exception. Gate on `r6-b`: typecheck, build, 1,569 unit,
+  177 source, 6 integration + 1 skipped (conflict semantics, owner
+  decision), ownership check (720 files). Web untouched. Not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
