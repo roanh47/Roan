@@ -485,8 +485,6 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           target === "linux"
             ? detectLinuxPackage({
                 override: process.env["ROAN_LINUX_PACKAGE"],
-                appImageEnv: process.env["APPIMAGE"],
-                executablePath: process.execPath,
                 osRelease: (() => {
                   try {
                     return readFileSync("/etc/os-release", "utf8");

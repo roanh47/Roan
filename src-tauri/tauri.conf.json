@@ -37,8 +37,7 @@
       "app",
       "deb",
       "rpm",
-      "pacman",
-      "appimage"
+      "pacman"
     ],
     "category": "DeveloperTool",
     "shortDescription": "One agent, several machines",

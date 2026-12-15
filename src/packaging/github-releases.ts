@@ -8,11 +8,11 @@
  * per platform, and this module is deliberately honest about where a
  * self-update stops:
  *
- * - Linux: the AppImage is a single file, so a verified download can replace the
- *   running file in place (when that file is writable). deb/rpm installs get
- *   their own package back (the signed updater feed carries them too); an Arch
+ * - Linux: deb/rpm installs get their own package back (the signed updater
+ *   feed carries them too) and the package manager installs it; an Arch
  *   pacman/AUR install gets the PKGBUILD tarball, because the Tauri updater
- *   cannot install that format — makepkg does.
+ *   cannot install that format — makepkg does. There is no portable
+ *   single-file Linux build.
  * - Windows / macOS: the download is an installer image, which the OS expects a
  *   user to open. This module hands over the file; it does not run installers.
  * - Android: an APK cannot replace the app that is running. The download is
@@ -66,44 +66,39 @@ const REPOSITORY_PART = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 /** Lower-case hex SHA-256, the only digest shape this project publishes. */
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-/** An `AppImage` file name, as the Linux bundler writes it. */
-const APPIMAGE_SUFFIX = /\.appimage$/i;
-
 /** How this Linux build was installed; decides which asset updates it. */
-export type LinuxPackage = "appimage" | "deb" | "rpm" | "pacman";
+export type LinuxPackage = "deb" | "rpm" | "pacman";
 
 export function isLinuxPackage(value: unknown): value is LinuxPackage {
-  return value === "appimage" || value === "deb" || value === "rpm" || value === "pacman";
+  return value === "deb" || value === "rpm" || value === "pacman";
 }
 
 /**
  * Which Linux package format is running, from what the process can see:
- * an explicit override, the AppImage runtime's own environment, then the
- * distro family in /etc/os-release. Unknown means AppImage, the portable
- * default every older install used.
+ * an explicit override, then the distro family in /etc/os-release.
+ * Unknown defaults to deb: it is the most widely installable of the three
+ * packages and the format the signed updater feed carries, so an
+ * unrecognised distro still gets a package its package manager may accept
+ * rather than no update at all. An override naming a format that no longer
+ * ships is ignored the same way, falling through to os-release / deb.
  */
 export function detectLinuxPackage(input: {
   readonly override?: string;
-  readonly appImageEnv?: string;
-  readonly executablePath?: string;
   readonly osRelease?: string;
 }): LinuxPackage {
   if (isLinuxPackage(input.override)) return input.override;
-  if ((input.appImageEnv ?? "") !== "" || APPIMAGE_SUFFIX.test(input.executablePath ?? "")) {
-    return "appimage";
-  }
   const ids = /^(?:ID|ID_LIKE)="?([^"\n]+)"?$/gm;
   const families = [...(input.osRelease ?? "").matchAll(ids)]
     .flatMap((match) => (match[1] ?? "").toLowerCase().split(/\s+/));
   if (families.some((id) => ["arch", "manjaro", "endeavouros", "garuda"].includes(id))) return "pacman";
   if (families.some((id) => ["fedora", "rhel", "centos", "rocky", "almalinux", "suse", "opensuse", "opensuse-tumbleweed", "opensuse-leap"].includes(id))) return "rpm";
   if (families.some((id) => ["debian", "ubuntu", "linuxmint", "pop", "elementary", "raspbian"].includes(id))) return "deb";
-  return "appimage";
+  return "deb";
 }
 
 /** One asset of a release, reduced to what an updater may use. */
 export interface GithubReleaseAsset {
-  /** File name exactly as published, e.g. `Roan-0.1.0-x86_64.AppImage`. */
+  /** File name exactly as published, e.g. `Roan-0.1.0-x86_64.deb`. */
   readonly name: string;
   /** `browser_download_url`: the bytes themselves, not the API document. */
   readonly url: string;
@@ -141,7 +136,7 @@ export interface GithubCheckOptions {
   readonly platform: string;
   /** `process.arch`: `x64`, `arm64`, `ia32`, `arm`. */
   readonly arch: string;
-  /** Linux install format; defaults to the portable AppImage. */
+  /** Linux install format; defaults to deb. */
   readonly linuxPackage?: LinuxPackage;
   /** Injected in tests; defaults to the runtime's global `fetch`. */
   readonly fetchImpl?: typeof fetch;
@@ -275,7 +270,7 @@ export function androidAbiOf(name: string): string | null {
  * 3 = an asset that names this architecture, 2 = an explicitly universal
  * asset, 1 = an asset that names no architecture at all.
  */
-function scoreFor(platform: string, arch: string, name: string, linuxPackage: LinuxPackage = "appimage"): number | null {
+function scoreFor(platform: string, arch: string, name: string, linuxPackage: LinuxPackage = "deb"): number | null {
   const arm64 = ARM64_MARKER.test(name);
   const x64 = X64_MARKER.test(name);
   const universal = UNIVERSAL_MARKER.test(name);
@@ -283,10 +278,9 @@ function scoreFor(platform: string, arch: string, name: string, linuxPackage: Li
   switch (platform) {
     case "linux": {
       const suffix =
-        linuxPackage === "deb" ? /\.deb$/i
-        : linuxPackage === "rpm" ? /\.rpm$/i
+        linuxPackage === "rpm" ? /\.rpm$/i
         : linuxPackage === "pacman" ? /-pacman\.tar\.gz$/i
-        : APPIMAGE_SUFFIX;
+        : /\.deb$/i;
       if (!suffix.test(name)) return null;
       if (arch === "arm64") {
         if (arm64) return 3;
@@ -355,7 +349,7 @@ export function pickAsset(
   assets: readonly GithubReleaseAsset[],
   platform: string,
   arch: string,
-  linuxPackage: LinuxPackage = "appimage",
+  linuxPackage: LinuxPackage = "deb",
 ): GithubReleaseAsset | null {
   let best: GithubReleaseAsset | null = null;
   let bestScore = 0;
@@ -406,7 +400,7 @@ function interpret(
   currentVersion: string,
   platform: string,
   arch: string,
-  linuxPackage: LinuxPackage = "appimage",
+  linuxPackage: LinuxPackage = "deb",
 ): GithubCheckResult {
   const record = asRecord(payload);
   if (record === null) {
@@ -536,7 +530,7 @@ export interface LocalTarget {
   readonly executablePath?: string;
   /** True when the running executable (and its directory) can be replaced. */
   readonly executableWritable?: boolean;
-  /** Linux install format; defaults to the portable AppImage. */
+  /** Linux install format; defaults to deb. */
   readonly linuxPackage?: LinuxPackage;
 }
 
@@ -548,11 +542,6 @@ export interface UpdatePlan {
   readonly notes: readonly string[];
 }
 
-/** True when this target swaps its own file instead of running an installer. */
-function isAppImageTarget(target: LocalTarget): boolean {
-  return target.platform === "linux" && (target.linuxPackage ?? "appimage") === "appimage";
-}
-
 /**
  * Turn a check result plus the local target into the next step.
  *
@@ -562,7 +551,7 @@ function isAppImageTarget(target: LocalTarget): boolean {
  * confirmation on Android. `none` means there is nothing to fetch.
  *
  * The notes are written for a person reading the update card: they name what
- * happens, what is signed and what is not, and where an AppImage lands.
+ * happens, and what is signed and what is not.
  */
 export function planGithubUpdate(result: GithubCheckResult, target: LocalTarget): UpdatePlan {
   switch (result.kind) {
@@ -610,28 +599,8 @@ export function planGithubUpdate(result: GithubCheckResult, target: LocalTarget)
     };
   }
 
-  if (isAppImageTarget(target)) {
-    const here = target.executablePath;
-    const swap =
-      here === undefined
-        ? "Save the new AppImage next to the current one and start it instead; the old file stays until you delete it."
-        : target.executableWritable === true
-          ? `The new AppImage is written over ${here} once the digest matches, so the next start runs ${latest}. Keep the app closed until the swap completes; a running AppImage can be replaced on Linux, but a half-written one cannot be started.`
-          : `${here} is not writable by this user, so the new AppImage is saved elsewhere and must be run from there (chmod +x first).`;
-    return {
-      action: "download",
-      url: asset.url,
-      notes: [
-        `Roan ${latest} is available: ${asset.name}${size}.`,
-        swap,
-        verified,
-        "The AppImage carries no GPG signature: a matching digest proves GitHub served these bytes, not that they were built from this repository.",
-      ],
-    };
-  }
-
   if (target.platform === "linux") {
-    const format = target.linuxPackage ?? "appimage";
+    const format = target.linuxPackage ?? "deb";
     const install =
       format === "deb"
         ? "Install it with `sudo apt install ./<file>` (or `dpkg -i`); the package manager replaces the installed version. The signed updater feed carries the .deb too, so the in-app updater can do this with a password prompt."

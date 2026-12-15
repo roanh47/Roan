@@ -32,8 +32,8 @@ async function withTempDir<T>(run: (dir: string) => Promise<T>): Promise<T> {
 // ---------------------------------------------------------------------------
 
 const API_URL = `${GITHUB_API_BASE}/repos/roanh47/Roan/releases/latest`;
-const APPIMAGE_NAME = "Roan-0.1.1-x86_64.AppImage";
-const APPIMAGE_URL = `https://github.com/roanh47/Roan/releases/download/v0.1.1/${APPIMAGE_NAME}`;
+const DEB_NAME = "Roan-0.1.1-x86_64.deb";
+const DEB_URL = `https://github.com/roanh47/Roan/releases/download/v0.1.1/${DEB_NAME}`;
 const APK_NAME = "Roan-0.1.1.apk";
 const APK_URL = `https://github.com/roanh47/Roan/releases/download/v0.1.1/${APK_NAME}`;
 
@@ -49,7 +49,9 @@ function githubRelease(): unknown {
     assets: [
       { name: "Roan-0.1.1-x64.exe", browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x64.exe`, size: 19, digest: null },
       { name: "Roan-0.1.1-arm64.dmg", browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-arm64.dmg`, size: 19, digest: null },
-      { name: APPIMAGE_NAME, browser_download_url: APPIMAGE_URL, size: BUNDLE_BYTES.byteLength, digest: `sha256:${BUNDLE_SHA256}` },
+      // A stray AppImage from an old release shape must not be picked.
+      { name: "Roan-0.1.1-x86_64.AppImage", browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`, size: 19, digest: null },
+      { name: DEB_NAME, browser_download_url: DEB_URL, size: BUNDLE_BYTES.byteLength, digest: `sha256:${BUNDLE_SHA256}` },
       { name: APK_NAME, browser_download_url: APK_URL, size: BUNDLE_BYTES.byteLength, digest: null },
     ],
   };
@@ -72,7 +74,7 @@ function githubNet(
         headers: { "content-type": "application/json" },
       });
     }
-    if (url === APPIMAGE_URL || url === APK_URL) {
+    if (url === DEB_URL || url === APK_URL) {
       return new Response(assetBody, { status: 200 });
     }
     return new Response("not found", { status: 404 });
@@ -81,7 +83,7 @@ function githubNet(
 }
 
 describe("checkGithubAndPrepareUpdate", () => {
-  it("checks, then downloads and verifies the AppImage for a writable running file", async () => {
+  it("checks, then downloads and verifies the .deb for a manual package install", async () => {
     const net = githubNet();
 
     await withTempDir(async (dir) => {
@@ -91,21 +93,20 @@ describe("checkGithubAndPrepareUpdate", () => {
         arch: "x64",
         dir,
         fetchImpl: net.fetchImpl,
-        executablePath: join(dir, "Running.AppImage"),
-        executableWritable: true,
       });
 
       assert.equal(result.check.kind, "update");
-      assert.equal(result.plan.action, "download");
-      assert.equal(result.plan.url, APPIMAGE_URL);
-      assert.match(result.plan.notes.join("\n"), /written over /);
+      assert.equal(result.plan.action, "manual");
+      assert.equal(result.plan.url, DEB_URL);
+      assert.match(result.plan.notes.join("\n"), /apt install/);
+      assert.doesNotMatch(result.plan.notes.join("\n"), /written over /);
 
       assert.ok(result.download !== null && result.download.ok);
       if (result.download === null || !result.download.ok) return;
-      assert.equal(result.download.path, join(dir, APPIMAGE_NAME));
+      assert.equal(result.download.path, join(dir, DEB_NAME));
       assert.equal(result.download.sha256, BUNDLE_SHA256);
       assert.equal(await readFile(result.download.path, "utf8"), BUNDLE_TEXT);
-      assert.deepEqual(net.seen, [API_URL, APPIMAGE_URL]);
+      assert.deepEqual(net.seen, [API_URL, DEB_URL]);
     });
   });
 
@@ -182,7 +183,7 @@ describe("checkGithubAndPrepareUpdate", () => {
         download: false,
       });
 
-      assert.equal(result.plan.action, "download");
+      assert.equal(result.plan.action, "manual");
       assert.equal(result.download, null);
       assert.deepEqual(net.seen, [API_URL]);
       assert.deepEqual(await readdir(dir), []);
@@ -201,7 +202,7 @@ describe("checkGithubAndPrepareUpdate", () => {
         fetchImpl: net.fetchImpl,
       });
 
-      assert.equal(result.plan.action, "download");
+      assert.equal(result.plan.action, "manual");
       assert.match(result.plan.notes.join("\n"), /Download failed: .*sha256 mismatch/);
       assert.ok(result.download !== null && !result.download.ok);
       assert.deepEqual(await readdir(dir), [], "a tampered download leaves nothing behind");

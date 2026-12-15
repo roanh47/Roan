@@ -48,8 +48,8 @@ function releaseAssets(): unknown[] {
       digest: null,
     },
     {
-      name: "Roan-0.1.1-x86_64.AppImage",
-      browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`,
+      name: "Roan-0.1.1-x86_64.deb",
+      browser_download_url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.deb`,
       size: 3_000,
       digest: null,
     },
@@ -150,8 +150,8 @@ describe("checkGithubRelease", () => {
     assert.equal(result.current, "0.1.0");
     assert.equal(result.latest, "0.1.1");
     assert.equal(result.notes, "Fixed the update card.");
-    assert.equal(result.asset.name, "Roan-0.1.1-x86_64.AppImage");
-    assert.equal(result.asset.url, `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`);
+    assert.equal(result.asset.name, "Roan-0.1.1-x86_64.deb");
+    assert.equal(result.asset.url, `${RELEASE_BASE}/Roan-0.1.1-x86_64.deb`);
     assert.equal(result.asset.size, 3_000);
   });
 
@@ -337,26 +337,30 @@ const ASSET = (name: string): GithubReleaseAsset => ({
 });
 
 describe("pickAsset", () => {
-  it("picks the AppImage on linux/x64 and nothing else", () => {
+  it("picks the .deb on linux/x64 by default and nothing else", () => {
     const assets = [
       ASSET("Roan-0.1.1-x64.msi"),
       ASSET("Roan-0.1.1-arm64.dmg"),
+      // A stray AppImage from an old release shape is never picked: that
+      // format no longer ships.
       ASSET("Roan-0.1.1-x86_64.AppImage"),
+      ASSET("Roan-0.1.1-x86_64.deb"),
       ASSET("Roan-0.1.1.apk"),
     ];
-    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-0.1.1-x86_64.AppImage");
+    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-0.1.1-x86_64.deb");
+    assert.equal(pickAsset([ASSET("Roan-0.1.1-x86_64.AppImage")], "linux", "x64"), null);
   });
 
-  it("picks the arm64 AppImage on linux/arm64 when one exists", () => {
+  it("picks the arm64 .deb on linux/arm64 when one exists", () => {
     const assets = [
-      ASSET("Roan-0.1.1-x86_64.AppImage"),
-      ASSET("Roan-0.1.1-aarch64.AppImage"),
+      ASSET("Roan-0.1.1-x86_64.deb"),
+      ASSET("Roan-0.1.1-aarch64.deb"),
     ];
-    assert.equal(pickAsset(assets, "linux", "arm64")?.name, "Roan-0.1.1-aarch64.AppImage");
+    assert.equal(pickAsset(assets, "linux", "arm64")?.name, "Roan-0.1.1-aarch64.deb");
   });
 
   it("returns null on linux/arm64 rather than handing over an x86_64 build", () => {
-    assert.equal(pickAsset([ASSET("Roan-0.1.1-x86_64.AppImage")], "linux", "arm64"), null);
+    assert.equal(pickAsset([ASSET("Roan-0.1.1-x86_64.deb")], "linux", "arm64"), null);
   });
 
   it("picks the .msi on win32 and refuses an arm64 package for x64", () => {
@@ -396,7 +400,7 @@ describe("pickAsset", () => {
   });
 
   it("returns null for an unknown platform, an unknown architecture or no assets", () => {
-    const assets = [ASSET("Roan-0.1.1-x86_64.AppImage")];
+    const assets = [ASSET("Roan-0.1.1-x86_64.deb")];
     assert.equal(pickAsset(assets, "freebsd", "x64"), null);
     assert.equal(pickAsset(assets, "linux", "riscv64"), null);
     assert.equal(pickAsset([], "linux", "x64"), null);
@@ -413,8 +417,8 @@ const UPDATE_RESULT = {
   latest: "0.1.1",
   notes: "Fixed the update card.",
   asset: {
-    name: "Roan-0.1.1-x86_64.AppImage",
-    url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`,
+    name: "Roan-0.1.1-x86_64.deb",
+    url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.deb`,
     size: 3_000,
   },
 };
@@ -434,36 +438,24 @@ describe("planGithubUpdate", () => {
     assert.match(plan.notes.join(" "), /HTTP 404/);
   });
 
-  it("downloads the AppImage and names the in-place swap when the file is writable", () => {
+  it("plans the default Linux .deb as a manual package install, never a file swap", () => {
     const plan = planGithubUpdate(UPDATE_RESULT, {
       ...LINUX,
-      executablePath: "/home/roan/Applications/Roan.AppImage",
+      executablePath: "/usr/bin/roan",
       executableWritable: true,
     });
 
-    assert.equal(plan.action, "download");
+    assert.equal(plan.action, "manual");
     assert.equal(plan.url, UPDATE_RESULT.asset.url);
-    assert.match(plan.notes.join("\n"), /written over \/home\/roan\/Applications\/Roan\.AppImage/);
-  });
-
-  it("downloads the AppImage but does not promise a swap when the file is not writable", () => {
-    const plan = planGithubUpdate(UPDATE_RESULT, {
-      ...LINUX,
-      executablePath: "/opt/Roan.AppImage",
-      executableWritable: false,
-    });
-
-    assert.equal(plan.action, "download");
     const notes = plan.notes.join("\n");
-    assert.match(notes, /is not writable/);
+    assert.match(notes, /apt install/);
     assert.doesNotMatch(notes, /written over/);
   });
 
-  it("says a matching digest is not a signature when the release publishes one", () => {
+  it("says the download is checked against the digest when the release publishes one", () => {
     const withDigest = { ...UPDATE_RESULT, asset: { ...UPDATE_RESULT.asset, sha256: EXE_SHA } };
     const plan = planGithubUpdate(withDigest, LINUX);
     assert.match(plan.notes.join("\n"), /checked against the SHA-256/);
-    assert.match(plan.notes.join("\n"), /no GPG signature/);
   });
 
   it("says plainly when the release publishes no digest", () => {
@@ -562,10 +554,10 @@ describe("downloadAndVerify", () => {
 
   it("refuses a body larger than maxBytes and leaves nothing behind", async () => {
     await withTempDir(async (dir) => {
-      const dest = join(dir, "big.AppImage");
+      const dest = join(dir, "big.deb");
       const outcome = await downloadAndVerify({
         fetch: bodyFetch(Buffer.alloc(64, 1)),
-        url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.AppImage`,
+        url: `${RELEASE_BASE}/Roan-0.1.1-x86_64.deb`,
         dest,
         maxBytes: 8,
       });
@@ -699,7 +691,7 @@ describe("downloadAndVerify", () => {
 
 describe("assetFileName", () => {
   it("reduces a published name to a plain file name", () => {
-    assert.equal(assetFileName("Roan-0.1.1-x86_64.AppImage"), "Roan-0.1.1-x86_64.AppImage");
+    assert.equal(assetFileName("Roan-0.1.1-x86_64.deb"), "Roan-0.1.1-x86_64.deb");
     assert.equal(assetFileName("../../etc/passwd"), "passwd");
     assert.equal(assetFileName("a b.apk"), "a_b.apk");
   });
@@ -721,18 +713,22 @@ describe("linux package formats", () => {
     ASSET("Roan-0.1.1-x86_64-pacman.tar.gz"),
   ];
   it("picks the asset matching the installed format", () => {
-    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-0.1.1-x86_64.AppImage");
+    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-0.1.1-x86_64.deb");
     assert.equal(pickAsset(assets, "linux", "x64", "deb")?.name, "Roan-0.1.1-x86_64.deb");
     assert.equal(pickAsset(assets, "linux", "x64", "rpm")?.name, "Roan-0.1.1-x86_64.rpm");
     assert.equal(pickAsset(assets, "linux", "x64", "pacman")?.name, "Roan-0.1.1-x86_64-pacman.tar.gz");
   });
-  it("detects the format from override, AppImage env, and os-release", () => {
+  it("detects the format from override and os-release, defaulting unknown to deb", () => {
     assert.equal(detectLinuxPackage({ override: "rpm", osRelease: 'ID=arch\n' }), "rpm");
-    assert.equal(detectLinuxPackage({ appImageEnv: "/home/u/Roan.AppImage", osRelease: 'ID=arch\n' }), "appimage");
+    // The old portable format is rejected as an override, not honoured:
+    // detection falls through to os-release, then to the deb default.
+    assert.equal(detectLinuxPackage({ override: "appimage", osRelease: 'ID=arch\n' }), "pacman");
+    assert.equal(detectLinuxPackage({ override: "appimage" }), "deb");
     assert.equal(detectLinuxPackage({ osRelease: 'ID=arch\nID_LIKE=arch\n' }), "pacman");
     assert.equal(detectLinuxPackage({ osRelease: 'ID=fedora\n' }), "rpm");
     assert.equal(detectLinuxPackage({ osRelease: 'ID=ubuntu\nID_LIKE=debian\n' }), "deb");
-    assert.equal(detectLinuxPackage({}), "appimage");
+    assert.equal(detectLinuxPackage({ osRelease: 'ID=some-new-distro\n' }), "deb");
+    assert.equal(detectLinuxPackage({}), "deb");
   });
   it("plans deb/rpm/pacman as manual package installs, honestly", () => {
     for (const [format, name, needle] of [
