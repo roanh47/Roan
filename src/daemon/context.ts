@@ -24,8 +24,12 @@ export interface AgentContext {
   readonly memory: MemoryStore;
   readonly skills: SkillLibrary;
   readonly tools: readonly Tool[];
-  /** Base prompt plus everything this device has learned, rebuilt every turn. */
-  prompt(): Promise<string>;
+  /**
+   * Base prompt plus everything this device has learned, rebuilt every
+   * turn. `cwd` is the folder the turn works in; project instructions are
+   * loaded nested from there up to the synced-workspace root.
+   */
+  prompt(cwd?: string): Promise<string>;
 }
 
 /** The chain this process is running, once an identity exists on this disk. */

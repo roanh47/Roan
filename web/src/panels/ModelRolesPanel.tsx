@@ -73,6 +73,7 @@ function readHelper(value: unknown): Helper {
 export function ModelRolesPanel({ client }: { client: ChainClient }): ReactElement {
   const [effort, setEffort] = useState<Effort | null>(null);
   const [fallback, setFallback] = useState("");
+  const [fallbackProvider, setFallbackProvider] = useState("");
   const [helpers, setHelpers] = useState<Record<string, Helper>>({});
   const [pins, setPins] = useState<Record<string, string>>({});
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -84,7 +85,7 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       const [effortAnswer, fallbackAnswer, helperAnswer, providerAnswer, roleAnswer] =
         await Promise.all([
           client.request<{ effort?: string }>("effort"),
-          client.request<{ model?: string }>("fallback_model"),
+          client.request<{ model?: string; provider?: string }>("fallback_model"),
           client.request<{ auxiliary?: Record<string, unknown> }>("auxiliary"),
           client.request<{ accounts?: Account[] }>("providers_list"),
           client.request<{ roleModels?: Record<string, unknown> }>("role_models"),
@@ -93,6 +94,7 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       const level = effortAnswer.effort;
       if (level === "low" || level === "normal" || level === "high") setEffort(level);
       setFallback(fallbackAnswer.model ?? "");
+      setFallbackProvider(fallbackAnswer.provider ?? "");
       const loaded: Record<string, Helper> = {};
       for (const { slot } of HELPERS) loaded[slot] = readHelper(helperAnswer.auxiliary?.[slot]);
       setHelpers(loaded);
@@ -123,11 +125,17 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       .catch(() => setStatus("that did not save"));
   }
 
-  function saveFallback(model: string): void {
+  function saveFallback(model: string, provider: string = fallbackProvider): void {
     void client
-      .request<{ ok?: boolean; error?: string; model?: string }>("fallback_model", { model })
+      .request<{ ok?: boolean; error?: string; model?: string; provider?: string }>("fallback_model", {
+        model,
+        provider,
+      })
       .then((answer) => {
-        if (answer.ok === true) setFallback(answer.model ?? "");
+        if (answer.ok === true) {
+          setFallback(answer.model ?? "");
+          setFallbackProvider(answer.provider ?? "");
+        }
         report(answer, model.trim().length > 0 ? "fallback model saved" : "fallback model cleared");
       })
       .catch(() => setStatus("that did not save"));
@@ -188,10 +196,26 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       </div>
 
       <div className="panel__form">
-        <span className="panel__sub">Fallback model — tried once when a request to the main model fails</span>
+        <span className="panel__sub">
+          Fallback model — tried once when a request to the main model fails, on the same provider
+          or another saved one
+        </span>
+        <select
+          className="panel__input"
+          aria-label="Fallback provider"
+          value={fallbackProvider}
+          onChange={(event) => setFallbackProvider(event.target.value)}
+        >
+          <option value="">Same provider as the main model</option>
+          {accounts.map((account) => (
+            <option key={account.id} value={account.id}>
+              {account.label}
+            </option>
+          ))}
+        </select>
         <input
           className="panel__input"
-          placeholder="Model id on the same provider; empty for none"
+          placeholder="Model id; empty for none"
           value={fallback}
           spellCheck={false}
           autoComplete="off"
@@ -201,7 +225,7 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
           <button type="button" className="panel__primary" onClick={() => saveFallback(fallback)}>
             Save
           </button>
-          <button type="button" className="panel__secondary" onClick={() => saveFallback("")}>
+          <button type="button" className="panel__secondary" onClick={() => saveFallback("", "")}>
             Clear
           </button>
         </div>

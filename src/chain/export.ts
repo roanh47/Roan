@@ -64,6 +64,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "device_grant",
   "device_result",
   "probe",
+  "compaction",
 ]);
 
 /**

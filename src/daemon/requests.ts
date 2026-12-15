@@ -3,7 +3,7 @@ import { EventStore } from "../chain/store.js";
 import type { ChainResponse } from "./control-protocol.js";
 import { decodeJoinCode } from "./control-protocol.js";
 import { PORT, type DaemonContext } from "./context.js";
-import { cronJobsProblem, loadCron } from "../cron/jobs.js";
+import { anchorRelative, cronJobsProblem, loadCron, saveCron, type CronJob } from "../cron/jobs.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
@@ -26,9 +26,14 @@ import { publishEnv } from "./env-sync.js";
 import { handleConnectorFrame } from "./connector-frames.js";
 import { parkLegacyConnectors } from "./legacy-connectors.js";
 import { parkEnv } from "../env/park.js";
-import { dirname, join, resolve } from "node:path";
-import { readSessions } from "../chain/sessions.js";
+import { dirname, join, resolve, sep } from "node:path";
+import { readSessions, sessionMessages } from "../chain/sessions.js";
 import { imagesOf, textAttachmentsOf, type AttachedImage, type TextAttachment } from "../chain/attachments.js";
+import { latestCompaction } from "../chain/compaction.js";
+import { contextMeter } from "../context/compact.js";
+import { conversationModel } from "../chain/session-model.js";
+import { findModel } from "../providers/lookup.js";
+import { normalizeUsage } from "../usage.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
 import { removeNode } from "./membership.js";
 import { parseCommandLine } from "../chain/commands.js";
@@ -96,6 +101,8 @@ export interface ControlDeps
     | "forgetIssued"
     | "queueFor"
     | "broadcastQueue"
+    | "compactPreview"
+    | "compactApply"
   > {
   readonly joinCode: (identity: Identity) => string | null;
   readonly saveShared: (patch: SettingsPatch) => Promise<void>;
@@ -159,6 +166,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     forgetIssued,
     queueFor,
     broadcastQueue,
+    compactPreview,
+    compactApply,
     env,
     workspace,
     replication,
@@ -466,8 +475,13 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ ok: false, error: problem });
           return;
         }
-        const jobs = data["jobs"] as unknown[];
-        await writeFileAsync(join(paths.home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
+        // An `in 2h` typed in the app means two hours from this save:
+        // anchor it to the absolute `once …` moment before it is stored,
+        // so the file that travels never carries a relative delay another
+        // device would anchor again. The reply carries the stored list,
+        // so the panel shows the moment it will actually fire.
+        const { jobs } = anchorRelative(data["jobs"] as CronJob[], Date.now());
+        await saveCron(paths.home, jobs);
         if (ctx.session !== null) {
           const current = ctx.session;
           void publishEnv({
@@ -477,7 +491,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             home: paths.home,
           }).catch(() => undefined);
         }
-        reply({ ok: true });
+        reply({ ok: true, jobs });
         return;
       }
       if (kind === "regenerate") {
@@ -582,6 +596,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             name: skill.name,
             description: skill.description,
             files: skill.files.length,
+            origin: skill.origin,
           })),
           root: join(paths.home, "skills"),
         });
@@ -626,7 +641,16 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             reply({ ok: false, error: "that is not a skill name" });
             return;
           }
-          await rm(join(paths.home, "skills", slug), { recursive: true, force: true });
+          // Remove the copy that actually runs: a project skill lives in
+          // the synced workspace, a home skill in the home. Deleting only
+          // the home path would leave a project skill listed and running.
+          const found = (await skills.list()).find((skill) => skill.name === slug);
+          const roots = [join(paths.home, "skills"), join(paths.syncedWorkspace, "skills")];
+          if (found !== undefined && roots.some((root) => found.dir.startsWith(root + sep))) {
+            await rm(found.dir, { recursive: true, force: true });
+          } else {
+            await rm(join(paths.home, "skills", slug), { recursive: true, force: true });
+          }
           publish();
           reply({ ok: true, name: slug });
           return;
@@ -642,6 +666,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
               name: skill.name,
               description: skill.description,
               files: skill.files.length,
+              origin: skill.origin,
               uses: use?.uses ?? 0,
               lastUsed: use?.lastUsed ?? null,
               verdict: skillVerdict(use, Date.now()),
@@ -1858,17 +1883,22 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         return;
       }
       if (kind === "fallback_model") {
-        // The model a turn retries on when the first one fails. Without a
-        // value it is a question; an empty string turns it off.
+        // The provider+model a turn retries on when the first one fails.
+        // Without a value it is a question; an empty model turns it off.
+        // An empty provider means the provider in use.
         if (data["model"] === undefined) {
-          reply({ ok: true, model: ctx.settings.fallbackModel });
+          reply({ ok: true, model: ctx.settings.fallbackModel, provider: ctx.settings.fallbackProvider });
           return;
         }
         if (typeof data["model"] !== "string") {
           reply({ ok: false, error: "model must be a model id, or empty to turn the fallback off" });
           return;
         }
-        ctx.settings = await saveSettings(paths, { fallbackModel: data["model"] });
+        const provider = typeof data["provider"] === "string" ? data["provider"] : ctx.settings.fallbackProvider;
+        ctx.settings = await saveSettings(paths, {
+          fallbackModel: data["model"],
+          fallbackProvider: data["model"].trim().length === 0 ? "" : provider,
+        });
         if (ctx.session !== null) {
           const current = ctx.session;
           void publishEnv({
@@ -1878,7 +1908,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             home: paths.home,
           }).catch(() => undefined);
         }
-        reply({ ok: true, model: ctx.settings.fallbackModel });
+        reply({ ok: true, model: ctx.settings.fallbackModel, provider: ctx.settings.fallbackProvider });
         return;
       }
       if (kind === "access") {
@@ -2075,6 +2105,71 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }).catch(() => undefined);
         }
         reply({ ok: true, effort: ctx.settings.effort });
+        return;
+      }
+      if (kind === "compact") {
+        // Manual compaction: preview summarises and reports the estimated
+        // tokens before/after without changing anything; apply stores that
+        // exact summary as a compaction event every device folds.
+        const wanted =
+          typeof data["session"] === "string" && data["session"].length > 0
+            ? data["session"]
+            : resolveSession();
+        if (wanted === null) {
+          reply({ ok: false, error: "no conversation to compact" });
+          return;
+        }
+        if (data["action"] === "apply") {
+          const previewId = typeof data["previewId"] === "string" ? data["previewId"] : "";
+          reply(compactApply(wanted, previewId));
+          return;
+        }
+        reply(await compactPreview(wanted));
+        return;
+      }
+      if (kind === "context_meter") {
+        // How full this conversation's context is: the last turn's reported
+        // prompt size (uncached + cache write + cache read) when there is
+        // one, else a character-ratio estimate; the window is the catalog
+        // context size of the model this conversation answers with.
+        const wanted =
+          typeof data["session"] === "string" && data["session"].length > 0
+            ? data["session"]
+            : resolveSession();
+        if (ctx.session === null || wanted === null) {
+          reply({ ok: false, error: "no conversation" });
+          return;
+        }
+        const current = ctx.session;
+        const events = current.store.read(current.identity.chainId, 1, 100_000);
+        const model = conversationModel(events, wanted) ?? ctx.settings.model;
+        const windowTokens = findModel(ctx.settings.provider, model)?.context ?? null;
+        let latestPromptTokens: number | null = null;
+        for (const event of [...events].reverse()) {
+          if (event.type !== "turn_end") continue;
+          const record =
+            typeof event.data === "object" && event.data !== null
+              ? (event.data as Record<string, unknown>)
+              : null;
+          if (record === null || record["session"] !== wanted) continue;
+          const usage = normalizeUsage(record["usage"]);
+          if (usage !== null) {
+            latestPromptTokens = usage.input + (usage.cacheCreation ?? 0) + (usage.cacheRead ?? 0);
+          }
+          break;
+        }
+        const compaction = latestCompaction(events, wanted);
+        const meter = contextMeter({
+          messages: sessionMessages(events, wanted).map((message) => ({
+            role: message.role,
+            content: message.text,
+          })),
+          summary: compaction?.summary ?? null,
+          covers: compaction?.covers ?? 0,
+          latestPromptTokens,
+          windowTokens,
+        });
+        reply({ ok: true, session: wanted, model, provider: ctx.settings.provider, ...meter });
         return;
       }
       if (kind === "plan_mode") {

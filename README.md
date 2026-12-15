@@ -20,8 +20,10 @@ Roan is its own harness. Its inspiration is Hermes Agent.
 
 The branch turns the design into a working node: the daemon (chain, peers,
 discovery, one turn at a time), the desktop and Android shells, plan mode,
-auto-memory, goals, effort levels, usage per turn, schedules, steer, export,
-slash commands, the tool guard (risky shell lines always ask, tool hooks),
+auto-memory, goals, effort levels, usage per turn, schedules (daily, weekdays,
+weekly and one-shot, in local time), steer, export,
+slash commands (including /compact with a preview, and a context meter
+against the model's window), the tool guard (risky shell lines always ask, tool hooks),
 the workspace panel, the CLI and the SDK — each wired through the
 daemon or the app, each with tests.
 
@@ -154,7 +156,8 @@ What is in it:
 ├── skills/              procedures that load only when relevant
 ├── mcp/                 connections and their sign-ins
 ├── imported/            conversations brought in from elsewhere
-├── synced-workspace/    files that should be on every device
+├── synced-workspace/    files that should be on every device; its AGENTS.md /
+│                        CLAUDE.md and skills/ are the project's own instructions
 ├── workspace/           this device only: where Roan builds
 ├── state/               how syncing works: this device's copy of the chain (chain.db)
 └── secrets/             how syncing works: identity, peer token, control credential

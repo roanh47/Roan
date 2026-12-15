@@ -33,10 +33,20 @@ export interface ProviderConfig {
 /** `AdapterConfig` is an alias so adapter files can be read on their own. */
 export type AdapterConfig = ProviderConfig;
 
-/** Token counts as reported by the provider. */
+/**
+ * Token counts as reported by the provider.
+ *
+ * `inputTokens` is the uncached input. Providers with prompt caching
+ * report the cached parts separately: `cacheCreationTokens` were written
+ * to the cache on this request, `cacheReadTokens` were served from it.
+ * The whole prompt is the sum of the three; pricing treats each part at
+ * its own rate, so they are never folded together here.
+ */
 export interface Usage {
   readonly inputTokens: number;
   readonly outputTokens: number;
+  readonly cacheCreationTokens?: number;
+  readonly cacheReadTokens?: number;
 }
 
 /** Per-call knobs the agent loop hands to an adapter. */

@@ -38,9 +38,18 @@ from another device. (The shell spawns the sidecar itself; the old detached-daem
 6. `loadSettings(paths)` — provider settings from `config.json`. Every turn
    runs on Roan's own loop (`src/agent.ts`); there is no other engine.
 7. The agent's context: `MemoryStore`, `SkillLibrary`, `allTools()` +
-   `contextTools()`, and an `McpRuntime`. `agentContext.prompt()` rebuilds the
-   system prompt per turn from `SOUL.md`, `AGENTS.md`, memory, user profile and
-   the skill index.
+   `contextTools()`, and an `McpRuntime`. `agentContext.prompt(cwd)` rebuilds
+   the system prompt per turn from `SOUL.md`, the home `AGENTS.md`, the
+   project's own instruction files, memory, user profile and the skill
+   index. Project instructions are the `AGENTS.md` / `CLAUDE.md` files in
+   the synced workspace, loaded nested from the workspace root down to the
+   turn's folder (outermost first, `AGENTS.md` before `CLAUDE.md` in one
+   folder, capped per file and in total, symlinks skipped —
+   `src/context/project.ts`). A project may also ship skills in `skills/`
+   at the synced-workspace root; they merge with the home skills and a home
+   skill wins a name clash. A conversation's prompt is held still for its
+   lifetime, so an edited instruction file is picked up by the next
+   conversation.
 8. `loadIdentity(paths)` — with `secrets/identity.json` the session is
    `{ identity, store: EventStore.open(paths.database) }`; without it `session`
    stays `null` and `DaemonState.onboarding` is `true`.
@@ -158,7 +167,8 @@ bubble clears on the echo instead of showing the message twice.
 
 The request kinds (`src/daemon/requests.ts` plus `connector-frames.ts`):
 
-`access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`,
+`access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`, `compact`,
+`context_meter`,
 `command_remove`, `command_save`, `computer_allow`, `computer_state`,
 `computer_stop`, `connection_sign_in`, `connection_token_clear`,
 `connection_token_set`, `connections_list`, `cron_list`, `cron_save`,
@@ -246,7 +256,7 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 | `syncedWorkspace` | `~/.Roan/synced-workspace` | `ensurePaths`; the turn's `cwd` |
 | `state` | `~/.Roan/state` | `ensurePaths`, `migrateStateSplit` |
 | `database` | `~/.Roan/state/chain.db` | `EventStore` — one SQLite file, every chain |
-| `configFile` | `~/.Roan/config.json` | `loadSettings` reads provider/model/key, `effort`, `access.fullDisk`, `fallbackModel`, `auxiliary`, `roleModels`, `deviceOnly`, `theme`, `computerGrants`, `notifications`, `autostart`, `voice`, `toolRateLimit`; `saveSettings` writes it |
+| `configFile` | `~/.Roan/config.json` | `loadSettings` reads provider/model/key, `effort`, `access.fullDisk`, `fallbackModel`/`fallbackProvider`, `auxiliary`, `roleModels`, `deviceOnly`, `theme`, `computerGrants`, `notifications`, `autostart`, `voice`, `toolRateLimit`; `saveSettings` writes it |
 | `identityFile` | `~/.Roan/secrets/identity.json` | `saveIdentity`, mode `0600` |
 
 Other files in the home, written by the handler that needs them:
@@ -294,8 +304,10 @@ The daemon writes to stderr and keeps a bounded ring in memory for `/log`; there
    next free seq. If another node holds the turn it appends an `error` event —
    `<owner> is already working on this chain` — and returns without calling the
    model.
-6. It builds history (`sessionMessages`), compacts past 40 messages into a
-   digest attached to the prompt (`compactMessages`), and gates the tool list:
+6. It builds history (`sessionMessages`), applies a manual compaction when
+   the chain holds one (the `compaction` event's summary replaces the
+   messages it covers), condenses past a window into a digest attached to
+   the prompt, and gates the tool list:
    in plan mode only `planModeTools` are offered, the rest are answered with a
    refusal sentence (`planModeForbidden` / `planModeRefusal`).
 7. `new Agent({ provider, fallback, tools, systemPrompt, cwd, history, effort,
@@ -350,7 +362,16 @@ announces the node), `startWorkspaceLoop` (5 s, scan → `workspace` and `blob`
 events for changed files, applies events that arrive), and `startCron` (30 s,
 `dueJobs` from `cron.json`, each job runs as a turn in a conversation named
 after it; a firing is claimed with a `cron_job` chain event before the turn runs,
-so two awake devices fold the same last-run view and do not both fire).
+so two awake devices fold the same last-run view and do not both fire). The
+schedule language (`src/cron/schedule.ts`) is `every 30m`, `daily 07:30`,
+`weekdays 07:30`, `weekends 09:00`, `weekly mon 07:30`, `once 2026-12-20 07:30`
+and `in 2h`. Wall-clock forms are local to the device that fires them — the
+chain carries the spec, not a timezone — and are built from local calendar
+fields, so DST days still fire at the wall-clock time asked for. `in …` is
+anchored to an absolute `once …` at save time (or on the first tick over a
+hand-edited file), and a one-shot disables itself in `cron.json` after
+firing; the claim event keeps a device with a stale copy of the file from
+firing it again.
 
 ## 6. Not built yet
 

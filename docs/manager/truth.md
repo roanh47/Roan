@@ -43,6 +43,13 @@ Rules of this list:
   toolchain on the build machine: the Rust shell changes are uncompiled,
   and native notification/deep-link/autostart delivery is unverified on
   real Windows/macOS/Linux/Android.
+- Round 4 batch C on `r4-c` (2026-12-15, daemon parity): cron weekly/weekday/
+  one-shot forms, project instruction files, Anthropic prompt caching,
+  manual /compact + context meter, cross-provider fallback. Gate:
+  typecheck, build, 1,403 unit, 157 source, 7 integration (1 skipped:
+  conflict semantics), 251 web, web build, ownership check (616 files).
+  One source test (C41 rewind workspace restore) flaked once under parallel
+  load and passed on rerun alone and in the full source suite. Not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
@@ -73,10 +80,12 @@ Rules of this list:
 | C41 | rewind opens a branch session | UNPROVEN | `src/daemon/main.ts:3441`; `src/chain/sessions.ts:123` | no test of the route |
 | C42 | checkpoint panel → rewind frame | UNPROVEN | `web/src/App.tsx:914`; `src/daemon/main.ts:3010,3436` | no test at all |
 | C43 | rewind restores the shared workspace | UNPROVEN | `src/workspace/snapshot.test.ts:13-74`; wired `src/daemon/main.ts:3459` | snapshot fold/restore proven; daemon route untested |
-| C44 | compaction digest reaches the request | UNPROVEN | `src/context/condense.test.ts:13`; `src/daemon/turn-runner.ts:216` | no turn test |
+| C44 | compaction digest reaches the request | PROVEN (manual) | `tests/walking-compact.test.ts`: preview → apply → next turn sends the summary, not the covered messages; automatic condense still unit-only (`src/context/condense.test.ts`) | automatic-condense turn test still missing |
+| C47 | manual /compact + context meter | PROVEN | `compact`/`context_meter` frames (`src/daemon/requests.ts`, `src/daemon/turns.ts`), preview card + meter + Compact button (`web/src/components/ContextMeter.tsx`), /compact slash command; walking + web tests | meter percent needs a catalogued model (stub model shows count only, by design) |
+| C46 | project instruction files + project skills | UNPROVEN | `src/context/project.ts` (nested AGENTS.md/CLAUDE.md from cwd to synced-workspace root, caps, symlink skip), `src/context/skills.ts` (project `skills/` merged, home wins), wired in `src/daemon/main.ts` prompt + Mini cwd; tests `src/context/project.test.ts` | daemon prompt assembly not walked end to end (walking harness stubs the prompt) |
 | C45 | export frame (session / chain) | UNPROVEN | `src/daemon/main.ts:2524`; `src/chain/export-*.test.ts` | frame itself untested |
 | M01 | per-conversation model | UNPROVEN | `tests/turn-session-model.test.ts:27`; `web/src/App.tsx:217` | runner proven; sheet click not tested |
-| M04 | fallback model retried once | UNPROVEN | `src/agent.ts:319`; `src/daemon/turn-runner.ts:250`; `web/src/panels/ModelRolesPanel.tsx:148` | no retry test |
+| M04 | fallback model retried once | PROVEN | `tests/turn-fallback.test.ts` (retry once, fallback failure surfaces, no loop) | — |
 | M05 | auxiliary slots (vision/background/mini) | UNPROVEN | `src/daemon/auxiliary.test.ts`; callers `src/daemon/main.ts:1537,1337,1599` | no daemon-level test; background slot speaks OpenAI format to any provider |
 | M26 | live provider catalog + `models_list` | UNPROVEN | `src/providers/live.ts:88`; `src/daemon/main.ts:2656` | no test of fetch or frame |
 | M27 | provider frames (save/pick/remove) | UNPROVEN | `src/daemon/main.ts:2480,2624`; `web/src/panels/ProvidersPanel.tsx:80` | no frame test |
@@ -122,7 +131,7 @@ Rules of this list:
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | UNPROVEN | `web/src/App.tsx` JobsPanel; `src/daemon/main.ts:3142` | panel/frames untested |
-| S46 | cron schedules fire turns | UNPROVEN | `src/daemon/cron-scheduler.test.ts`; `web/src/App.tsx` SchedulesPanel | no daemon e2e |
+| S46 | cron schedules fire turns | UNPROVEN | `src/cron/schedule.ts` (every/daily/weekdays/weekends/weekly/once/in, local-time + DST semantics), `src/cron/jobs.ts` (anchoring, one-shot self-disable), `src/daemon/cron-runner.test.ts`, `web/src/panels/SchedulesPanel.tsx` | runner + panel tested; no full-daemon e2e with a real turn |
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
 | S52 | mobile storage window | UNPROVEN | `src/daemon/storage-window.test.ts`; `web/src/App.tsx` | frame/screen untested; needs phone grant |
 | S57 | device proof gate | UNPROVEN | `docs/manager/README.md`; `local/evidence/` | phone, Windows/macOS drivers, signed installers |
@@ -169,14 +178,14 @@ Rules of this list:
 | C09 | math/LaTeX rendering | no code | later |
 | C10 | mermaid diagrams | no code | later |
 | C11 | artifacts/canvas | no code | later |
-| M03 | cross-provider fallback | `src/daemon/turn-runner.ts:250` same provider only | build or document as one-provider |
+| M03 | cross-provider fallback | PROVEN | synced `fallbackProvider`+`fallbackModel` settings, picker in ModelRolesPanel, `resolvePick` against saved accounts, cost priced on the answering provider; `tests/turn-fallback.test.ts` (provider A fails, B answers; same-provider kept) | live second-provider account unverified |
 | M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | `src/daemon/auxiliary.ts:21` three slots; `ModelRolesPanel.tsx:185` typed id | build the picker first |
 | M08 | model-generated titles | `src/chain/sessions.ts:83` string slice | decide: keep free or use aux model |
 | M09 | advisor/critic role | `src/providers/roles.ts:19` three roles | decide (feature) |
 | M11 | Google thought parts | `src/providers/google.ts:222` | map `thought` parts to reasoning |
 | M17 | thinking-level control in the composer | no effort in `web/src/components/Composer.tsx` | moved to titlebar ◐ + sheet; composer placement still open |
 | M18 | quota/usage-limit handling, Retry-After | `src/agent.ts:473` ignores `Retry-After`; `src/providers/retry.ts:54` unused | wire retry-after + surface limits |
-| M20 | prompt caching | no `cache_control` in `src/` | later |
+| M20 | prompt caching | PROVEN (Anthropic) | `src/providers/anthropic.ts` breakpoints on last tool + system + last message, cache usage parsed into turn usage/cost (1.25x write, 0.1x read); stub body tests `src/providers/anthropic.test.ts` | live cache hit rate on a real Anthropic account unverified; other providers send no breakpoints |
 | M21 | image input on Anthropic/Google | `src/providers/anthropic.ts:112`, `google.ts:118` emit `[image]` | map image parts |
 | M23 | Ollama/vLLM presets | `src/daemon/providers.ts:42` LM Studio only | add presets or accept custom URL |
 | T14 | PTY / interactive terminal | none; `ws` only dep | later (big) |

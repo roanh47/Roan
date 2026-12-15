@@ -1,8 +1,9 @@
 /**
  * What the agent knows before the first message of a turn.
  *
- * The order matters: who it is, then who the person is, then what it has
- * learned, then the list of skills it may open. Everything below the base
+ * The order matters: who it is, then the home rules, then the project's
+ * own instructions, then who the person is, then what it has learned, then
+ * the list of skills it may open. Everything below the base
  * prompt is empty unless there is something to say, so a fresh install reads
  * as one paragraph instead of five headers with nothing under them.
  */
@@ -12,6 +13,12 @@ export interface PromptParts {
   readonly soul?: string;
   /** AGENTS.md: how this agent writes — a rule, not a suggestion. */
   readonly rules?: string;
+  /**
+   * Project instructions from the synced workspace (AGENTS.md / CLAUDE.md,
+   * outermost first — see context/project.ts), already rendered with their
+   * own heading. After the home rules: the project is more specific.
+   */
+  readonly project?: string;
   readonly user?: string;
   readonly memory?: string;
   readonly skills?: string;
@@ -42,6 +49,10 @@ export function buildSystemPrompt(parts: PromptParts): string {
         `Every answer is measured against this block. An answer that breaks it is ` +
         `wrong even when its facts are right.`,
     );
+  }
+
+  if (parts.project !== undefined && parts.project.trim().length > 0) {
+    blocks.push(parts.project.trim());
   }
 
   if (parts.user !== undefined && parts.user.trim().length > 0) {

@@ -10,23 +10,59 @@ import { parseFrontmatter, type Frontmatter } from "./frontmatter.js";
  * frontmatter says what it is for; that one line is all the agent carries in
  * its prompt. The body is loaded on demand, so ten skills that are each a page
  * long cost the context almost nothing until one is actually used.
+ *
+ * A project may ship its own skills in `skills/` at the root of the synced
+ * workspace, next to its AGENTS.md. The library reads both roots: project
+ * skills first, then home skills, and a home skill wins a name clash — the
+ * project offers a procedure, the owner's own version of it is the one that
+ * runs, and saving or deleting in the Skills screen (which writes the home)
+ * always has the visible effect. Both roots travel with the chain: the home
+ * in the env, the project folder as workspace files.
  */
 export interface SkillSummary {
   readonly name: string;
   readonly description: string;
   readonly dir: string;
+  /** Which root it came from: the owner's home, or the synced project. */
+  readonly origin: "home" | "project";
   /** Support files next to SKILL.md, relative to the skill directory. */
   readonly files: readonly string[];
 }
 
 export class SkillLibrary {
-  constructor(private readonly root: string) {}
+  private readonly roots: readonly { dir: string; origin: "home" | "project" }[];
+
+  /**
+   * One root (the home skills folder) or both: `home` and the project's
+   * `skills/` in the synced workspace. Home wins a name clash.
+   */
+  constructor(root: string | { home: string; project?: string }) {
+    this.roots =
+      typeof root === "string"
+        ? [{ dir: root, origin: "home" }]
+        : [
+            ...(root.project !== undefined ? [{ dir: root.project, origin: "project" as const }] : []),
+            { dir: root.home, origin: "home" as const },
+          ];
+  }
 
   /** Every skill on disk, sorted by name. A broken skill is skipped, not fatal. */
   async list(): Promise<readonly SkillSummary[]> {
+    const byName = new Map<string, SkillSummary>();
+    // Project first, home second: a later root replaces an earlier skill
+    // of the same name, so the owner's own version is the one that runs.
+    for (const root of this.roots) {
+      for (const skill of await this.listRoot(root.dir, root.origin)) {
+        byName.set(skill.name, skill);
+      }
+    }
+    return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  private async listRoot(root: string, origin: "home" | "project"): Promise<SkillSummary[]> {
     let names: string[];
     try {
-      const entries = await fs.readdir(this.root, { withFileTypes: true });
+      const entries = await fs.readdir(root, { withFileTypes: true });
       names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
@@ -35,7 +71,7 @@ export class SkillLibrary {
 
     const found: SkillSummary[] = [];
     for (const name of names.sort()) {
-      const dir = path.join(this.root, name);
+      const dir = path.join(root, name);
       let raw: string;
       try {
         raw = await fs.readFile(path.join(dir, "SKILL.md"), "utf8");
@@ -47,6 +83,7 @@ export class SkillLibrary {
         name: parsed.name ?? name,
         description: parsed.description ?? "",
         dir,
+        origin,
         files: await this.files(dir),
       });
     }

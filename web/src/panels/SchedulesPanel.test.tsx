@@ -58,8 +58,13 @@ function fakeClient(): ChainClient {
       if (kind === "cron_list") return Promise.resolve({ jobs: held } as T);
       if (kind === "cron_save") {
         if (refuseSave !== null) return Promise.resolve({ ok: false, error: refuseSave } as T);
-        held = data["jobs"] as CronJob[];
-        return Promise.resolve({ ok: true } as T);
+        // Like the daemon: an `in …` job is stored as the absolute moment.
+        held = (data["jobs"] as CronJob[]).map((job) =>
+          job.schedule?.startsWith("in ") === true
+            ? { ...job, schedule: "once 2026-12-20 09:30" }
+            : job,
+        );
+        return Promise.resolve({ ok: true, jobs: held } as T);
       }
       return Promise.reject(new Error(`unexpected ${kind}`));
     },
@@ -108,7 +113,7 @@ describe("SchedulesPanel", () => {
     await mount();
     await type("Title", "Evening");
     await type("What should he do? (e.g. summarise my inbox)", "plan tomorrow");
-    await type("every 30m, every 2h, daily 07:30", "daily 21:00");
+    await type("every 30m · daily 07:30 · weekdays 07:30 · weekly mon 07:30 · once 2026-12-20 07:30 · in 2h", "daily 21:00");
     await click("Add schedule");
     const saved = held.find((job) => job.title === "Evening");
     expect(saved?.schedule).toBe("daily 21:00");
@@ -134,7 +139,7 @@ describe("SchedulesPanel", () => {
     refuseSave = 'job "x" has a schedule nobody can read: "whenever"';
     await type("Title", "Whenever");
     await type("What should he do? (e.g. summarise my inbox)", "do it whenever");
-    await type("every 30m, every 2h, daily 07:30", "whenever");
+    await type("every 30m · daily 07:30 · weekdays 07:30 · weekly mon 07:30 · once 2026-12-20 07:30 · in 2h", "whenever");
     await click("Add schedule");
     expect(container.textContent).toContain("has a schedule nobody can read");
     expect(container.textContent).not.toContain("Whenever ·");
@@ -147,5 +152,21 @@ describe("SchedulesPanel", () => {
     expect(scheduleFromInput("1d")).toBe("every 24h");
     expect(scheduleFromInput("daily 07:30")).toBe("daily 07:30");
     expect(scheduleFromInput(" every 45m ")).toBe("every 45m");
+  });
+});
+
+describe("SchedulesPanel one-shots", () => {
+  it("explains the forms and shows the anchored moment the daemon stored", async () => {
+    await mount();
+    expect(container.textContent).toContain("switches itself off");
+    await type("Title", "Tea");
+    await type("What should he do? (e.g. summarise my inbox)", "tea is ready");
+    await type(
+      "every 30m · daily 07:30 · weekdays 07:30 · weekly mon 07:30 · once 2026-12-20 07:30 · in 2h",
+      "in 2h",
+    );
+    await click("Add schedule");
+    expect(held.find((job) => job.title === "Tea")?.schedule).toBe("once 2026-12-20 09:30");
+    expect(container.textContent).toContain("once 2026-12-20 09:30 · tea is ready");
   });
 });

@@ -57,6 +57,7 @@ producers write and consumers read. Only `message`, `assistant` and
 | `reasoning` | `{ text, session? }` | What the model thought; shown folded, never replayed. |
 | `device_grant` / `device_result` | grant / outcome | Device control between own nodes. |
 | `probe` | `{ id, at, by }` | The sync self-test. |
+| `compaction` | `{ session, summary, covers, tokensBefore, tokensAfter }` | A manual /compact: the summary replaces the first `covers` messages in later requests; the messages stay. |
 
 ## Frames
 

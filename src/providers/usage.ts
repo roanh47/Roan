@@ -26,7 +26,20 @@ function roundUsd(value: number): number {
 export interface TurnTokens {
   readonly input: number;
   readonly output: number;
+  /** Prompt-cache writes/reads, when the provider reported them. */
+  readonly cacheCreation?: number;
+  readonly cacheRead?: number;
 }
+
+/**
+ * Cache pricing relative to the input rate, for providers that bill it
+ * that way (Anthropic: a five-minute cache write costs 1.25x the input
+ * rate, a cache read 0.1x). The catalog carries no separate cache prices,
+ * so the multipliers are the estimate; a provider that prices cache
+ * differently is approximated, never silently free.
+ */
+export const CACHE_WRITE_MULTIPLIER = 1.25;
+export const CACHE_READ_MULTIPLIER = 0.1;
 
 /**
  * Estimated USD cost of one turn at catalog prices (USD per million tokens),
@@ -46,8 +59,12 @@ export function turnCostUsd(
     return null;
   }
   const inputUsd = (safeCount(tokens.input) / 1_000_000) * inputCost;
+  const cacheWriteUsd =
+    (safeCount(tokens.cacheCreation ?? 0) / 1_000_000) * inputCost * CACHE_WRITE_MULTIPLIER;
+  const cacheReadUsd =
+    (safeCount(tokens.cacheRead ?? 0) / 1_000_000) * inputCost * CACHE_READ_MULTIPLIER;
   const outputUsd = (safeCount(tokens.output) / 1_000_000) * outputCost;
-  return roundUsd(inputUsd + outputUsd);
+  return roundUsd(inputUsd + cacheWriteUsd + cacheReadUsd + outputUsd);
 }
 
 /**

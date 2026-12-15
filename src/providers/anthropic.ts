@@ -5,6 +5,16 @@
  * between that format and the agent loop's OpenAI-shaped messages/tools, so
  * nothing above this file has to know about `tool_use` blocks or top-level
  * `system` prompts.
+ *
+ * Prompt caching: the request carries `cache_control` breakpoints on the
+ * last tool definition, on the system prompt, and on the last message
+ * block. The conversation prefix is append-only in the normal case — a
+ * conversation's system prompt is held still, tools only grow when a
+ * deferred schema loads — so each request reads the prefix the previous
+ * one wrote and writes only its own tail. A prefix below the provider's
+ * minimum cacheable size simply is not cached; it is never an error.
+ * Cache usage (`cache_creation_input_tokens`, `cache_read_input_tokens`)
+ * is parsed and surfaced separately from the uncached input count.
  */
 import { ProviderError } from "./adapter.js";
 import type { AdapterConfig, ChatAdapter, ChatOptions, ChatResponse, Usage } from "./adapter.js";
@@ -19,27 +29,37 @@ const ANTHROPIC_VERSION = "2023-06-01";
 /** The Messages API refuses requests without an output cap. */
 const DEFAULT_MAX_TOKENS = 4096;
 
+/** An ephemeral prompt-cache breakpoint, as the Messages API spells it. */
+interface CacheControl {
+  type: "ephemeral";
+}
+const CACHE: CacheControl = { type: "ephemeral" };
+
 /** Tool result / tool use content blocks we produce for the wire. */
 interface TextBlock {
   type: "text";
   text: string;
+  cache_control?: CacheControl;
 }
 interface ToolUseBlock {
   type: "tool_use";
   id: string;
   name: string;
   input: Record<string, unknown>;
+  cache_control?: CacheControl;
 }
 interface ToolResultBlock {
   type: "tool_result";
   tool_use_id: string;
   content: string;
+  cache_control?: CacheControl;
 }
 interface ImageBlock {
   type: "image";
   source:
     | { type: "base64"; media_type: string; data: string }
     | { type: "url"; url: string };
+  cache_control?: CacheControl;
 }
 type OutgoingBlock = TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock;
 
@@ -84,9 +104,15 @@ function mapTools(tools: unknown[] | undefined): Array<{
   name: string;
   description: string;
   input_schema: Record<string, unknown>;
+  cache_control?: CacheControl;
 }> | null {
   if (!tools || tools.length === 0) return null;
-  const out: Array<{ name: string; description: string; input_schema: Record<string, unknown> }> = [];
+  const out: Array<{
+    name: string;
+    description: string;
+    input_schema: Record<string, unknown>;
+    cache_control?: CacheControl;
+  }> = [];
   for (const tool of tools) {
     const record = asRecord(tool);
     if (!record) continue;
@@ -100,7 +126,30 @@ function mapTools(tools: unknown[] | undefined): Array<{
       input_schema: asRecord(fn["parameters"]) ?? { type: "object", properties: {} },
     });
   }
-  return out.length > 0 ? out : null;
+  if (out.length === 0) return null;
+  // The breakpoint on the last tool caches the whole tool list, which is
+  // the first thing in the request and the part that changes least.
+  const last = out[out.length - 1];
+  if (last !== undefined) last.cache_control = CACHE;
+  return out;
+}
+
+/**
+ * Marks the last message's last block as a cache breakpoint, so the next
+ * request reads this whole conversation prefix from cache and writes only
+ * what it appends. A plain string message becomes a one-block message;
+ * an empty one is left alone — there is nothing worth caching in it.
+ */
+function markLastMessage(messages: OutgoingMessage[]): void {
+  const last = messages[messages.length - 1];
+  if (last === undefined) return;
+  if (typeof last.content === "string") {
+    if (last.content === "") return;
+    last.content = [{ type: "text", text: last.content, cache_control: CACHE }];
+    return;
+  }
+  const block = last.content[last.content.length - 1];
+  if (block !== undefined) block.cache_control = CACHE;
 }
 
 /** Text only, for the system prompt and tool results, which carry no pictures. */
@@ -246,13 +295,18 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       const requested = opts.maxTokens ?? DEFAULT_MAX_TOKENS;
       const maxTokens = budget === null ? requested : Math.max(requested, budget + 1024);
 
+      markLastMessage(wireMessages);
       const body: Record<string, unknown> = {
         model: cfg.model,
         max_tokens: maxTokens,
         stream: true,
         messages: wireMessages,
       };
-      if (system !== null) body["system"] = system;
+      // The system prompt as a block, so it can carry a breakpoint: tools
+      // plus system are the stable head of every request in a conversation.
+      if (system !== null) {
+        body["system"] = [{ type: "text", text: system, cache_control: CACHE }];
+      }
       if (tools !== null) body["tools"] = tools;
       if (opts.temperature !== undefined) body["temperature"] = opts.temperature;
       // A thinking budget is Anthropic's spelling of effort; `normal` adds
@@ -288,6 +342,16 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       let content = "";
       let inputTokens: number | null = null;
       let outputTokens: number | null = null;
+      let cacheCreationTokens: number | null = null;
+      let cacheReadTokens: number | null = null;
+      /** Cache counts ride both message_start and message_delta usage. */
+      const readCacheUsage = (usage: Record<string, unknown> | null): void => {
+        if (usage === null) return;
+        const creation = asNumber(usage["cache_creation_input_tokens"]);
+        if (creation !== null) cacheCreationTokens = creation;
+        const read = asNumber(usage["cache_read_input_tokens"]);
+        if (read !== null) cacheReadTokens = read;
+      };
       const toolBlocks = new Map<number, PendingToolBlock>();
       const toolOrder: number[] = [];
 
@@ -308,6 +372,7 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
           const usage = message ? asRecord(message["usage"]) : null;
           const input = usage ? asNumber(usage["input_tokens"]) : null;
           if (input !== null) inputTokens = input;
+          readCacheUsage(usage);
           return;
         }
 
@@ -366,6 +431,7 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
           const usage = asRecord(event["usage"]);
           const output = usage ? asNumber(usage["output_tokens"]) : null;
           if (output !== null) outputTokens = output;
+          readCacheUsage(usage);
           return;
         }
 
@@ -417,13 +483,19 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       };
       if (calls.length > 0) message.tool_calls = calls;
 
+      const cacheFields = {
+        ...(cacheCreationTokens !== null && cacheCreationTokens > 0
+          ? { cacheCreationTokens }
+          : {}),
+        ...(cacheReadTokens !== null && cacheReadTokens > 0 ? { cacheReadTokens } : {}),
+      };
       const usage: Usage | null =
         inputTokens !== null && outputTokens !== null
-          ? { inputTokens, outputTokens }
+          ? { inputTokens, outputTokens, ...cacheFields }
           : inputTokens !== null
-            ? { inputTokens, outputTokens: 0 }
+            ? { inputTokens, outputTokens: 0, ...cacheFields }
             : outputTokens !== null
-              ? { inputTokens: 0, outputTokens }
+              ? { inputTokens: 0, outputTokens, ...cacheFields }
               : null;
 
       return { message, usage };

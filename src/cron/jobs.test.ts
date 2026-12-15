@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  anchorRelative,
+  cronJobsProblem,
+  disableJob,
   dueJobs,
   jobSchedule,
   parseInterval,
@@ -84,4 +87,72 @@ test("a job without any rhythm is not due and not reported as a bad schedule", (
   const job = { id: "n", title: "Empty", prompt: "nothing" } as CronJob;
   assert.deepEqual(dueJobs([job], new Map(), Date.now()), []);
   assert.deepEqual(unparseableSchedule([job]), []);
+});
+
+test("weekdays and weekly jobs follow their day set", () => {
+  const job: CronJob = { id: "w", title: "Work", prompt: "standup", schedule: "weekdays 07:30" };
+  const fridayRun = new Date(2026, 2, 13, 7, 31, 0, 0).getTime();
+  const saturday = new Date(2026, 2, 14, 8, 0, 0, 0).getTime();
+  const monday = new Date(2026, 2, 16, 7, 31, 0, 0).getTime();
+  assert.equal(dueJobs([job], new Map([["w", fridayRun]]), saturday).length, 0);
+  assert.equal(dueJobs([job], new Map([["w", fridayRun]]), monday).length, 1);
+});
+
+test("a one-shot waits for its moment, catches up once, then never refires", () => {
+  const at = new Date(2026, 11, 20, 7, 30, 0, 0).getTime();
+  const job: CronJob = { id: "once", title: "Flight", prompt: "check in", schedule: "once 2026-12-20 07:30" };
+  assert.equal(dueJobs([job], new Map(), at - 60_000).length, 0, "not before its moment, even never-ran");
+  assert.equal(dueJobs([job], new Map(), at).length, 1, "due at its moment");
+  assert.equal(dueJobs([job], new Map(), at + 3_600_000).length, 1, "catch-up when every device was off");
+  assert.equal(
+    dueJobs([job], new Map([["once", at + 1_000]]), at + 86_400_000).length,
+    0,
+    "a claim at or after the moment spends it, whatever enabled says",
+  );
+  assert.equal(
+    dueJobs([job], new Map([["once", at - 86_400_000]]), at).length,
+    1,
+    "a claim from before the moment (a reused id) does not spend it",
+  );
+});
+
+test("an unanchored in job is not due; anchoring makes it a once", () => {
+  const job: CronJob = { id: "rel", title: "Tea", prompt: "tea is ready", schedule: "in 30m" };
+  const now = new Date(2026, 11, 20, 7, 0, 45, 0).getTime();
+  assert.equal(dueJobs([job], new Map(), now + 3_600_000).length, 0);
+  const { jobs, changed } = anchorRelative([job], now);
+  assert.equal(changed, true);
+  // Rounded up to the whole minute: never early.
+  assert.equal(jobs[0]?.schedule, "once 2026-12-20 07:31");
+  const again = anchorRelative(jobs, now + 3_600_000);
+  assert.equal(again.changed, false, "an anchored job is never re-anchored");
+  assert.equal(again.jobs[0]?.schedule, "once 2026-12-20 07:31");
+  const at = new Date(2026, 11, 20, 7, 31, 0, 0).getTime();
+  assert.equal(dueJobs(jobs, new Map(), at - 1).length, 0);
+  assert.equal(dueJobs(jobs, new Map(), at).length, 1);
+});
+
+test("disableJob switches one job off and leaves the rest", () => {
+  const jobs: CronJob[] = [
+    { id: "a", title: "A", prompt: "a", schedule: "once 2026-12-20 07:30", enabled: true },
+    { id: "b", title: "B", prompt: "b", schedule: "daily 07:30" },
+  ];
+  const off = disableJob(jobs, "a");
+  assert.equal(off[0]?.enabled, false);
+  assert.equal(off[1]?.enabled, undefined);
+  assert.equal(jobs[0]?.enabled, true, "the input list is not mutated");
+});
+
+test("the save gate accepts the new forms and still refuses rubbish", () => {
+  for (const schedule of ["weekdays 07:30", "weekends 09:00", "weekly mon 07:30", "once 2026-12-20 07:30", "in 2h"]) {
+    assert.equal(
+      cronJobsProblem([{ id: "x", title: "X", prompt: "do it", schedule }]),
+      null,
+      schedule,
+    );
+  }
+  assert.match(
+    cronJobsProblem([{ id: "x", title: "X", prompt: "do it", schedule: "weekly funday 07:30" }]) ?? "",
+    /nobody can read/,
+  );
 });

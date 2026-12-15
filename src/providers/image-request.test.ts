@@ -71,7 +71,11 @@ describe("an attached photo reaches the model request", () => {
         role: "user",
         content: [
           { type: "text", text: "what is in this photo?" },
-          { type: "image", source: { type: "base64", media_type: "image/png", data: PNG } },
+          {
+            type: "image",
+            source: { type: "base64", media_type: "image/png", data: PNG },
+            cache_control: { type: "ephemeral" },
+          },
         ],
       },
     ]);
@@ -110,7 +114,12 @@ describe("an attached photo reaches the model request", () => {
         role: "user",
         content: [
           { type: "text", text: "look" },
-          { type: "image", source: { type: "url", url: "https://example.test/cat.png" } },
+          // The last block carries the prompt-cache breakpoint.
+          {
+            type: "image",
+            source: { type: "url", url: "https://example.test/cat.png" },
+            cache_control: { type: "ephemeral" },
+          },
         ],
       },
     ]);
@@ -129,7 +138,10 @@ describe("an attached photo reaches the model request", () => {
       ],
     };
     await createAdapter("anthropic", CFG).send([broken]);
-    assert.deepEqual(sentBody()["messages"], [{ role: "user", content: "look" }]);
+    // A plain last message becomes a one-block message for the breakpoint.
+    assert.deepEqual(sentBody()["messages"], [
+      { role: "user", content: [{ type: "text", text: "look", cache_control: { type: "ephemeral" } }] },
+    ]);
     await createAdapter("google", CFG).send([broken]);
     assert.deepEqual(sentBody()["contents"], [{ role: "user", parts: [{ text: "look" }] }]);
   });

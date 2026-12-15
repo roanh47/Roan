@@ -364,6 +364,19 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         });
         break;
       }
+      case "compaction": {
+        flush();
+        const covers = isRecord(data) && typeof data["covers"] === "number" ? data["covers"] : null;
+        const before = isRecord(data) && typeof data["tokensBefore"] === "number" ? data["tokensBefore"] : null;
+        const after = isRecord(data) && typeof data["tokensAfter"] === "number" ? data["tokensAfter"] : null;
+        const parts = ["compacted"];
+        if (covers !== null) parts.push(`${String(covers)} messages summarised`);
+        if (before !== null && after !== null) {
+          parts.push(`~${String(Math.round(before / 100) / 10)}k → ~${String(Math.round(after / 100) / 10)}k tokens`);
+        }
+        rows.push({ kind: "meta", key: event.id, text: parts.join(" · ") });
+        break;
+      }
       case "workspace": {
         const path = isRecord(data) && typeof data["path"] === "string" ? data["path"] : "";
         if (path.length > 0) rows.push({ kind: "meta", key: event.id, seq: event.seq, text: path });

@@ -214,7 +214,7 @@ Everything else is a request/reply kind handled by `onRequest` in
 | Kind | Request data | Reply data |
 | --- | --- | --- |
 | `cron_list` | — | `{ jobs }` — the parsed `cron.json`, shape owned by `src/cron` |
-| `cron_save` | `jobs: CronJob[]` | `{ ok: true }`, or `{ ok: false, error }` when a job would be silently dropped (missing title/prompt, unreadable schedule) |
+| `cron_save` | `jobs: CronJob[]` | `{ ok: true, jobs }` (the stored list; an `in …` schedule is anchored to `once …`), or `{ ok: false, error }` when a job would be silently dropped (missing title/prompt, unreadable schedule) |
 
 ### Turns and conversations
 
@@ -226,6 +226,8 @@ Everything else is a request/reply kind handled by `onRequest` in
 | `checkpoints_list` | — | `{ checkpoints: { seq, label, ts, session? }[] }`, newest first |
 | `session_archive` | `id`, `archived?` | `{ ok: true }` or `{ ok: false, error }`; appends a `session` event |
 | `session_delete` | `id` | `{ ok: true }`; appends a `session` event with `deleted: true` |
+| `compact` | `session?`, `action: "preview" \| "apply"`, `previewId?` | preview: `{ ok, previewId, summary, summarised, kept, tokensBefore, tokensAfter }` (estimates, nothing stored); apply: `{ ok, covers, tokensBefore, tokensAfter }`, appends a `compaction` event |
+| `context_meter` | `session?` | `{ ok, session, model, provider, usedTokens, windowTokens, percent, estimated }`; window/percent null when the model is uncatalogued |
 
 ### Providers, models and settings
 

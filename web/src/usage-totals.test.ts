@@ -23,20 +23,20 @@ describe("usage totals", () => {
       ],
       now,
     );
-    expect(summary.today).toEqual({ turns: 2, input: 1500, output: 300, costUsd: 0 });
-    expect(summary.week).toEqual({ turns: 3, input: 5500, output: 700, costUsd: 0 });
-    expect(summary.all).toEqual({ turns: 4, input: 14500, output: 1600, costUsd: 0 });
+    expect(summary.today).toEqual({ turns: 2, input: 1500, output: 300, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
+    expect(summary.week).toEqual({ turns: 3, input: 5500, output: 700, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
+    expect(summary.all).toEqual({ turns: 4, input: 14500, output: 1600, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
   });
 
   it("lists the days newest first", () => {
     const summary = summariseUsage([turn(now - 3 * 24 * HOUR, 1, 1), turn(now - HOUR, 2, 2)], now);
     expect(summary.days.map((day) => day.day)).toEqual(["2026-11-28", "2026-11-25"]);
-    expect(summary.days[0]).toEqual({ day: "2026-11-28", turns: 1, input: 2, output: 2, costUsd: 0 });
+    expect(summary.days[0]).toEqual({ day: "2026-11-28", turns: 1, input: 2, output: 2, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
   });
 
   it("is all zeros with nothing to count", () => {
     const summary = summariseUsage([], now);
-    expect(summary.all).toEqual({ turns: 0, input: 0, output: 0, costUsd: 0 });
+    expect(summary.all).toEqual({ turns: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
     expect(summary.days).toEqual([]);
   });
 
@@ -51,6 +51,19 @@ describe("usage totals", () => {
     );
     expect(summary.all.costUsd).toBe(0.0015);
     expect(summary.today.costUsd).toBe(0.0015);
+  });
+
+  it("adds up prompt-cache writes and reads beside the plain counts", () => {
+    const summary = summariseUsage(
+      [
+        { type: "turn_end", ts: now, data: { usage: { input: 10, output: 2, cacheCreation: 900, cacheRead: 0 } } },
+        { type: "turn_end", ts: now, data: { usage: { input: 5, output: 1, cacheRead: 900 } } },
+      ],
+      now,
+    );
+    expect(summary.all.cacheCreation).toBe(900);
+    expect(summary.all.cacheRead).toBe(900);
+    expect(summary.all.input).toBe(15);
   });
 
   it("writes large numbers short", () => {
@@ -70,9 +83,9 @@ describe("usage for one conversation", () => {
       // A turn from before turn_end carried the session tag is not guessed in.
       { type: "turn_end", ts: now, data: { usage: { input: 500, output: 50 } } },
     ];
-    expect(usageForSession(events, "a")).toEqual({ turns: 2, input: 15, output: 3, costUsd: 0.003 });
-    expect(usageForSession(events, "b")).toEqual({ turns: 1, input: 99, output: 9, costUsd: 0 });
-    expect(usageForSession(events, null)).toEqual({ turns: 0, input: 0, output: 0, costUsd: 0 });
-    expect(usageForSession(events, "c")).toEqual({ turns: 0, input: 0, output: 0, costUsd: 0 });
+    expect(usageForSession(events, "a")).toEqual({ turns: 2, input: 15, output: 3, cacheCreation: 0, cacheRead: 0, costUsd: 0.003 });
+    expect(usageForSession(events, "b")).toEqual({ turns: 1, input: 99, output: 9, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
+    expect(usageForSession(events, null)).toEqual({ turns: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
+    expect(usageForSession(events, "c")).toEqual({ turns: 0, input: 0, output: 0, cacheCreation: 0, cacheRead: 0, costUsd: 0 });
   });
 });
