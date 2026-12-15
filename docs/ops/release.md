@@ -6,8 +6,8 @@ a developer machine; a tag push is the only trigger.
 ## The tag
 
 ```sh
-git tag v0.0.1
-git push origin v0.0.1
+git tag v0.1.9
+git push origin v0.1.9
 ```
 
 The workflow fires on any `v*` tag, but publish rejects the run unless the tag is
@@ -18,10 +18,11 @@ conf="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 [ "${GITHUB_REF_NAME}" = "v${conf}" ]   # or the job fails
 ```
 
-So the tag is `v0.0.1` today, and `v0.0.2` only after `tauri.conf.json` says
-`0.0.2`. The version is not read from git anywhere else, and the artifact names
-below are hard-coded to `0.0.1` — bump them in the same commit that bumps the
-config.
+So the tag is `v0.1.9` today, and the next one only after every version copy
+says so: `tauri.conf.json`, `Cargo.toml`, `package.json`, `web/package.json`,
+`src/version.ts` and the workflow's `APP_VERSION` (artifact names come from
+the last). Bump them all in the same commit. v0.1.9 is published with all
+four assets.
 
 ## Four runners, four builds
 
@@ -31,22 +32,29 @@ is bundled: `web/dist/index.html` must exist and `build.devUrl` must be unset.
 
 | Job | Runner | Command | Artifact name |
 | --- | --- | --- | --- |
-| `windows` | `windows-latest` | `npx --yes @tauri-apps/cli@^2 build --bundles nsis --verbose` | `Roan-0.0.1-x64.exe` |
-| `macos` | `macos-latest` | `npx --yes @tauri-apps/cli@^2 build --target aarch64-apple-darwin --bundles dmg --verbose` | `Roan-0.0.1-arm64.dmg` |
-| `linux` | `ubuntu-22.04` | `npx --yes @tauri-apps/cli@^2 build --bundles appimage --verbose` | `Roan-0.0.1-x86_64.AppImage` |
-| `android` | `ubuntu-22.04` | `npx --yes @tauri-apps/cli@^2 android init --ci`, then `npx --yes @tauri-apps/cli@^2 android build --apk --debug --ci` | `Roan-0.0.1.apk` |
+| `windows` | `windows-latest` | `tauri build --config src-tauri/tauri.desktop.conf.json --bundles msi` | `Roan-<version>-x64.msi` |
+| `macos` | `macos-latest` | `tauri build --config … --target aarch64-apple-darwin --bundles dmg` | `Roan-<version>-arm64.dmg` |
+| `linux` | `ubuntu-22.04` | `tauri build --config … --bundles appimage` | `Roan-<version>-x86_64.AppImage` |
+| `android` | `ubuntu-22.04` | `scripts/android-daemon.sh arm64-v8a`, then `tauri android build --apk --ci`, re-signed with the release key | `Roan-<version>.apk` |
+
+Each desktop job first builds the daemon as one executable
+(`scripts/build-sidecar.mjs`) so the shell has its sidecar; the Android job
+bundles the daemon for libnode. `release-dry.yml` runs the same four builds
+without publishing.
 
 Per platform:
 
-- **Windows** — NSIS installer, not MSI. Self-contained `.exe`; WebView2 is
-  fetched by the bootstrapper if missing. Unsigned, so SmartScreen warns.
+- **Windows** — MSI (WiX), not NSIS; `msiexec` upgrades in place. Unsigned, so
+  SmartScreen warns. Never launched on a real Windows machine.
 - **macOS** — Apple Silicon only; a universal binary would roughly double the
-  download for Intel Macs nobody targets. Unsigned, so Gatekeeper needs
-  right-click → Open on first launch.
+  download for Intel Macs nobody targets. Ad-hoc signed, unnotarised, so
+  Gatekeeper needs right-click → Open on first launch. Never launched on a
+  real Mac.
 - **Linux** — AppImage only, `chmod +x` applied in CI. Installs to the
   application menu only if the user writes a `.desktop` entry.
-- **Android** — debug-signed universal APK, installable on a real phone with
-  "install unknown apps" enabled. No keystore secrets involved.
+- **Android** — release APK (arm64 daemon runtime), re-signed in CI with the
+  permanent key and verified against `signing/android-cert-sha256.txt`;
+  installable with "install unknown apps" enabled.
 
 Each job copies exactly one bundler output into `out/` under the name above,
 deletes `src-tauri/target/*/release/bundle` so no second file can escape, and
@@ -182,15 +190,13 @@ gh secret set ANDROID_KEY_ALIAS -b roan
 printf '%s' "$ROAN_KEY_PASSWORD" | gh secret set ANDROID_KEY_PASSWORD
 ```
 
-Checklist before the first signed APK:
-
-- [ ] Keystore generated outside the repo, permissions 0600, backed up off this machine. Losing it means the installed app can never be updated under the same package name.
-- [ ] All four secrets set on the repository (`gh secret list` shows them).
-- [ ] Signing wired into Gradle: the generated `src-tauri/gen/android/app/build.gradle.kts` has **no** `signingConfigs` block today, so nothing reads those secrets yet.
-- [ ] Keep that block applied after `android init`: it regenerates the Gradle file, so signing has to be re-applied like `scripts/android-daemon.sh` does for the libnode assets.
-- [ ] Workflow builds a release APK. It currently runs `android build --apk --debug --ci`, i.e. debug-signed; a release build means dropping `--debug` and signing with the config above.
-- [ ] Install the signed APK on a device that has the debug build installed: Android refuses the swap unless the signing key matches, so the old app has to be uninstalled first.
-- [ ] Verify with `apksigner verify --print-certs Roan-<version>.apk`.
+This is done and live: the workflow builds a release APK, re-signs it with
+the keystore from the four secrets (`zipalign` + `apksigner`), verifies it,
+and fails the job when the certificate does not match
+`signing/android-cert-sha256.txt`. The keystore itself must stay backed up
+off the build machine — losing it ends the update path under this package
+name. Verify any published APK with
+`apksigner verify --print-certs Roan-<version>.apk`.
 
 ### The Android signing key is permanent
 
@@ -214,17 +220,18 @@ permanent key; from there on updates install in place.
 
 ## Windows: SmartScreen and code signing
 
-Today the NSIS installer is unsigned. SmartScreen shows "Windows protected your
-PC" and hides the app behind *More info → Run anyway*; on Windows 11 with Smart
-App Control on, unsigned apps are blocked outright.
+Today the MSI is unsigned. SmartScreen shows "Windows protected your PC" and
+hides the app behind *More info → Run anyway*; on Windows 11 with Smart App
+Control on, unsigned apps are blocked outright.
 
 To sign:
 
 - [ ] Buy a **code-signing** certificate (OV or EV; an SSL certificate will not work) or use Azure Trusted Signing. Nothing here invents an issuer or a thumbprint — those are yours.
 - [ ] Keep the `.pfx` and its password outside the repository (secret / key vault).
 - [ ] Give the bundler the certificate: `bundle.windows.certificateThumbprint` plus `digestAlgorithm: "sha256"` and a `timestampUrl` (an RFC 3161 server from your CA) in the Windows config, or `bundle.windows.signCommand` when signing happens in Azure Key Vault.
-- [ ] Sign the installer **and** the app `.exe` it wraps — NSIS embeds the inner binary, and an unsigned inner exe still triggers warnings after installation.
-- [ ] Verify on the build machine: `Get-AuthenticodeSignature .\Roan-<version>-x64.exe` reports `Status : Valid` and a timestamp certificate.
+- [ ] Sign the installer **and** the app binary it wraps — an unsigned inner
+  binary still triggers warnings after installation.
+- [ ] Verify on the build machine: `Get-AuthenticodeSignature .\Roan-<version>-x64.msi` reports `Status : Valid` and a timestamp certificate.
 - [ ] Install on a clean Windows VM with no prior downloads: no SmartScreen prompt. Reputation is not instant for a new OV certificate; EV certificates and Trusted Signing are the usual shortcuts, and Microsoft's own docs are the source of truth.
 
 ## macOS: Gatekeeper and notarization
@@ -255,7 +262,7 @@ on `ubuntu-latest`:
    any missing expected file fails the job:
 
    ```sh
-   expected="Roan-0.0.1-x64.exe Roan-0.0.1-arm64.dmg Roan-0.0.1-x86_64.AppImage Roan-0.0.1.apk"
+   expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}.apk"
    ```
 
 4. **Deletes any existing release for the tag** (`gh release delete --yes || true`),
@@ -264,19 +271,19 @@ on `ubuntu-latest`:
    `Roan v<version>`, `draft: false`, `prerelease: false`, and
    `fail_on_unmatched_files: true`.
 
-The release body warns that builds are unsigned and that the APK is debug-signed.
+The release body warns that desktop builds are unsigned and that the APK is
+signed with Roan's own key and installs with "install unknown apps" enabled.
 
 ## Honest state
 
-What is proven: the Linux AppImage builds from this tree (`0.0.23`,
-148,679,160 bytes) and, started headlessly, maps its 1180×780 window and runs
-its sidecar — the output above is from that run. Windows, macOS and Android
-artifacts were not built here: no Windows or Mac machine, no emulator, and the
-APK path still builds debug-signed.
+Proven: the workflow publishes — v0.1.9 is out with the MSI, DMG, AppImage
+and APK, the APK cert-checked against the pinned key. The Linux AppImage
+builds from this tree (the 0.0.23 run above: 148,679,160 bytes) and, started
+headlessly, maps its window and runs its sidecar.
 
-What is absent: code-signing certificates, notary credentials, an Android
-release signing config in Gradle, checksums published next to the files, winget
-manifests, store listings and an auto-update feed. `scripts/android-keystore.sh`
-creates the key and names the secrets, but nothing in CI consumes them yet. The
-workflow itself is still written, not proven: nothing here shows it producing a
-published release. See `docs/packaging.md`.
+Not proven: the MSI and DMG have never been launched on real Windows/macOS,
+the APK has no real-phone proof, desktop code signing and notarisation do
+not exist, no `latest.json` updater feed is published (the in-app check is
+the GitHub-releases path in `docs/ops/updates.md`), and there are no store
+listings or winget manifests. See `docs/ops/packaging.md` and
+`docs/manager/truth.md`.

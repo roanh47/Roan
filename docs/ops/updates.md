@@ -56,7 +56,7 @@ means the update check silently stops finding it.
 | --- | --- | --- |
 | Linux x64 | `Roan-<version>-x86_64.AppImage` | name ends in `.AppImage`, names `x86_64`, `amd64` or `x64`, and does not name `arm64`/`aarch64` |
 | Linux arm64 | `Roan-<version>-aarch64.AppImage` | name ends in `.AppImage` and names `arm64`/`aarch64` (nothing is built for this today, so arm64 Linux reports "no asset") |
-| Windows x64 | `Roan-<version>-x64.exe` | name ends in `.exe` and names `x64`/`amd64`/`x86_64`, not `arm64` |
+| Windows x64 | `Roan-<version>-x64.msi` | name ends in `.msi` and names `x64`/`amd64`/`x86_64`, not `arm64` |
 | macOS arm64 | `Roan-<version>-arm64.dmg` | name ends in `.dmg` and names `arm64`/`aarch64` |
 | macOS x64 | `Roan-<version>-x64.dmg` | name ends in `.dmg` and names `x64`, or `universal` (not built today) |
 | Android (universal) | `Roan-<version>.apk` | name ends in `.apk` and names no ABI |
@@ -83,7 +83,7 @@ person reads:
 | Platform | Action | What the app does | What it cannot do alone |
 | --- | --- | --- | --- |
 | Linux | `download` | Verifies the AppImage, then replaces the running file in place when that file is writable | Nothing, when the file is writable. When it is not (`/opt`, root-owned), the new file must be started from wherever it was saved |
-| Windows | `download` | Verifies the `.exe` and hands it over to be opened | Run the NSIS installer: it must be opened and confirmed, and it will replace the installed version |
+| Windows | `download` | Verifies the `.msi` and hands it over | Apply it: `msiexec /i <file> /qn` upgrades in place, but nothing in the app runs it silently today |
 | macOS | `download` | Verifies the `.dmg` and hands it over to be opened | Mount the image, copy `Roan.app` into `Applications` and get past Gatekeeper |
 | Android | `manual` | Verifies the APK and hands the file to the system package installer | Replace its own package. Android always shows its own install confirmation |
 
@@ -102,12 +102,13 @@ Two honest caveats:
 - The file must be writable by the user running it. When it is not, the plan says
   so and the user starts the new file from where it was saved (`chmod +x`).
 
-### Windows (NSIS `.exe`)
+### Windows (MSI)
 
-The download is an installer image, not a replacement file. This module fetches
-and verifies it; the user opens it and the NSIS installer replaces the installed
-version. Nothing in the app runs the installer silently, and nothing pretends
-the update is applied once the download finishes.
+The download is a Windows Installer package, not a replacement file. This
+module fetches and verifies it; `msiexec /i <file> /qn` would upgrade the
+installed version in place with no wizard, but nothing in the app runs it
+silently today, and nothing pretends the update is applied once the download
+finishes.
 
 The installer is not Authenticode-signed today, so SmartScreen warns on first
 run ("More info" → "Run anyway"). A signed build removes the warning; it does
@@ -164,19 +165,18 @@ wherever the update is described.
 
 ## What still has to be wired
 
-- The daemon: call `checkGithubAndPrepareUpdate({currentVersion, platform, arch})`
-  from `src/version.ts`'s `VERSION` and `process.platform`/`process.arch`
-  (`"android"` inside the APK). It returns `{check, plan, download}` and does not
-  reject.
-- The UI: mount `UpdateCard`, render `plan.action` and `plan.notes`, and use
-  `download.path` for "open the installer" / "install".
-- Nothing in this module installs anything. Opening the downloaded file, and the
-  AppImage swap, are the caller's job.
+Wired: the daemon answers `update_check`/`update_download` through
+`checkGithubAndPrepareUpdate` (version from `src/version.ts`), and the About
+screen mounts `UpdateCard` over those frames. What remains unwired is the
+apply step: nothing installs anything — opening the downloaded installer, the
+`msiexec` run and the AppImage swap are still the user's (or a future
+caller's) job, and the Tauri updater feed (`latest.json`) is not published.
 
 ## Checklist for a release that ships updates
 
-- [ ] `package.json`, `src-tauri/tauri.conf.json`, `src/version.ts` and the
-      workflow's `APP_VERSION` name the same version.
+- [ ] Every version copy agrees: `package.json`, `web/package.json`,
+      `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `src/version.ts`
+      and the workflow's `APP_VERSION` (all 0.1.9 today).
 - [ ] The release is published, not a draft, and not marked prerelease.
 - [ ] The asset names still match the table above
       (`npx tsx --test tests/release-assets.test.ts`).

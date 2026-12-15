@@ -1,8 +1,13 @@
 # How this is tested
 
-The suite is `node --test` over compiled JavaScript, plus three helpers under
-`src/testing/` — a scripted provider, a chain fixture builder, a two-node harness
-— that keep tests in one process and off the network.
+Four suites, all off the network and key-free (counts at the 2026-12-15
+round-2 gate, recounted since): 1,744 unit tests (`node --test` over compiled
+`dist/`), 152 source/walking tests (`npx tsx --test tests/*.test.ts`, real
+socket + stub model), 6 integration tests plus 1 skipped
+(`tests/integration/`, conflict semantics), and 195 web tests in 27 files
+(`npm --prefix web test`, vitest). Helpers under `src/testing/` — a scripted
+provider, a chain fixture builder, a two-node harness — keep tests in one
+process.
 
 ## Tests sit next to the code
 
@@ -14,10 +19,11 @@ Test files are `*.test.ts` next to the module they cover, for example `src/chain
 `node:test` and `node:assert/strict`; no runner dependency, no mocking library.
 
 The placement is not stylistic. `tsconfig.json` sets `rootDir` and `include` to
-`src`, and `npm test` is `node --test dist/**/*.test.js`; a test outside `src` falls
-outside `rootDir`, fails typecheck and is never compiled. Two older files,
-`tests/store.test.ts` and `tests/turn.test.ts`, sit in a top-level `tests/` the
-build does not see; `npm test` does not pick them up.
+`src`, and `npm test` is `node --test dist/**/*.test.js`, so unit tests live
+beside the code. The top-level `tests/` suite is the walking/integration
+layer: it runs from source with `tsx` (`npx tsx --test tests/*.test.ts` and
+`tests/integration/*.test.ts`) and drives real daemons over real sockets
+against the stub model. Web tests live beside the components they cover.
 
 ## Running them
 
@@ -25,6 +31,10 @@ build does not see; `npm test` does not pick them up.
 npm run typecheck
 npm run build
 npm test
+npx tsx --test tests/*.test.ts
+npx tsx --test tests/integration/*.test.ts
+npm --prefix web test
+npm run ownership
 ```
 
 `build` comes first: `npm test` executes `dist/`, so editing a test and running
@@ -50,9 +60,10 @@ Tests build their own world: an in-memory `EventStore` closed in a `finally`, or
 
 It binds `127.0.0.1` and checks no credentials. The wire format is the one
 `src/providers/openai-compat.ts` consumes — `data: {...}` frames and a closing
-`data: [DONE]` — and `stub-provider.test.ts` drives it with `fetch` and asserts on
-those frames. No test drives the adapter through it yet, so its SSE reassembly and
-tool-call merging remain unverified; `factory.test.ts` only constructs adapters.
+`data: [DONE]`. The walking suites drive whole turns through it (tool calls,
+streaming, fallback, approvals, deferred schemas), so SSE reassembly and
+tool-call merging are exercised end to end; what no test sees is a live
+provider endpoint.
 
 ## Chain fixtures
 
@@ -108,13 +119,17 @@ sleeps: a loopback socket on one machine, not a two-machine test.
 
 - **Real network flakiness.** Retry, backoff and timeout paths never meet a slow or
   disappearing peer: loopback never shows a lossy link or a half-open socket.
-- **The GUI.** `web/` and `src-tauri/` have no tests; nothing asserts a component
-  renders or the shell opens a window.
-- **Real Android devices.** The mobile nodes in `docs/mobile.md` — foreground
-  service, notification channel, share intake — have no test and no device in the loop.
-- **Real provider APIs.** `anthropic.ts` and `google.ts` are never sent to.
-  `openai-compat.ts` reaches only the stub, so no test has seen a live endpoint.
-- **Packaging and signing.** Checksums and semver have unit tests; notarization,
-  winget submission and the release artifacts are manual steps from `docs/packaging.md`.
-- **Discovery and transport setup.** `src/net/` (Tailscale status, peer addressing)
-  is not tested.
+- **The native shells.** `web/` has 195 tests, but nothing asserts the Tauri
+  shell opens a window; the Rust shell (notifications, deep links, autostart
+  hand-off) is uncompiled on the build machine and unverified on real
+  Windows/macOS/Linux.
+- **Real Android devices.** The foreground service, notification channel,
+  share intake and deep links have emulator evidence only; no real phone.
+- **Real provider APIs.** Adapters are exercised against the stub and mocks;
+  no test has seen a live endpoint, and a real provider accepting a
+  parameter-less deferred-schema stub spec is unverified.
+- **Packaging and signing.** The release workflow has published v0.1.9 with
+  four assets; notarization, Authenticode and winget submission do not exist,
+  and the Windows/macOS installers have never been launched on real machines.
+- **Conflict semantics.** The partitioned-append integration test is skipped
+  pending the owner's decision (`docs/manager/truth.md` §1.7).
