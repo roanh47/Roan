@@ -13,6 +13,7 @@
 import { execFile } from "node:child_process";
 import { connect } from "node:net";
 import { promisify } from "node:util";
+import { tailscaleCommands } from "./tailnet.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -42,22 +43,8 @@ interface TailscaleStatus {
   >;
 }
 
-/**
- * Where the Tailscale CLI lives.
- *
- * The server runs Tailscale in Docker (the host only has `tailscale0`), so
- * besides a plain `tailscale` command we try the container. Anyone who has it
- * somewhere else sets `ROAN_TAILSCALE_BIN` or `ROAN_TAILSCALE_CONTAINER`.
- */
-function tailscaleCommands(): Array<{ bin: string; args: string[] }> {
-  const eigen = process.env["ROAN_TAILSCALE_BIN"];
-  if (eigen !== undefined && eigen !== "") return [{ bin: eigen, args: [] }];
-  const container = process.env["ROAN_TAILSCALE_CONTAINER"] ?? "tailscale-tailscale-1";
-  return [
-    { bin: "tailscale", args: [] },
-    { bin: "docker", args: ["exec", container, "tailscale"] },
-  ];
-}
+// Where the Tailscale CLI lives is `tailscaleCommands` in tailnet.ts,
+// shared with the setup screen's detection so both ask the same places.
 
 function firstV4(addresses: readonly string[] | undefined): string | null {
   if (!addresses) return null;

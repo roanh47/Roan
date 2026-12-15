@@ -1760,6 +1760,26 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true, probe: { id: probeId, seq: probe.seq, at }, reconnected });
         return;
       }
+      if (kind === "tailnet_status") {
+        // The Tailscale setup screen: what this device's tailnet looks
+        // like right now. Detection names every failure (not installed,
+        // signed out, service down, unreadable answer) instead of
+        // erroring, so the reply is ok even when Tailscale is absent;
+        // the state in the report is what the screen renders. Online
+        // peers are also probed on the peer port, so the checklist can
+        // tell "phone is on the tailnet" from "phone's Roan answered".
+        // Read-only: nothing here changes Tailscale or the chain, and
+        // it works before a chain exists (setup comes first).
+        try {
+          const { detectTailnet, withRoanReachability } = await import("./tailnet.js");
+          const report = await detectTailnet();
+          const tailnet = await withRoanReachability(report, PORT, probe);
+          reply({ ok: true, tailnet });
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : "tailnet check failed" });
+        }
+        return;
+      }
       if (kind === "doctor" || kind === "health") {
         // The doctor behind the About screen: what this daemon is, where its
         // data is, how far the chain is and what it is running on. Health is
