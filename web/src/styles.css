@@ -3267,6 +3267,40 @@ pre {
   font-size: calc(13.5px * var(--font-scale));
 }
 
+/* Tailscale setup: headline tone, system picker, numbered steps. */
+.tailnet__headline {
+  margin: 14px 0 4px;
+  font-size: calc(16px * var(--font-scale));
+  font-weight: 650;
+}
+
+.tailnet__headline--good { color: var(--accent); }
+.tailnet__headline--working { color: var(--warn); }
+.tailnet__headline--attention { color: var(--fg); }
+
+.tailnet__osrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.tailnet__os--current {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tailnet__steps {
+  margin: 8px 0;
+  padding-left: 22px;
+  color: var(--muted);
+  font-size: calc(13.5px * var(--font-scale));
+  line-height: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 /* Update waiting: the rail badge and the dismissible banner. */
 .rail__updatebadge {
   margin-left: auto;

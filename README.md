@@ -262,6 +262,9 @@ What each part proves, and what is still open, is in
   Android build carries it in-process (libnode), so an installed Roan does not
   ask you to install Node. Running from a checkout needs Node 22+.
 - Tailscale, so the nodes can reach each other anywhere without a relay you operate.
+  The app guides the setup itself (**Settings → Tailscale & school networks**:
+  detection, a live checklist, per-system steps, and the fallbacks when a
+  school network blocks it); Tailscale stays a separate app with its own account.
 - Nothing else: `synced-workspace` files travel as chain events between nodes.
 
 ## License

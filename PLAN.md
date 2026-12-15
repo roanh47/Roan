@@ -372,7 +372,11 @@ server that owns everything.
 
 **Tailscale as the network.** You already have it, end-to-end encrypted, works
 anywhere. Building your own NAT traversal is weeks of work for something you already
-own.
+own. The app detects the tailnet state itself (installed, signed in, peers
+visible — every failure a named state) and guides the setup in-app, including
+the honest fallbacks when a school network blocks it: same LAN, phone hotspot,
+sync through another of your own devices, or wait-and-sync. There is no hosted
+relay to fall back to, and the screen says so.
 
 **WebSocket, not REST with polling.** Live output and approvals need two directions.
 
