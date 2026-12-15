@@ -153,6 +153,21 @@ Rules of this list:
   live model/providers, real school network. Residual risks: legacy
   shared-token migration window, simultaneous invite redemption race,
   revocation cannot unshare history already held.
+- Local gate on `muse-build` after round 8 (2026-12-15): typecheck,
+  build, 1,759 unit, 230 source, 14 integration + 1 skipped (conflict
+  semantics, owner decision), 427 web, web build, ownership (806
+  files), release/deps/docs checks, secret scan (tree + 527-commit
+  history clean), perf budgets (15/15 at 20k events). Batches A-E
+  merged (24 commits incl. merges/integration); not pushed. Round 8
+  shipped decision briefs, PDF/notebook reading, editing rules,
+  artifact preview, task-board doing state, mermaid sequence diagrams,
+  pinned conversations, the classmate school-day simulation (which
+  caught revocation leaking the chain via outbound redial - fixed),
+  dependency/license/secret/perf CI gates, and code-verified API/
+  protocol docs with a coverage gate. Unverified: real devices/
+  Tailscale/school network, native shells, live model/providers,
+  npm audit on GitHub CI (endpoint blocked on the build machine),
+  Rust crate license/advisory gate, action SHA pinning.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
