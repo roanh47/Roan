@@ -50,7 +50,7 @@ export function createMemorySearchTool(search: (query: string, limit: number) =>
 export function renderTodos(store: TodoList): string {
   const items = store.list();
   if (items.length === 0) return "the task list is empty";
-  return items.map((item) => `${String(item.id)}. [${item.done ? "x" : " "}] ${item.text}`).join("\n");
+  return items.map((item) => `${String(item.id)}. [${item.done ? "x" : item.doing ? "~" : " "}] ${item.text}`).join("\n");
 }
 
 function todoId(value: unknown): number {
@@ -68,14 +68,15 @@ export function createTodoTool(storeFor: () => TodoList): Tool {
     name: "todo",
     description:
       "Keep a task list while you work on something with several steps. Add the steps first, mark " +
-      "each done as you finish it, and check the list before you say the work is complete. " +
+      "the one you are on as doing, each done as you finish it, and check the list before you say " +
+      "the work is complete. " +
       "Every call answers with the whole list.",
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["add", "done", "remove", "list"] },
+        action: { type: "string", enum: ["add", "doing", "done", "remove", "list"] },
         text: { type: "string", description: "The task, for add" },
-        id: { type: "number", description: "Which task, for done and remove" },
+        id: { type: "number", description: "Which task, for doing, done and remove" },
       },
       required: ["action"],
     },
@@ -83,9 +84,10 @@ export function createTodoTool(storeFor: () => TodoList): Tool {
       const store = storeFor();
       const action = String(args["action"] ?? "");
       if (action === "add") store.add(typeof args["text"] === "string" ? args["text"] : "");
+      else if (action === "doing") store.start(todoId(args["id"]));
       else if (action === "done") store.complete(todoId(args["id"]));
       else if (action === "remove") store.remove(todoId(args["id"]));
-      else if (action !== "list") throw new Error("action must be add, done, remove or list");
+      else if (action !== "list") throw new Error("action must be add, doing, done, remove or list");
       return renderTodos(store);
     },
   };

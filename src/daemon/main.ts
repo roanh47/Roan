@@ -377,6 +377,7 @@ async function main(): Promise<void> {
       cwd: paths.syncedWorkspace,
       log: (message) => log(message),
       policy: ownerPolicy,
+      editing: ctx.settings.editing,
       fullDisk: ctx.settings.access.fullDisk,
       audit,
       limiter,

@@ -2,8 +2,9 @@
  * A small, safe mermaid flowchart subset for chat answers (ledger C10),
  * without a dependency. `flowchart`/`graph` diagrams with the node shapes
  * and arrows models actually emit become a laid-out node/edge list the app
- * draws as SVG. Anything else — sequence diagrams, subgraphs, styling
- * directives — returns null and the caller shows the source as a code
+ * draws as SVG; sequence diagrams parse below the flowchart. Anything
+ * else — subgraphs, styling directives, sequence blocks — returns null
+ * and the caller shows the source as a code
  * block with a note, never a half-drawn diagram pretending to be whole.
  */
 
@@ -48,7 +49,7 @@ interface RawNode {
   shape: FlowNode["shape"];
 }
 
-function cleanLabel(raw: string): string {
+export function cleanLabel(raw: string): string {
   return raw.trim().replace(/^"(.*)"$/, "$1").replace(/<br\s*\/?>/gi, " ").trim();
 }
 

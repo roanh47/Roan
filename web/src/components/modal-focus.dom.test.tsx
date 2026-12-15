@@ -93,8 +93,9 @@ describe("task sheet", () => {
         </button>
         {open ? (
           <TodoSheet
-            tasks={[{ id: 1, text: "ship it", done: false }]}
+            tasks={[{ id: 1, text: "ship it", done: false, doing: false }]}
             onToggle={() => undefined}
+            onStart={() => undefined}
             onRemove={() => undefined}
             onClear={() => undefined}
             onClose={() => setOpen(false)}

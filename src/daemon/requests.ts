@@ -13,6 +13,7 @@ import { isQuietTime, parseNotificationPrefs } from "./notification-prefs.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
+import { parseEditingSettings } from "../tools/editing.js";
 import { recentAuditEntries } from "./audit-store.js";
 import { handleVoiceRequest } from "./voice-frames.js";
 import type { AuditLog } from "../safety/audit-log.js";
@@ -1671,7 +1672,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ ok: false, error: "the task list needs a conversation" });
           return;
         }
-        if (op !== "done" && op !== "reopen" && op !== "remove" && op !== "clear") {
+        if (op !== "doing" && op !== "done" && op !== "reopen" && op !== "remove" && op !== "clear") {
           reply({ ok: false, error: "unknown task-list change" });
           return;
         }
@@ -2133,7 +2134,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true, ...ctx.activeSteer.push(text) });
         return;
       }
-      if (kind === "session_archive" || kind === "session_delete") {
+      if (kind === "session_archive" || kind === "session_delete" || kind === "session_pin") {
         const current = ctx.session;
         const wanted = typeof data["id"] === "string" ? data["id"] : "";
         if (current === null || wanted.length === 0) {
@@ -2144,7 +2145,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           id: uuid(),
           node: current.identity.nodeId,
           type: "session",
-          data: kind === "session_delete" ? { id: wanted, deleted: true } : { id: wanted, archived: data["archived"] !== false },
+          data:
+            kind === "session_delete"
+              ? { id: wanted, deleted: true }
+              : kind === "session_pin"
+                ? { id: wanted, pinned: data["pinned"] !== false }
+                : { id: wanted, archived: data["archived"] !== false },
         });
         ctx.control?.broadcast({ t: "append", event });
         ctx.control?.sendState();
@@ -2706,6 +2712,33 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         }
         await saveShared({ toolRateLimit: parseToolRateLimit(merged) });
         reply({ ok: true, toolRateLimit: ctx.settings.toolRateLimit });
+        return;
+      }
+      if (kind === "editing_rules") {
+        // Post-edit check command + read-only patterns. Without values it
+        // is a question; with them it is saved, synced, and enforced by
+        // the guard from the next tool call on every device.
+        if (data["postEditCommand"] === undefined && data["readOnlyPaths"] === undefined) {
+          reply({ ok: true, editing: ctx.settings.editing });
+          return;
+        }
+        const merged: Record<string, unknown> = { ...ctx.settings.editing };
+        if (data["postEditCommand"] !== undefined) {
+          if (typeof data["postEditCommand"] !== "string") {
+            reply({ ok: false, error: "postEditCommand must be a string" });
+            return;
+          }
+          merged["postEditCommand"] = data["postEditCommand"];
+        }
+        if (data["readOnlyPaths"] !== undefined) {
+          if (!Array.isArray(data["readOnlyPaths"]) || data["readOnlyPaths"].some((entry) => typeof entry !== "string")) {
+            reply({ ok: false, error: "readOnlyPaths must be a list of glob patterns" });
+            return;
+          }
+          merged["readOnlyPaths"] = data["readOnlyPaths"];
+        }
+        await saveShared({ editing: parseEditingSettings(merged) });
+        reply({ ok: true, editing: ctx.settings.editing });
         return;
       }
       if (kind === "voice_settings") {

@@ -35,6 +35,7 @@ import {
 } from "../providers/stream-terminator.js";
 import { parseKeybindings, type KeybindingOverrides } from "../keybindings.js";
 import { parseBackupPatch, type BackupSettings } from "./backup-settings.js";
+import { parseEditingSettings, type EditingSettings } from "../tools/editing.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -69,6 +70,7 @@ const SETTINGS_KEYS = [
   "keybindings",
   "setupGuideDismissed",
   "backup",
+  "editing",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -117,6 +119,8 @@ export interface SettingsPatch {
   setupGuideDismissed?: boolean;
   /** Partial backup schedule; merged over the current one. */
   backup?: Partial<BackupSettings>;
+  /** The whole editing-rules object; the caller merges one field at a time. */
+  editing?: EditingSettings;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -234,6 +238,10 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "backup") {
       patch.backup = parseBackupPatch(value);
+      continue;
+    }
+    if (key === "editing") {
+      patch.editing = parseEditingSettings(value);
       continue;
     }
     if (key === "permissionMode") {

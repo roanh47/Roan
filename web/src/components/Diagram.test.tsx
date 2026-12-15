@@ -29,10 +29,20 @@ describe("Markdown math and diagrams (C09/C10)", () => {
     expect(html).toContain('aria-label="Diagram: Start, Done"');
   });
 
+  test("a mermaid sequence diagram renders actors, arrows and notes as SVG", () => {
+    const html = render(
+      "```mermaid\nsequenceDiagram\nparticipant U as User\nU->>App: open\nApp-->>U: shown\nNote over U,App: fast\n```",
+    );
+    expect(html).toContain("<svg");
+    expect(html).toContain('aria-label="Sequence diagram: User, App"');
+    expect(html).toContain("open");
+    expect(html).toContain("fast");
+  });
+
   test("an unsupported diagram kind shows its source, labelled", () => {
-    const html = render("```mermaid\nsequenceDiagram\nA->>B: hi\n```");
+    const html = render("```mermaid\nclassDiagram\nA <|-- B\n```");
     expect(html).not.toContain("<svg");
     expect(html).toContain("not drawn yet");
-    expect(html).toContain("sequenceDiagram");
+    expect(html).toContain("classDiagram");
   });
 });

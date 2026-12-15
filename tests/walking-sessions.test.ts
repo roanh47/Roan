@@ -30,6 +30,11 @@ test("C12/C13 archive, unarchive and delete frames fold the drawer", async () =>
     assert.deepEqual(sessionMessages(daemon.events(), "s-one"), [{ role: "user", text: "hello one" }]);
 
     await daemon.request("session_archive", { id: "s-one", archived: false });
+    assert.equal((await daemon.request<{ ok?: boolean }>("session_pin", { id: "s-one" })).ok, true);
+    assert.equal(readSessions(daemon.events()).sessions.find((entry) => entry.id === "s-one")?.pinned, true);
+    await daemon.request("session_pin", { id: "s-one", pinned: false });
+    assert.equal(readSessions(daemon.events()).sessions.find((entry) => entry.id === "s-one")?.pinned, false);
+
     index = readSessions(daemon.events());
     assert.deepEqual(index.sessions.map((entry) => entry.id), ["s-one", "s-two"]);
     assert.deepEqual(index.archived, []);

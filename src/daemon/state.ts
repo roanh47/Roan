@@ -137,6 +137,7 @@ export function createDaemonState(
               title: s.title,
               messages: s.messages,
               ...(s.ephemeral ? { ephemeral: true } : {}),
+              ...(s.pinned ? { pinned: true } : {}),
               ...(s.branchOf !== undefined ? { branchOf: s.branchOf } : {}),
             })),
       archivedSessions:

@@ -16,6 +16,11 @@ import {
   type AttachedImage,
   type TextAttachment,
 } from "../../src/chain/attachments.js";
+import { extractPdfText } from "../../src/chain/pdf-text.js";
+import { renderNotebook } from "../../src/chain/notebook.js";
+
+/** A PDF may be this large on disk; its extracted text still obeys the caps. */
+const MAX_PDF_BYTES = 16 * 1024 * 1024;
 
 /** Downscale before it ever leaves the phone: a photo is readable at 1024px. */
 async function downscalePhoto(file: File): Promise<AttachedImage> {
@@ -81,6 +86,34 @@ export async function intakeFiles(
       );
       continue;
     }
+    if (kind === "pdf") {
+      if (file.size > MAX_PDF_BYTES) {
+        refused.push(`"${file.name}" is too large to attach (over 16 MB).`);
+        continue;
+      }
+      let extracted = "";
+      try {
+        extracted = await extractPdfText(new Uint8Array(await file.arrayBuffer()));
+      } catch {
+        extracted = "";
+      }
+      if (extracted.length === 0) {
+        refused.push(unsupportedAttachmentReason(file.name, file.type));
+        continue;
+      }
+      const room = Math.min(MAX_TEXT_ATTACHMENT_CHARS, MAX_TEXT_ATTACHMENTS_TOTAL_CHARS - textChars);
+      if (room <= 0) {
+        refused.push(`"${file.name}" was not attached: the attached text together passes the limit.`);
+        continue;
+      }
+      const content =
+        extracted.length > room
+          ? `${extracted.slice(0, room)}\n\n[PDF text truncated at ${String(room)} characters]`
+          : extracted;
+      nextTexts.push({ name: file.name, content });
+      textChars += content.length;
+      continue;
+    }
     // A rough byte ceiling first, so a huge file is refused unread.
     if (file.size > MAX_TEXT_ATTACHMENT_CHARS * 4) {
       refused.push(
@@ -94,6 +127,9 @@ export async function intakeFiles(
     } catch {
       refused.push(`"${file.name}" could not be read.`);
       continue;
+    }
+    if (file.name.toLowerCase().endsWith(".ipynb")) {
+      content = renderNotebook(content) ?? content;
     }
     if (content.length === 0) {
       refused.push(`"${file.name}" is empty, so there was nothing to attach.`);

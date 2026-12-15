@@ -548,6 +548,20 @@ pre {
   font-size: calc(11px * var(--font-scale));
 }
 
+.md__codeactions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* Artifact preview (C11): model-written HTML/SVG in a sandboxed frame. */
+.md__artifact {
+  display: block;
+  width: 100%;
+  height: 360px;
+  border: 0;
+  background: var(--surface-2);
+}
+
 .md__code {
   margin: 0;
   padding: 10px 12px;
@@ -641,6 +655,12 @@ pre {
   fill: var(--surface-2);
   stroke: var(--accent);
   stroke-width: 1.5;
+}
+
+.md__diagram-note {
+  fill: var(--sunken);
+  stroke: var(--line);
+  stroke-width: 1;
 }
 
 .md__diagram-edge {
@@ -2805,7 +2825,23 @@ pre {
   border-radius: 999px;
 }
 
-/* The task list sheet: one row per task, a box that ticks, the text, remove. */
+/* The task board sheet: To do / Doing / Done columns over the chain list. */
+.todo__column {
+  margin: 10px 0 2px;
+  font-size: calc(11px * var(--font-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.todo__move {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--font-scale));
+}
 .todo__list {
   display: flex;
   flex-direction: column;

@@ -45,7 +45,8 @@ describe("todo", () => {
     assert.equal(await tool.run({ action: "list" }, ctx), "the task list is empty");
     await tool.run({ action: "add", text: "read the code" }, ctx);
     await tool.run({ action: "add", text: "write the test" }, ctx);
-    assert.equal(await tool.run({ action: "done", id: 1 }, ctx), "1. [x] read the code\n2. [ ] write the test");
+    assert.equal(await tool.run({ action: "doing", id: 2 }, ctx), "1. [ ] read the code\n2. [~] write the test");
+    assert.equal(await tool.run({ action: "done", id: 1 }, ctx), "1. [x] read the code\n2. [~] write the test");
     assert.equal(await tool.run({ action: "remove", id: "2" }, ctx), "1. [x] read the code");
   });
 

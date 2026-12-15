@@ -452,6 +452,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         ...around,
         audit,
         limiter,
+        editing: ctx.settings.editing,
         onAudit,
         ...(policy === undefined ? {} : { policy }),
       });

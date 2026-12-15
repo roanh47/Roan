@@ -35,3 +35,23 @@ test("the model is offered the file tools, the shell and the browser", () => {
     assert.ok(names.has(name), `the model is not offered ${name}`);
   }
 });
+
+test("read_file extracts PDF text and renders notebooks instead of binary/JSON", async () => {
+  const { mkdtemp, writeFile: write } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { readFile } = await import("../tools.js");
+  const dir = await mkdtemp(path.join(tmpdir(), "roan-read-"));
+  const content = "BT (from the pdf) Tj ET";
+  await write(
+    path.join(dir, "doc.pdf"),
+    `%PDF-1.7\n1 0 obj\n<< /Length ${String(content.length)} >>\nstream\n${content}\nendstream\nendobj\n%%EOF`,
+  );
+  await write(
+    path.join(dir, "lab.ipynb"),
+    JSON.stringify({ cells: [{ cell_type: "markdown", source: "# Notes" }], metadata: {}, nbformat: 4 }),
+  );
+  const ctx = { cwd: dir };
+  assert.equal(await readFile.run({ path: "doc.pdf" }, ctx), "from the pdf");
+  assert.equal(await readFile.run({ path: "lab.ipynb" }, ctx), "# Notes");
+});

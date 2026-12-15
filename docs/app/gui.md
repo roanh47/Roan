@@ -21,7 +21,8 @@ layout.css, i18n.ts, …) were deleted.
   (opens the model sheet in one tap), the effort control, connection state.
 - **Rail** (`Rail.tsx`): the conversation drawer — new and temporary chats,
   search, session rows as a tree (a branch sits under the conversation it
-  branched from) with rename, export, archive and delete, an archived fold,
+  branched from) with rename, export, pin (pinned chats list first), archive
+and delete, an archived fold,
   approval-waiting badges per conversation, and the Settings entry. On
   narrow screens it is a drawer; on wide ones it can stay open. Search
   covers titles, messages and attached file content, archived chats
@@ -90,8 +91,9 @@ open conversation; approvals are tagged with their session):
 Text and reasoning stream live (`stream` frames) before the closing events
 land. A message you just sent appears as a pending bubble until the daemon's
 echo clears it. Side questions (`/btw`) answer in a side card, outside the
-conversation. The task list (`todo` events) opens as a sheet from the title
-bar.
+conversation. The task list (`todo` events) opens as a To do / Doing / Done
+board sheet from the title bar. An HTML or SVG code block in an answer
+previews in place (Preview toggle, sandboxed frame).
 
 ## Composer
 
@@ -105,9 +107,12 @@ plan-mode toggle, and send.
   are read whole and carried inline with their name (at most 8, 64k
   characters each, 192k together), so they sync with the conversation and
   the model sees them again on later turns. Chips above the input remove a
-  file before send. A PDF, a binary, an oversized file or a photo this
-  device cannot decode is refused with the reason on screen, never
-  silently. Workspace files still attach as `@path` mentions (`@node:path`
+  file before send. A PDF attaches as its extracted text (plain and
+  FlateDecode content streams; a scanned or encrypted PDF is refused by
+  name, since it holds no readable text), and a Jupyter notebook attaches
+  as its rendered cells and outputs. A binary, an oversized file or a
+  photo this device cannot decode is refused with the reason on screen,
+  never silently. `read_file` reads PDFs and notebooks the same way. Workspace files still attach as `@path` mentions (`@node:path`
   for another node's file), expanded by the daemon.
 
 - **Enter** sends; **Shift+Enter** inserts a newline; IME composition is
@@ -155,6 +160,8 @@ Windows/Linux.
 
 ## What is not here
 
-Session tabs (one conversation at a time, by design), math/LaTeX and mermaid
-rendering, artifacts/canvas, read-only share links, configurable
-keybindings. The full open list is `docs/manager/truth.md`.
+Session tabs (one conversation at a time, by design), a versioned
+artifacts/canvas surface (an HTML/SVG block previews in place, sandboxed,
+but there is no canvas with versions or editing), and read-only share
+links. Math/LaTeX, mermaid flowcharts and configurable keybindings are
+built. The full open list is `docs/manager/truth.md`.

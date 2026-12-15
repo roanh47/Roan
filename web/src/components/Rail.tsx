@@ -32,6 +32,7 @@ export interface RailProps {
   onRename: (id: string, title: string) => void;
   onExport: (id: string) => void;
   onArchive: (id: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
   onUnarchive: (id: string) => void;
   onDelete: (id: string) => void;
 }
@@ -64,6 +65,7 @@ export function Rail({
   onRename,
   onExport,
   onArchive,
+  onPin,
   onUnarchive,
   onDelete,
 }: RailProps): ReactElement {
@@ -204,7 +206,7 @@ export function Rail({
             </p>
           ) : null}
           <ul className="rail__list">
-            {sessionTree(sessions).map(({ session, depth }) => (
+            {sessionTree([...sessions].sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true))).map(({ session, depth }) => (
                 <li key={session.id} style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}>
                   {renaming !== null && renaming.id === session.id ? (
                     <input
@@ -238,6 +240,7 @@ export function Rail({
                         onClick={() => onSelect(session.id)}
                         title={`${session.title} — ${String(session.messages)} messages${depth > 0 ? " (branch)" : ""}`}
                       >
+                        {session.pinned === true ? "⚑ " : ""}
                         {depth > 0 ? `↳ ${session.title}` : session.title}
                         {(pendingApprovals?.get(session.id) ?? 0) > 0 ? (
                           <span
@@ -267,6 +270,16 @@ export function Rail({
                         onClick={() => onExport(session.id)}
                       >
                         ⤓
+                      </button>
+                      <button
+                        type="button"
+                        className="rail__edit"
+                        aria-label={`${session.pinned === true ? "Unpin" : "Pin"} ${session.title}`}
+                        title={session.pinned === true ? "Unpin" : "Pin to the top"}
+                        aria-pressed={session.pinned === true}
+                        onClick={() => onPin(session.id, session.pinned !== true)}
+                      >
+                        ⚑
                       </button>
                       <button
                         type="button"

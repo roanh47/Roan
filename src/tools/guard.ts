@@ -10,6 +10,13 @@ import {
 } from "./guard-checks.js";
 import type { AuditDecision, AuditEntry, AuditLog } from "../safety/audit-log.js";
 import type { Limiter } from "../safety/rate-limit.js";
+import {
+  editedFileOf,
+  postEditCommandLine,
+  readOnlyViolation,
+  type EditingSettings,
+} from "./editing.js";
+import { runShell } from "./exec.js";
 
 /**
  * The one seam every tool call of a turn passes through.
@@ -59,6 +66,12 @@ export interface GuardOptions {
   readonly limiter?: Limiter;
   /** Clock for the limiter; tests pass their own. */
   readonly now?: () => number;
+  /**
+   * The owner's editing rules: read-only patterns refuse a mutating file
+   * call before it runs, and the post-edit command runs after a
+   * successful write/edit with its result appended to the output.
+   */
+  readonly editing?: EditingSettings;
 }
 
 /**
@@ -118,6 +131,13 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
   return {
     ...tool,
     async run(args, ctx) {
+      if (options.editing !== undefined) {
+        const violation = readOnlyViolation(options.editing, tool.name, args, ctx.cwd);
+        if (violation !== null) {
+          record(args, "deny", violation);
+          throw new Error(violation);
+        }
+      }
       let policyReason: string | null = null;
       if (options.policy !== undefined) {
         const verdict = decide(options.policy, tool.name, args);
@@ -174,7 +194,46 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
         throw error;
       }
       await quiet(options.afterTool?.(tool.name, true));
-      return markToolOutput(tool.name, args, output);
+      const checked = await postEditCheck(options.editing, tool.name, args, ctx.cwd, ctx.signal);
+      return markToolOutput(tool.name, args, checked === null ? output : `${output}\n\n${checked}`);
     },
   };
+}
+
+/**
+ * The owner's post-edit command after a successful write/edit: a
+ * formatter, linter or test run whose result rides back with the tool
+ * output. It never fails the edit — the file is already written — so a
+ * non-zero exit, a timeout and a spawn failure are all reported in the
+ * appended note instead of thrown.
+ */
+async function postEditCheck(
+  editing: EditingSettings | undefined,
+  tool: string,
+  args: Record<string, unknown>,
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<string | null> {
+  if (editing === undefined || editing.postEditCommand.trim() === "") return null;
+  const file = editedFileOf(tool, args, cwd);
+  if (file === null) return null;
+  const command = postEditCommandLine(editing.postEditCommand.trim(), file);
+  try {
+    const result = await runShell({
+      command,
+      workspace: cwd,
+      cwd,
+      timeoutMs: 120_000,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    const verdict = result.timedOut
+      ? "timed out after 120s"
+      : result.aborted
+        ? "aborted"
+        : `exit ${String(result.exitCode ?? "unknown")}`;
+    const output = result.output.trim().slice(0, 4000);
+    return `[post-edit check: ${command} — ${verdict}]${output.length > 0 ? `\n${output}` : ""}`;
+  } catch (error) {
+    return `[post-edit check: ${command} — could not run: ${error instanceof Error ? error.message : String(error)}]`;
+  }
 }

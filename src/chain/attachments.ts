@@ -41,7 +41,8 @@ export const MAX_IMAGE_DATA_CHARS = 1_600_000;
 /**
  * Extensions the composer reads as text: notes, logs, data and code.
  * Anything else is refused by name rather than guessed at — a binary read
- * as text helps nobody, and a PDF needs a parser this app does not ship.
+ * as text helps nobody. A PDF is its own kind: its text is extracted
+ * (chain/pdf-text.ts) and rides as a text attachment like the rest.
  */
 export const TEXT_ATTACHMENT_EXTENSIONS: readonly string[] = [
   "txt", "text", "md", "markdown", "rst", "log", "out",
@@ -52,7 +53,7 @@ export const TEXT_ATTACHMENT_EXTENSIONS: readonly string[] = [
   "sh", "bash", "zsh", "fish", "ps1", "sql", "html", "htm", "css",
   "scss", "less", "vue", "svelte", "lua", "pl", "r", "jl", "ex",
   "erl", "hs", "ml", "scala", "clj", "dart", "groovy", "gradle",
-  "cmake", "dockerfile", "makefile", "gitignore", "editorconfig",
+  "cmake", "dockerfile", "makefile", "gitignore", "editorconfig", "ipynb",
 ];
 
 const TEXT_EXTENSIONS = new Set(TEXT_ATTACHMENT_EXTENSIONS);
@@ -60,12 +61,13 @@ const TEXT_EXTENSIONS = new Set(TEXT_ATTACHMENT_EXTENSIONS);
 /** Extensionless names that are still plainly text. */
 const TEXT_BASENAMES = new Set(["dockerfile", "makefile", "readme", "license", "changelog"]);
 
-export type AttachmentKind = "image" | "text" | "unsupported";
+export type AttachmentKind = "image" | "text" | "pdf" | "unsupported";
 
 /** How a picked, pasted or dropped file will be treated, by name and type. */
 export function classifyAttachmentFile(name: string, mime: string): AttachmentKind {
   const type = mime.toLowerCase();
   if (type.startsWith("image/")) return "image";
+  if (type === "application/pdf" || name.toLowerCase().endsWith(".pdf")) return "pdf";
   const base = name.split(/[\\/]/).pop() ?? name;
   const dot = base.lastIndexOf(".");
   const extension = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
@@ -80,7 +82,7 @@ export function classifyAttachmentFile(name: string, mime: string): AttachmentKi
 /** Why a file was refused, in words the owner can act on. */
 export function unsupportedAttachmentReason(name: string, mime: string): string {
   if (mime.toLowerCase() === "application/pdf" || name.toLowerCase().endsWith(".pdf")) {
-    return `"${name}" is a PDF, which Roan cannot read yet — paste its text, or attach a .txt or .md export.`;
+    return `"${name}" holds no readable text — it may be scanned pages or encrypted. Paste its text, or attach a .txt or .md export.`;
   }
   return `"${name}" is not a photo or a text-like file (txt, md, code, log, json, csv…), so it was not attached.`;
 }

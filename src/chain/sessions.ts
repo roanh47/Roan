@@ -25,6 +25,8 @@ export interface SessionInfo {
   readonly deleted: boolean;
   /** A temporary chat: leaves the list when it ends, and is never history. */
   readonly ephemeral: boolean;
+  /** Pinned by the owner: listed before unpinned conversations. */
+  readonly pinned: boolean;
   /** Set when this session was started from an earlier point in another one. */
   readonly branchOf?: { readonly session: string; readonly seq: number };
 }
@@ -58,9 +60,10 @@ interface Flags {
   archived?: boolean;
   deleted?: boolean;
   ephemeral?: boolean;
+  pinned?: boolean;
 }
 
-const FLAG_KEYS = ["archived", "deleted", "ephemeral"] as const;
+const FLAG_KEYS = ["archived", "deleted", "ephemeral", "pinned"] as const;
 
 function flagsOf(data: Record<string, unknown> | null): Flags {
   const flags: Flags = {};
@@ -111,6 +114,7 @@ export function readSessions(events: readonly Event[]): SessionIndex {
           archived: flags.archived ?? existing.archived,
           deleted: existing.deleted || flags.deleted === true,
           ephemeral: flags.ephemeral ?? existing.ephemeral,
+          pinned: flags.pinned ?? existing.pinned,
           lastSeq: event.seq,
         });
         continue;
@@ -134,6 +138,7 @@ export function readSessions(events: readonly Event[]): SessionIndex {
         archived: flags.archived === true,
         deleted: flags.deleted === true,
         ephemeral: flags.ephemeral === true,
+        pinned: flags.pinned === true,
         ...(branchSession !== null && branchSeq !== undefined
           ? { branchOf: { session: branchSession, seq: branchSeq } }
           : {}),

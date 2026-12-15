@@ -806,6 +806,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         onRename={(id, title) => client.renameSession(id, title)}
         onExport={exportSession}
         onArchive={(id) => void client.archiveSession(id)}
+        onPin={(id, pinned) => void client.pinSession(id, pinned)}
         onUnarchive={(id) => void client.archiveSession(id, false)}
         onDelete={(id) => void client.deleteSession(id)}
       />
@@ -945,6 +946,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         <TodoSheet
           tasks={tasks}
           onToggle={(id, done) => void client.todoSet(activeSession, done ? "done" : "reopen", id)}
+          onStart={(id) => void client.todoSet(activeSession, "doing", id)}
           onRemove={(id) => void client.todoSet(activeSession, "remove", id)}
           onClear={() => void client.todoSet(activeSession, "clear")}
           onClose={() => setTodoOpen(false)}
