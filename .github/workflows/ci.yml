@@ -44,6 +44,12 @@ jobs:
       - name: Ownership map
         run: npm run ownership
 
+      # Every version copy agrees, the Tauri config points at the real
+      # bundle/icons/updater feed, and the release workflows only call
+      # scripts that exist (scripts/check-release.mjs).
+      - name: Release readiness
+        run: npm run check:release
+
       # The tests run from dist/, so the build comes first.
       - name: Build
         run: npm run build

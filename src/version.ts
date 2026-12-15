@@ -1,10 +1,12 @@
 /**
  * The one place the product name and version live in TypeScript.
  *
- * VERSION must match `package.json` and `src-tauri/tauri.conf.json`. Those two
- * files are what npm and the Tauri bundler read, so a mismatch ships an app
- * that reports one version and installs as another. Bump all three together,
- * in the same commit.
+ * VERSION must match every other copy: `package.json`, `web/package.json`,
+ * both lockfiles, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`,
+ * `src-tauri/tauri.conf.json` and the release workflow's `APP_VERSION`.
+ * A mismatch ships an app that reports one version and installs as
+ * another. Bump them all in the same commit; `npm run check:release`
+ * (scripts/check-release.mjs) fails when any copy drifts.
  */
 
 export const APP_NAME = "Roan";
