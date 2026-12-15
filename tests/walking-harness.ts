@@ -224,16 +224,20 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
     waitFrame: (match, what) => until(() => frames.find(match) ?? null, what),
     waitEvent: (match, what) => until(() => events().find(match) ?? null, what),
     waitIdle: async (what = "the turn to end") => {
+      // Idle must hold continuously: a message frame reaches the turn a few
+      // awaits after it is sent, and the queue hands over on a timer after a
+      // turn closes, so a single idle instant can sit between two turns.
+      let idleSince: number | null = null;
       await until(() => {
-        if (ctx.activeTurn !== null) return null;
         const open = events().filter((event) => event.type === "turn_start").length;
         const closed = events().filter((event) => event.type === "turn_end").length;
-        return open === closed ? true : null;
+        if (ctx.activeTurn !== null || open !== closed) {
+          idleSince = null;
+          return null;
+        }
+        idleSince ??= Date.now();
+        return Date.now() - idleSince >= 250 ? true : null;
       }, what);
-      // The queue hands over on a timer after the turn closes; give it a beat
-      // so "idle" also means "nothing was queued behind it".
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      if (ctx.activeTurn !== null) await daemon.waitIdle(what);
     },
     close: async () => {
       socket.close();
