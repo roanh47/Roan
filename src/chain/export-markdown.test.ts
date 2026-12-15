@@ -83,3 +83,27 @@ test("linkify leaves wired links alone and extension mapping is honest", () => {
   assert.equal(attachmentExtension("IMAGE/WEBP"), "webp");
   assert.equal(attachmentExtension("rar"), "png");
 });
+
+test("several photos and a text attachment export whole", () => {
+  const attached: Event[] = [
+    event(1, "session", { id: "s1", title: "Files" }),
+    event(2, "message", {
+      text: "compare these and read the log",
+      session: "s1",
+      images: [
+        { mime: "image/jpeg", data: "QUFB" },
+        { mime: "image/png", data: "QkJC" },
+      ],
+      attachments: [{ name: "server.log", content: "disk full at 03:12" }],
+    }),
+  ];
+  const markdown = sessionMarkdown(attached, "s1");
+  assert.ok(markdown.includes("![photo](attachments/e2.jpg)"));
+  assert.ok(markdown.includes("![photo](attachments/e2-2.png)"));
+  assert.ok(markdown.includes("[Attached file: server.log]"));
+  assert.ok(markdown.includes("disk full at 03:12"));
+  assert.deepEqual(sessionAttachments(attached, "s1"), [
+    { file: "e2.jpg", mime: "image/jpeg", data: "QUFB" },
+    { file: "e2-2.png", mime: "image/png", data: "QkJC" },
+  ]);
+});
