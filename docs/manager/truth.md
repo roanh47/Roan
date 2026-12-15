@@ -45,8 +45,11 @@ Rules of this list:
   real Windows/macOS/Linux/Android.
 - Round 4 batch C on `r4-c` (2026-12-15, daemon parity): cron weekly/weekday/
   one-shot forms, project instruction files, Anthropic prompt caching,
-  manual /compact + context meter, cross-provider fallback. Gate counts are
-  recorded with the batch's final commit; not pushed.
+  manual /compact + context meter, cross-provider fallback. Gate:
+  typecheck, build, 1,403 unit, 157 source, 7 integration (1 skipped:
+  conflict semantics), 251 web, web build, ownership check (616 files).
+  One source test (C41 rewind workspace restore) flaked once under parallel
+  load and passed on rerun alone and in the full source suite. Not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
