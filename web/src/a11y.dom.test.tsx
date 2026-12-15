@@ -111,6 +111,7 @@ async function renderApp(): Promise<void> {
         onRename={noop}
         onExport={noop}
         onArchive={noop}
+        onPin={noop}
         onUnarchive={noop}
         onDelete={noop}
       />

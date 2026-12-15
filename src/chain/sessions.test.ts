@@ -202,3 +202,18 @@ test("a temporary chat leaves the history when it ends, its events stay in the c
   // And it is still in the chain, question and answer intact.
   assert.deepEqual(sessionMessages(events, "t1").map((m) => m.text), ["secret", "ok"]);
 });
+
+test("pin and unpin fold as later statements about a session", () => {
+  const pinned = readSessions([...chain, event(7, "session", { id: "s1", pinned: true })]);
+  assert.equal(pinned.sessions.find((s) => s.id === "s1")?.pinned, true);
+  assert.equal(pinned.sessions.find((s) => s.id === "s2")?.pinned, false);
+  const unpinned = readSessions([
+    ...chain,
+    event(7, "session", { id: "s1", pinned: true }),
+    event(8, "session", { id: "s1", pinned: false }),
+  ]);
+  assert.equal(unpinned.sessions.find((s) => s.id === "s1")?.pinned, false);
+  // Pinning never makes a session active or resets its count.
+  assert.equal(pinned.active?.id, "s2");
+  assert.equal(pinned.sessions.find((s) => s.id === "s1")?.messages, 1);
+});

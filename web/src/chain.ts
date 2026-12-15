@@ -113,7 +113,7 @@ export interface DaemonStateFrame {
     keybindings?: KeybindingOverrides;
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number; live?: boolean; lastSeen?: number | null }[];
-    sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
+    sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; pinned?: boolean; branchOf?: { session: string; seq: number } }[];
     archivedSessions?: { id: string; title: string; messages: number }[];
     activeSession?: string | null;
     sync?: {
@@ -405,6 +405,8 @@ export interface SessionSummary {
   readonly title: string;
   readonly messages: number;
   readonly ephemeral?: boolean;
+  /** Pinned by the owner: listed before unpinned conversations. */
+  readonly pinned?: boolean;
   /** Set when this conversation branched from an earlier point in another. */
   readonly branchOf?: { readonly session: string; readonly seq: number };
 }
@@ -645,7 +647,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const sessions = Array.isArray(data.sessions)
       ? data.sessions
           .filter(
-            (s): s is { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } } =>
+            (s): s is { id: string; title: string; messages: number; ephemeral?: boolean; pinned?: boolean; branchOf?: { session: string; seq: number } } =>
               typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string",
           )
           .map((s) => ({
@@ -653,6 +655,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
             title: s.title,
             messages: s.messages,
             ...(s.ephemeral === true ? { ephemeral: true } : {}),
+            ...(s.pinned === true ? { pinned: true } : {}),
             ...(typeof s.branchOf?.session === "string" && typeof s.branchOf?.seq === "number"
               ? { branchOf: { session: s.branchOf.session, seq: s.branchOf.seq } }
               : {}),
@@ -1133,6 +1136,10 @@ export class ChainClient {
   /** Hides a conversation from the drawer; the events stay in the chain. */
   archiveSession(id: string, archived = true): Promise<unknown> {
     return this.request("session_archive", { id, archived });
+  }
+
+  pinSession(id: string, pinned = true): Promise<unknown> {
+    return this.request("session_pin", { id, pinned });
   }
 
   /** Tombstones a conversation; it is never shown again. */

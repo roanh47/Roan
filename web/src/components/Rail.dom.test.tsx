@@ -65,6 +65,7 @@ describe("rail search", () => {
           onRename={noop}
           onExport={noop}
           onArchive={noop}
+          onPin={noop}
           onUnarchive={noop}
           onDelete={noop}
         />,
@@ -94,5 +95,49 @@ describe("rail search", () => {
       hit?.click();
     });
     expect(selected).toEqual([["old", 3]]);
+  });
+});
+
+describe("rail pinning", () => {
+  it("lists pinned chats first and the pin button toggles", async () => {
+    const pins: [string, boolean][] = [];
+    const noop = (): void => undefined;
+    await act(async () => {
+      root.render(
+        <Rail
+          menuOpen={false}
+          disabled={false}
+          activeSession="a"
+          sessions={[
+            { id: "a", title: "First chat", messages: 1 },
+            { id: "b", title: "Pinned chat", messages: 1, pinned: true },
+          ]}
+          archivedSessions={[]}
+          events={[]}
+          tasks={[]}
+          exportNote={null}
+          settingsActive={false}
+          searchRef={createRef<HTMLInputElement>()}
+          onCloseMenu={noop}
+          onNewChat={noop}
+          onTemporaryChat={noop}
+          onOpenTasks={noop}
+          onOpenSettings={noop}
+          onSelect={noop}
+          onRename={noop}
+          onExport={noop}
+          onArchive={noop}
+          onPin={(id, pinned) => pins.push([id, pinned])}
+          onUnarchive={noop}
+          onDelete={noop}
+        />,
+      );
+    });
+    const titles = [...container.querySelectorAll(".rail__session")].map((el) => el.textContent ?? "");
+    expect(titles[0]).toContain("Pinned chat");
+    const pin = container.querySelector<HTMLButtonElement>('[aria-label="Pin First chat"]');
+    if (pin === null) throw new Error("no pin button");
+    await act(async () => pin.click());
+    expect(pins).toEqual([["a", true]]);
   });
 });

@@ -2134,7 +2134,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true, ...ctx.activeSteer.push(text) });
         return;
       }
-      if (kind === "session_archive" || kind === "session_delete") {
+      if (kind === "session_archive" || kind === "session_delete" || kind === "session_pin") {
         const current = ctx.session;
         const wanted = typeof data["id"] === "string" ? data["id"] : "";
         if (current === null || wanted.length === 0) {
@@ -2145,7 +2145,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           id: uuid(),
           node: current.identity.nodeId,
           type: "session",
-          data: kind === "session_delete" ? { id: wanted, deleted: true } : { id: wanted, archived: data["archived"] !== false },
+          data:
+            kind === "session_delete"
+              ? { id: wanted, deleted: true }
+              : kind === "session_pin"
+                ? { id: wanted, pinned: data["pinned"] !== false }
+                : { id: wanted, archived: data["archived"] !== false },
         });
         ctx.control?.broadcast({ t: "append", event });
         ctx.control?.sendState();

@@ -806,6 +806,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         onRename={(id, title) => client.renameSession(id, title)}
         onExport={exportSession}
         onArchive={(id) => void client.archiveSession(id)}
+        onPin={(id, pinned) => void client.pinSession(id, pinned)}
         onUnarchive={(id) => void client.archiveSession(id, false)}
         onDelete={(id) => void client.deleteSession(id)}
       />
