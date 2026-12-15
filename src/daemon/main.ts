@@ -2,6 +2,7 @@ import { EventStore } from "../chain/store.js";
 import { redact } from "../protocol/redact.js";
 import { HOST, PORT, type AgentContext, type DaemonContext } from "./context.js";
 import { createDaemonState, dialHosts } from "./state.js";
+import { InviteService } from "./invites.js";
 import { createEnvSync } from "./env-sync.js";
 import { createControlHandlers } from "./requests.js";
 import { createCronRunner } from "./cron-runner.js";
@@ -274,7 +275,16 @@ async function main(): Promise<void> {
   if (identity) ctx.session = { identity, store: recoveredStore };
   // The state builder and the invite read the context, not a copy: both load
   // late so a create or join mid-run is visible to the next caller.
-  const { state, joinCode, presenceNow } = createDaemonState(ctx);
+  // One-time invites: minted/revoked from the Sync screen, redeemed in the
+  // peer handshake, audited locally. The service reads the session late, so
+  // a create or join mid-run is visible to the next caller.
+  const invites = new InviteService({
+    session: () => ctx.session,
+    hosts: () => dialHosts(),
+    port: PORT,
+    audit,
+  });
+  const { state, presenceNow } = createDaemonState(ctx, invites);
   const workspace = createWorkspaceSync(ctx);
   const env = createEnvSync(ctx);
 
@@ -285,6 +295,7 @@ async function main(): Promise<void> {
     // The relay's options read the tools and the chain; both exist by the time
     // a peer sends the first request.
     relayOptions: () => relayOptions(),
+    invites,
   });
   const { startReplication, waitDeviceResult } = replication;
 
@@ -465,7 +476,7 @@ async function main(): Promise<void> {
       return { code: offer.code, expiresAt: offer.expiresAt, urls };
     },
     pairingCancel: () => pairing.cancel(),
-    joinCode,
+    invites,
     saveShared,
     startSession,
     resolveSession,

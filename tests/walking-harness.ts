@@ -27,6 +27,7 @@ import { ControlPairing } from "../src/daemon/control-pairing.js";
 import { createInboundWebhook } from "../src/daemon/webhook-inbound.js";
 import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
 import { createDaemonState } from "../src/daemon/state.js";
+import { InviteService } from "../src/daemon/invites.js";
 import { createTurns } from "../src/daemon/turns.js";
 import { createAgentPrompt } from "../src/daemon/agent-prompt.js";
 import { createCronRunner } from "../src/daemon/cron-runner.js";
@@ -199,7 +200,13 @@ export async function startWalkingDaemon(
     startSession: turns.startSession,
     runMessage: turns.runMessage,
   });
-  const { state, joinCode } = createDaemonState(ctx);
+  const invites = new InviteService({
+    session: () => ctx.session,
+    hosts: () => ["127.0.0.1"],
+    port: 6769,
+    audit,
+  });
+  const { state } = createDaemonState(ctx, invites);
   // Pairing like main wires it, so first-run tests can mint and redeem.
   const pairing = new ControlPairing();
   const handlers = createControlHandlers(ctx, {
@@ -209,7 +216,7 @@ export async function startWalkingDaemon(
     },
     pairingCancel: () => pairing.cancel(),
     ...turns,
-    joinCode,
+    invites,
     // Like main: save to the config file and hold the result live, so a
     // settings frame's reply and the next turn see the same values.
     saveShared: async (patch) => {

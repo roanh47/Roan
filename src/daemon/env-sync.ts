@@ -149,9 +149,10 @@ export function createEnvSync(ctx: DaemonContext): EnvSync {
     const data = { node: current.identity.nodeId, name: os.hostname(), host, port: PORT };
     const id = `node-${createHash("sha256").update(JSON.stringify(data)).digest("hex")}`;
     const announced = current.store.hasEvent(chain, id);
-    const events = announced
-      ? current.store.readTypes(chain, ["node", "node_remove"])
-      : [];
+    const events = current.store.readTypes(chain, ["node", "node_remove", "node_revoke"]);
+    // A revoked device does not announce itself back: revocation is final
+    // for this node id, unlike the ghost tombstone below.
+    if (foldNodeRoster(events).revoked.has(data.node)) return;
     // A restart must not fill the chain with the same announcement again, but a
     // removal must not outlive a live device either: when this node is
     // tombstoned the same fact is written once more under a fresh event id, and

@@ -15,8 +15,26 @@ import type { RoanPaths } from "./paths.js";
 export interface Identity {
   readonly nodeId: string;
   readonly chainId: string;
+  /**
+   * This device's own peer secret. Peers check its hash against the
+   * `device_credential` event for this node; it is never shared with or
+   * learned by another device.
+   */
   readonly token: string;
   readonly createdAt: string;
+  /**
+   * The pre-invite shared chain token, kept only while this device migrates
+   * to its own secret: a peer that has not seen the credential event yet may
+   * still accept it for this known node. Dropped once migration is done.
+   */
+  readonly legacyToken?: string;
+  /**
+   * The invite this device joined with, kept in secrets/ so a restart before
+   * the first sync can still present it. Useless once redeemed — the chain
+   * says so — and never sent anywhere except a peer handshake for this chain.
+   */
+  readonly inviteId?: string;
+  readonly inviteSecret?: string;
 }
 
 function randomId(bytes: number): string {
@@ -33,16 +51,18 @@ export function newIdentity(): Identity {
 }
 
 /**
- * The identity of a device that is joining somebody else's chain: a fresh node
- * id (this machine has to be distinguishable) but the chain id and token of the
- * chain it adopts. Used only when there is no local identity yet.
+ * The identity of a device joining somebody else's chain: a fresh node id and
+ * its own fresh secret — the invite proves it may join, and the peer it
+ * redeems with registers this secret's hash. It never learns a shared token.
  */
-export function joinIdentity(chainId: string, token: string): Identity {
+export function joinIdentity(chainId: string, inviteId: string, inviteSecret: string): Identity {
   return {
     nodeId: `node-${randomId(4)}`,
     chainId,
-    token,
+    token: randomBytes(32).toString("base64url"),
     createdAt: new Date().toISOString(),
+    inviteId,
+    inviteSecret,
   };
 }
 
@@ -74,11 +94,19 @@ export async function loadIdentity(paths: RoanPaths): Promise<Identity | null> {
   }
   // Tighten a file an older writer left loose; it carries the peer token.
   await chmod(paths.identityFile, 0o600).catch(() => undefined);
+  const optional = (key: string): string | undefined =>
+    typeof p[key] === "string" && (p[key] as string).length > 0 ? (p[key] as string) : undefined;
+  const legacyToken = optional("legacyToken");
+  const inviteId = optional("inviteId");
+  const inviteSecret = optional("inviteSecret");
   return {
     nodeId: p["nodeId"] as string,
     chainId: p["chainId"] as string,
     token: p["token"] as string,
     createdAt: typeof p["createdAt"] === "string" ? p["createdAt"] : new Date().toISOString(),
+    ...(legacyToken === undefined ? {} : { legacyToken }),
+    ...(inviteId === undefined ? {} : { inviteId }),
+    ...(inviteSecret === undefined ? {} : { inviteSecret }),
   };
 }
 

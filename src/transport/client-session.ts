@@ -25,6 +25,8 @@ export interface PeerSessionOptions {
    * device control is off: such a frame is logged and ignored, never executed.
    */
   device?: DeviceControlOptions;
+  /** One-time invite proof for a joining device; sent in hello until registered. */
+  invite?: { readonly id: string; readonly secret: string };
 }
 
 function closeErrorMessage(code: number, reason: string, endpoint: string): string {
@@ -32,6 +34,8 @@ function closeErrorMessage(code: number, reason: string, endpoint: string): stri
   switch (code) {
     case CLOSE_CODES.unauthorized:
       return `authentication rejected by ${endpoint}: wrong or missing chain token${suffix}`;
+    case CLOSE_CODES.inviteRefused:
+      return `invite refused by ${endpoint}${suffix}`;
     case CLOSE_CODES.chainMismatch:
       return `chain mismatch reported by ${endpoint}${suffix}`;
     case CLOSE_CODES.versionMismatch:
@@ -48,6 +52,7 @@ function closeErrorMessage(code: number, reason: string, endpoint: string): stri
 function isTerminalClose(code: number): boolean {
   return (
     code === CLOSE_CODES.unauthorized ||
+    code === CLOSE_CODES.inviteRefused ||
     code === CLOSE_CODES.chainMismatch ||
     code === CLOSE_CODES.versionMismatch ||
     code === CLOSE_CODES.badFrame
@@ -131,7 +136,10 @@ export class PeerSession {
           options.logger.log("warn", `haveSeq threw: ${error instanceof Error ? error.message : String(error)}`);
         }
         socket.send(
-          encodeHello({ chain: options.chain, node: options.node, haveSeq: seq }),
+          encodeHello({
+            chain: options.chain, node: options.node, haveSeq: seq,
+            ...(options.invite === undefined ? {} : { invite: options.invite }),
+          }),
         );
         handshakeTimer = setTimeout(() => {
           failHandshake(
@@ -269,7 +277,17 @@ export class PeerSession {
   }
 }
 
-function encodeHello(parts: { chain: string; node: string; haveSeq: number }): string {
-  const hello: HelloFrame = { t: "hello", v: PROTOCOL_VERSION, chain: parts.chain, node: parts.node, haveSeq: parts.haveSeq };
+function encodeHello(parts: {
+  chain: string;
+  node: string;
+  haveSeq: number;
+  invite?: { readonly id: string; readonly secret: string };
+}): string {
+  const hello: HelloFrame = {
+    t: "hello", v: PROTOCOL_VERSION, chain: parts.chain, node: parts.node, haveSeq: parts.haveSeq,
+    ...(parts.invite === undefined
+      ? {}
+      : { inviteId: parts.invite.id, inviteSecret: parts.invite.secret }),
+  };
   return JSON.stringify(hello);
 }

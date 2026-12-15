@@ -86,3 +86,53 @@ export function removeNode(
   });
   return { ok: true, event, node: target.node, name: target.name };
 }
+
+/**
+ * Revokes a device for good: one `node_revoke` event, folded everywhere.
+ * Unlike `removeNode` (a ghost tombstone a live device undoes by announcing
+ * itself), a revoked node id can never sync again — peers refuse its hello
+ * and its post-revocation events, and its old secret is worthless. The
+ * person can come back only as a new device through a fresh invite.
+ * Revoking an already-revoked device writes nothing and is not an error.
+ */
+export function revokeNode(
+  store: EventStore,
+  chain: string,
+  self: string,
+  wanted: string,
+  newId: () => string = () => randomUUID(),
+): RemoveNodeResult {
+  const events = store.readTypes(chain, ["node", "node_remove", "node_revoke"]);
+  const roster = foldNodeRoster(events);
+  const needle = wanted.trim();
+  if (needle.length === 0) {
+    return { ok: false, message: "node_revoke needs the id of the device to revoke" };
+  }
+  if (needle === self) {
+    return {
+      ok: false,
+      message: "cannot revoke this device from itself; use Leave this chain, or revoke it from another device",
+    };
+  }
+  if (roster.revoked.has(needle)) return { ok: true, event: null, node: needle, name: null };
+  const target = roster.visible.find((entry) => entry.node === needle) ?? findNode(roster.visible, needle);
+  if (target === null) {
+    return {
+      ok: false,
+      message: `no machine called ${JSON.stringify(needle)} in this chain; known: ${describeNodes(roster.visible)}`,
+    };
+  }
+  if (target.node === self) {
+    return {
+      ok: false,
+      message: "cannot revoke this device from itself; use Leave this chain, or revoke it from another device",
+    };
+  }
+  const event = store.append(chain, {
+    id: newId(),
+    node: self,
+    type: "node_revoke",
+    data: { node: target.node, by: self },
+  });
+  return { ok: true, event, node: target.node, name: target.name };
+}
