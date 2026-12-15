@@ -39,7 +39,10 @@ have per-kind switches and quiet hours next to the master switch.
 Settings is searchable, deep items included, and the command palette
 finds the same things by the same words. Empty lists say why they are
 empty, and the keyboard covers the composer, stopping, regenerating,
-switching chats, the model picker, the sidebar and find-in-chats. Native delivery
+switching chats, the model picker, the sidebar and find-in-chats. The
+doctor reads as pass/fail checks with a copy-diagnostics button, and the
+app checks for an update once at start-up (banner plus a Settings badge;
+the manual check stays in About). Native delivery
 of notifications/deep links/autostart and real-device behaviour are still
 unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the

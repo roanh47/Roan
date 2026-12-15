@@ -807,3 +807,16 @@ Every new setting is synced (rule 9); no new dependency.
   `web/src/components/Rail.test.tsx`. Browser-reserved combos (Ctrl+F/N/B
   in a plain browser tab) may still be intercepted by the browser; in the
   app shell they are Roan's — unverified in a real shell here.
+- Doctor + update auto-check: the doctor card renders the daemon's
+  structured reply as pass/fail/warn checks (daemon, chain, chain
+  integrity with named problems, other devices, model, data folder;
+  `web/src/doctor.ts`), raw text under a fold, and a copy-diagnostics
+  button copying the daemon's own redacted text. On start-up, once the
+  daemon answers and a chain exists, the app asks `update_check` once: an
+  available update shows a dismissible banner (Open About) and an
+  "Update" badge on the rail's Settings entry; current/unreachable stay
+  silent and the manual check in About is unchanged. Proof:
+  `web/src/doctor.test.ts`, `web/src/components/DoctorCard.test.tsx`,
+  `web/src/update.test.ts` (daemon-reply parsing), `web/src/App.test.tsx`
+  (start-up check banner/badge/dismiss + silent-current). A real update
+  feed answer remains unverified here.

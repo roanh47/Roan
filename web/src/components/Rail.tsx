@@ -18,6 +18,8 @@ export interface RailProps {
   tasks: readonly TodoEntry[];
   exportNote: string | null;
   settingsActive: boolean;
+  /** An update is waiting; the Settings entry wears a badge until it lands. */
+  updateAvailable?: boolean;
   searchRef: RefObject<HTMLInputElement | null>;
   onCloseMenu: () => void;
   onNewChat: () => void;
@@ -49,6 +51,7 @@ export function Rail({
   tasks,
   exportNote,
   settingsActive,
+  updateAvailable,
   searchRef,
   onCloseMenu,
   onNewChat,
@@ -314,6 +317,11 @@ export function Rail({
           onClick={onOpenSettings}
         >
           ⚙ Settings
+          {updateAvailable === true ? (
+            <span className="rail__updatebadge" role="status">
+              Update
+            </span>
+          ) : null}
         </button>
       </aside>
     </>

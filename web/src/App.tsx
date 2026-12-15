@@ -37,6 +37,7 @@ import { useDeepLink } from "./useDeepLink.js";
 import { useShellTheme } from "./useShellTheme.js";
 import { useKeyboardInset } from "./useKeyboardInset.js";
 import { useGlobalKeys } from "./useGlobalKeys.js";
+import { parseDaemonUpdateCheck, type DaemonUpdateReply } from "./update.js";
 
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
   // The app owns one client; a test may hand in its own with a fake socket.
@@ -104,6 +105,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const [joinCode, setJoinCode] = useState("");
   const [logText, setLogText] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** An update the start-up check found; the banner can be dismissed, the badge stays. */
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const updateChecked = useRef(false);
   /** Where the last export landed, shown until the next thing happens. */
   const [exportNote, setExportNote] = useState<string | null>(null);
 
@@ -468,6 +473,24 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
 
+  // One quiet update check when the app starts and the daemon answers:
+  // an available update earns a banner and a Settings badge, anything
+  // else (current, unreachable, still onboarding) stays silent. The
+  // manual check in Settings → About remains the place to ask again.
+  useEffect(() => {
+    if (updateChecked.current || !onboarded || snapshot.status !== "open") return;
+    updateChecked.current = true;
+    void client
+      .request<DaemonUpdateReply>("update_check")
+      .then((reply) => {
+        const check = parseDaemonUpdateCheck(reply);
+        if (check.status === "available" && check.update.version.length > 0) {
+          setUpdateVersion(check.update.version);
+        }
+      })
+      .catch(() => undefined);
+  }, [client, onboarded, snapshot.status]);
+
   if (!onboarded) {
     return (
       <OnboardingScreen
@@ -519,6 +542,28 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           onRetry={retryConnection}
           {...(CONTROL_TOKEN === null && !paired ? { onPairCode: pairWithCode } : {})}
         />
+      {updateVersion !== null && !updateBannerDismissed ? (
+        <div className="updatebanner" role="status">
+          <span className="updatebanner__text">
+            Update available: Roan {updateVersion}
+          </span>
+          <button
+            type="button"
+            className="updatebanner__open"
+            onClick={() => openSettings("about")}
+          >
+            Open About
+          </button>
+          <button
+            type="button"
+            className="updatebanner__dismiss"
+            aria-label="Dismiss update banner"
+            onClick={() => setUpdateBannerDismissed(true)}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <CommandPalette actions={paletteActions} onRun={runPalette} />
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
@@ -578,6 +623,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         tasks={tasks}
         exportNote={exportNote}
         settingsActive={view === "settings"}
+        updateAvailable={updateVersion !== null}
         searchRef={searchRef}
         onCloseMenu={() => setMenuOpen(false)}
         onNewChat={newChat}
