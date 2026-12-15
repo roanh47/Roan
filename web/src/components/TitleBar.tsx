@@ -15,6 +15,9 @@ export interface TitleBarProps {
   onToggleMenu: () => void;
   onToggleRail: () => void;
   onOpenSheet: () => void;
+  /** Permission preset indicator; tapping opens Settings → Permissions. */
+  permissionMode?: "ask" | "accept-edits" | "open";
+  onOpenPermissions?: () => void;
 }
 
 /**
@@ -33,6 +36,8 @@ export function TitleBar({
   onToggleMenu,
   onToggleRail,
   onOpenSheet,
+  permissionMode = "open",
+  onOpenPermissions,
 }: TitleBarProps): ReactElement {
   return (
     <header className="titlebar" data-tauri-drag-region>
@@ -84,6 +89,15 @@ export function TitleBar({
         onClick={onOpenSheet}
       >
         <span aria-hidden="true">◐</span>
+      </button>
+      <button
+        type="button"
+        className="titlebar__effort"
+        aria-label={`Permission mode: ${permissionMode === "accept-edits" ? "Accept edits" : permissionMode === "ask" ? "Ask" : "Open"} — tap to change`}
+        title="Permission mode — tap to change in Settings"
+        onClick={onOpenPermissions}
+      >
+        {permissionMode === "accept-edits" ? "Accept edits" : permissionMode === "ask" ? "Ask" : "Open"}
       </button>
       <button
         type="button"

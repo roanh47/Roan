@@ -179,14 +179,15 @@ export function createWebhookTool(loadSettings: () => Promise<WebhookSettings | 
 }
 
 /**
- * `chart`: validate a small chart spec and return it as a markdown table, so
- * the answer carries readable numbers even where nothing draws charts yet.
+ * `chart`: validate a small chart spec and return it as a markdown table.
+ * The app draws the spec as SVG in the transcript with the table underneath,
+ * so the numbers stay readable where nothing draws.
  */
 export function createChartTool(): Tool {
   return {
     name: "chart",
     description:
-      "Turn a short table into a chart specification, and get a markdown table back. " +
+      "Draw a chart in the conversation from a short table, and get a markdown table back. " +
       "type is line/bar/pie; labels and values must be the same length (at most 50 points).",
     parameters: {
       type: "object",

@@ -195,17 +195,19 @@ Rules of this list:
 | T18 | auto-lint/auto-test after edits | none | later |
 | T19 | ignore-file support | `src/tools/glob.ts:13` hardcodes | build `.gitignore` honour |
 | T20 | read-only file sets | none | later |
-| T22 | default-ask posture on a fresh home | `src/chain/gates.ts:22` `ask:false`; no policy file written | decide: warn-and-open or ask-by-default |
+| T22 | default-ask posture on a fresh home | presets built round 4 (`src/tools/permission-mode.ts`): Ask / Accept-edits / Open over tool rules+guard, synced `permissionMode`, Settings → Permissions + titlebar indicator, dangerous shell asks in all modes; default stays Open (today's behaviour) | whether the fresh-home default should change from Open is still Roan's call |
 | T23 | per-project trust | none | later |
 | T24 | home-file write protection | `src/context/places.ts:29` prompt only | enforce in file tools |
 | T25 | relayed call re-checked on the executor | `src/daemon/relay.ts:81` raw | build (pairs with rule 5) |
-| T33 | app launches a browser for CDP | none; needs `BROWSER_CDP_URL` | build launcher or document manual |
+| T33 | app launches a browser for CDP | built round 4: `src/browser/launcher.ts` probes loopback 9222, else launches installed Chrome/Chromium/Edge/Brave headless with a workspace profile, reaped on daemon stop; `BROWSER_CDP_URL` overrides; fake spawn/probe tests `src/browser/launcher.test.ts` | real installed browser launch/reap unverified |
 | T35 | GUI control of another node | device allowlist read-only | later |
-| T38 | MCP resources/prompts/Apps | `src/mcp/client.ts:11` tools only | later |
+| T38 | MCP resources/prompts/Apps | resources+prompts built round 4: `resources/list|read`, `prompts/list|get` in `src/mcp/client.ts` + `src/mcp/resources.ts`, surfaced as per-server tools (`mcp_<server>_list_resources` etc.) through the guard/tool-rules/deferred path; stub-server tests in `src/mcp/client.test.ts`. MCP Apps not built | real third-party MCP server unverified |
 | T39 | `mcp.json` auto-discovery | written but never parsed `src/daemon/main.ts:2185` | delete the dead path or parse it |
 | T40 | Roan as MCP server | none | later |
 | T46 | video/music generation | `src/generate/types.ts:12`; only image registered | decide |
-| T49 | inbound webhook triggers | outbound tool only | later |
+| T49c | chart rendering | built round 4: hand-rolled SVG bar/line/pie in `web/src/components/Chart.tsx` from `src/charts/spec.ts`; a chart tool result renders the drawing plus table fallback and is never folded into steps; web tests `web/src/components/Chart.test.tsx` | visual check in the real app unverified |
+| T49b | chain backup restore + session import | built round 4: `restore_backup` frame + Restore card on Sync page (confirm step) + `roan restore`; backup pre-validated, current chain parked aside (export + timestamped identity/db), `importChain` empty-chain guard preserved, daemon restarts; `import_session` brings markdown/JSONL conversation in as a new chat; tests `src/daemon/restore.test.ts`, `tests/walking-restore.test.ts` | restore on Windows with the db open (rename refusal path) unverified |
+| T49 | inbound webhook triggers | built round 4: `POST /webhook` on the control listener (`src/daemon/webhook-inbound.ts`), HMAC verify + replay guard, secret in synced `webhooks.json`, off until set in Settings → Inbound webhooks, accepted event is a `webhook` chain event then a turn; walking test `tests/walking-webhooks.test.ts` | reaching the device from a real sender (tunnel/wider bind) unverified |
 | T53 | git branch/PR/review/worktree | deliberately read-only `src/tools/git.ts:1` | out of scope this pass |
 | T64 | hooks trust gate | `hooks.json` synced and runs unapproved `src/env/types.ts:28`; `src/daemon/main.ts:886` | require per-device approval |
 | T65 | plugins page | none | build screen |

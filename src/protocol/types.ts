@@ -74,7 +74,9 @@ export type EventType =
    * tokensAfter }. The summary replaces the first `covers` messages of the
    * conversation in later requests; the messages themselves stay.
    */
-  | "compaction";
+  | "compaction"
+  /** A signed inbound webhook: { source, event, receivedAt, session, payload }. */
+  | "webhook";
 
 /**
  * One entry in the append-only chain.

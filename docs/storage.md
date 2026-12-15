@@ -113,3 +113,16 @@ model cannot run a turn, and a node that cannot run a turn is a screen, not a pe
 `ROAN_HOME=/tmp/roan-b ROAN_PORT=7441 node dist/daemon/main.js`
 gives a second, fully separate node with its own chain, its own identity and its
 own database. That is how two devices are simulated without a second device.
+
+## Backup and restore
+
+Settings → Sync exports the whole chain as JSONL, and the Restore card there
+(or `roan restore <backup.jsonl>`) brings one back. Restore validates the
+whole backup first, parks the current chain aside — a JSONL export under
+`exports/parked-before-restore-<stamp>.jsonl` plus the identity and database
+renamed with a timestamp, nothing deleted — then imports into a fresh empty
+chain (the empty-chain guard is what makes that safe) and restarts the
+daemon. The restored chain keeps the backup's chain id; this device keeps
+its node id, and the peer token only when the backup is the same chain.
+Other devices are untouched. One exported conversation (markdown or JSONL)
+imports separately, as a new chat in the current chain.

@@ -62,7 +62,20 @@ export interface ExportCommand extends BaseCommand {
   readonly out: string;
 }
 
-export type Command = HelpCommand | StateCommand | SessionsCommand | SendCommand | NewCommand | ExportCommand;
+export interface RestoreCommand extends BaseCommand {
+  readonly kind: "restore";
+  /** Backup file path on the daemon's machine. */
+  readonly path: string;
+}
+
+export type Command =
+  | HelpCommand
+  | StateCommand
+  | SessionsCommand
+  | SendCommand
+  | NewCommand
+  | ExportCommand
+  | RestoreCommand;
 
 export type ParseOutcome =
   | { readonly ok: true; readonly command: Command }
@@ -75,6 +88,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   send: ["--session"],
   new: ["--title"],
   export: ["--out"],
+  restore: [],
 };
 
 export const USAGE = `roan — talk to the daemon's control port from a terminal.
@@ -89,6 +103,8 @@ Commands
   new [--title text]           Start a new conversation
   export <chain|session> --out <path>
                                Copy the chain or one conversation to <path>
+  restore <backup.jsonl>       Replace this device's chain with a backup;
+                               the current chain is parked aside first
   help                         Show this text
 
 Options
@@ -106,6 +122,7 @@ Examples
   roan state --json
   roan send "summarise TODO.md" --session 0b1c2d3e
   roan export chain --out ~/chain.jsonl
+  roan restore ~/chain.jsonl
 `;
 
 function fail(error: string): ParseOutcome {
@@ -274,6 +291,13 @@ export function parseArgv(
       const out = flags.get("--out");
       if (out === undefined) return fail("export needs --out <path>");
       return { ok: true, command: { kind: "export", what: target, out, ...base } };
+    }
+    case "restore": {
+      if (rest.length === 0) return fail("restore needs a backup path: roan restore <backup.jsonl>");
+      if (rest.length > 1) return fail(`restore takes one path, got ${JSON.stringify(rest[1])}`);
+      const path = rest[0] ?? "";
+      if (path.trim().length === 0) return fail("restore needs a backup path");
+      return { ok: true, command: { kind: "restore", path, ...base } };
     }
     default:
       // `ALLOWED` and this switch list the same names; a new subcommand must

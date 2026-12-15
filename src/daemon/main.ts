@@ -52,6 +52,9 @@ import { applyAutostartSetting } from "./login-item.js";
 import { loadOrCreateControlToken } from "./control-credential.js";
 import { DaemonLock } from "./singleton.js";
 import { ControlPairing } from "./control-pairing.js";
+import { createInboundWebhook } from "./webhook-inbound.js";
+import { BrowserLauncher } from "../browser/launcher.js";
+import { setBrowserEndpointResolver } from "../browser/provider.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -119,6 +122,14 @@ async function main(): Promise<void> {
   // secrets/: the app on this device presents it, nobody else can. The
   // shell may have created the file already to hand it to its webview.
   const controlToken = await loadOrCreateControlToken(paths);
+  // The browser tool launches an installed browser on first use when no CDP
+  // endpoint is named; its profile is local workspace state, and a browser
+  // this daemon started is reaped when the daemon stops.
+  const browserLauncher = new BrowserLauncher({
+    profileDir: join(paths.workspace, "browser-profile"),
+    log: (line) => log(line),
+  });
+  setBrowserEndpointResolver(() => browserLauncher.ensure());
   // One explicit context for the process. The mutable state that more than one
   // daemon module reads lives here — settings can be reloaded from the chain,
   // a session appears on create or join, the control server starts later — and
@@ -292,6 +303,7 @@ async function main(): Promise<void> {
   // The process-wide way out: discovery and the peer links belong to this
   // daemon run, so the handler that stops them is registered with it.
   const shutdown = (): void => {
+    browserLauncher.reap();
     daemonLock.release();
     replication.stopDiscovery();
     void stopPeers()
@@ -311,6 +323,7 @@ async function main(): Promise<void> {
    */
   const stopDaemon = async (reason: string): Promise<void> => {
     log("daemon: stopping (" + reason + ")");
+    browserLauncher.reap();
     daemonLock.release();
     try {
       await ctx.control?.close();
@@ -477,6 +490,7 @@ async function main(): Promise<void> {
     // Where the browser comes back to after the owner signed in to a
     // connection. Answered here, then finished in the background.
     onPage: handlers.onPage,
+    onWebhook: createInboundWebhook(ctx, { startSession, runMessage }),
     store: () => ctx.session?.store ?? null,
     state,
     // The socket hands over photos and text files; a side question is the

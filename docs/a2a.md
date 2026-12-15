@@ -44,10 +44,13 @@ that do not share state — that this design deliberately avoids having.
 
 ## What already covers the same need
 
-- **Inbound trigger.** `src/webhooks/dispatch.ts` implements accepting a
-  signed POST and turning it into one event with a stable id (timestamp window
-  and replay guard included) — but no HTTP route calls it yet, so today there
-  is no inbound trigger. It is the nearest existing piece, not a live one.
+- **Inbound trigger.** `POST /webhook` on the control listener
+  (`src/daemon/webhook-inbound.ts` over `src/webhooks/dispatch.ts`) accepts a
+  signed POST, appends one `webhook` chain event with a stable id (timestamp
+  window and replay guard included), and runs a turn on it. It is off until
+  the owner sets an inbound secret in Settings → Inbound webhooks; the secret
+  syncs in `webhooks.json` and is never echoed. The sender still has to reach
+  the device (loopback bind means a tunnel or a wider bind).
 - **Outbound notification.** The `send_webhook` tool posts a signed JSON body
   to the owner's configured https endpoint (`webhooks.json`, which travels in
   the env). That is the "tell another system" half of A2A without the task
@@ -62,8 +65,7 @@ that do not share state — that this design deliberately avoids having.
 
 The difference matters: a webhook is a *trigger into* an existing chain with a
 shared secret; A2A is a *peer protocol* with identity, capability discovery and a
-task lifecycle. Roan has the outbound half live and the inbound half written
-but unrouted; it has neither half of A2A, on purpose.
+task lifecycle. Roan has both webhook halves live; it has neither half of A2A, on purpose.
 
 ## What a future adapter would need
 

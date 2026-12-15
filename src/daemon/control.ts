@@ -69,6 +69,12 @@ export interface ControlServerOptions {
    * browser comes back to after a sign-in. Returns true when it answered.
    */
   readonly onPage?: (req: IncomingMessage, res: ServerResponse) => boolean;
+  /**
+   * Inbound webhooks (`POST /webhook`): the HMAC signature is the credential,
+   * so this route is answered before the UI address gate. Off until the owner
+   * sets a secret; the handler itself says so. Returns true when it answered.
+   */
+  readonly onWebhook?: (req: IncomingMessage, res: ServerResponse) => boolean;
   /** null until a chain exists on this machine. */
   readonly store: () => EventStore | null;
   readonly state: () => DaemonState;
@@ -229,6 +235,7 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
       controlTokenMatches(presentedControlToken(req), options.controlToken),
   });
   const server = createServer((req, res) => {
+    if (options.onWebhook?.(req, res) === true) return;
     const allowWeb = options.allowWeb;
     if (allowWeb !== undefined && !isHealthCheck(req.url) && !allowWeb(req.socket.remoteAddress)) {
       const body = "the Roan UI on this device is only open to the device itself\n";

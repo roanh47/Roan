@@ -23,6 +23,7 @@ import { McpRuntime } from "../src/daemon/mcp-runtime.js";
 import { MiniRegistry } from "../src/daemon/mini-registry.js";
 import { ensurePaths, resolvePaths, type RoanPaths } from "../src/daemon/paths.js";
 import { createControlHandlers } from "../src/daemon/requests.js";
+import { createInboundWebhook } from "../src/daemon/webhook-inbound.js";
 import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
 import { createDaemonState } from "../src/daemon/state.js";
 import { createTurns } from "../src/daemon/turns.js";
@@ -121,6 +122,7 @@ export async function startWalkingDaemon(
       computerGrants: options.computerGrants ?? {},
       voice: DEFAULT_VOICE_SETTINGS,
       toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
+      permissionMode: "open",
     },
     session: {
       identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },
@@ -221,6 +223,7 @@ export async function startWalkingDaemon(
     onCheckpoint: handlers.onCheckpoint,
     onRewind: handlers.onRewind,
     onRequest: handlers.onRequest,
+    onWebhook: createInboundWebhook(ctx, { startSession: turns.startSession, runMessage: turns.runMessage }),
     logText: () => logs.join("\n"),
     onCreate: handlers.onCreate,
     onJoin: handlers.onJoin,

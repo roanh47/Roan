@@ -9,6 +9,8 @@ import { normalizeUsage, type TokenUsage } from "../../../src/usage.js";
 import CostBadge from "./CostBadge.js";
 import { imagesOf, textAttachmentsOf } from "../../../src/chain/attachments.js";
 import { jumpWindowSize, targetRowIndex } from "../search.js";
+import { Chart } from "./Chart.js";
+import { parseChartSpec, type ChartSpec } from "../../../src/charts/spec.js";
 
 interface TranscriptProps {
   /** A search hit's message to scroll to and highlight, stamped per jump. */
@@ -74,6 +76,8 @@ type Row =
       costUsd?: number;
     }
   | ToolRow
+  /** A chart tool result: drawn, with its table, never folded into steps. */
+  | { kind: "chart"; key: string; seq: number; spec: ChartSpec; output: string }
   | { kind: "steps"; key: string; seq: number; tools: ToolRow[] }
   | {
       kind: "notice";
@@ -286,7 +290,14 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         const index = open.findIndex((item) => item.name === tool.name);
         if (index >= 0) {
           const call = open.splice(index, 1)[0] as OpenTool;
-          rows.push({ kind: "tool", key: call.key, seq: call.seq, name: call.name, args: call.args, output, ok });
+          // A chart result is drawn from its spec (the call's arguments),
+          // with the markdown table the tool returned as the fallback text.
+          const chart = call.name === "chart" && ok ? parseChartSpec(call.args) : null;
+          if (chart !== null && chart.ok) {
+            rows.push({ kind: "chart", key: call.key, seq: call.seq, spec: chart.spec, output });
+          } else {
+            rows.push({ kind: "tool", key: call.key, seq: call.seq, name: call.name, args: call.args, output, ok });
+          }
         } else {
           rows.push({ kind: "tool", key: event.id, seq: event.seq, name: tool.name, args: "", output, ok });
         }
@@ -676,6 +687,16 @@ function RowView({
       );
     case "tool":
       return <ToolView tool={row} target={target} />;
+    case "chart":
+      return (
+        <div className="answer">
+          <Chart spec={row.spec} />
+          <details className="chart__fallback">
+            <summary>Chart data as text</summary>
+            <pre className="tool__body">{row.output}</pre>
+          </details>
+        </div>
+      );
     case "steps":
       return (
         <details className={target ? "tool tool--steps transcript__target" : "tool tool--steps"} data-row-key={row.key}>

@@ -84,6 +84,8 @@ export interface DaemonState {
   readonly theme?: "dark" | "light" | "system";
   readonly fontSize?: "small" | "normal" | "large" | "xlarge";
   readonly accent?: "green" | "blue" | "purple" | "orange" | "rose";
+  /** Permission preset: ask / accept-edits / open (default). */
+  readonly permissionMode?: "ask" | "accept-edits" | "open";
   readonly sessions?: readonly {
     readonly id: string;
     readonly title: string;

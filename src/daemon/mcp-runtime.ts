@@ -48,7 +48,11 @@ export class McpRuntime {
           const connection = await connectMcpServer(config, token);
           this.connections.set(config.id, connection);
           this.failures.delete(config.id);
-          this.log(`mcp: ${config.label} connected — ${String(connection.tools.length)} tools`);
+          this.log(
+            `mcp: ${config.label} connected — ${String(connection.tools.length)} tools` +
+              (connection.resources.length > 0 ? `, ${String(connection.resources.length)} resources` : "") +
+              (connection.prompts.length > 0 ? `, ${String(connection.prompts.length)} prompts` : ""),
+          );
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           this.failures.set(config.id, reason);

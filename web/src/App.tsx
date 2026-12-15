@@ -631,6 +631,11 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         onToggleMenu={() => setMenuOpen((open) => !open)}
         onToggleRail={toggleRail}
         onOpenSheet={() => setSheetOpen(true)}
+        permissionMode={snapshot.permissionMode}
+        onOpenPermissions={() => {
+          setView("settings");
+          setSettingsPage("permissions");
+        }}
       />
 
       <ConnectionBanner

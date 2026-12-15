@@ -109,3 +109,141 @@ test("a server that refuses the handshake fails honestly", async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test("resources and prompts surface as tools against a stub server", async () => {
+  const seen: string[] = [];
+  const server: Server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    request.on("end", () => {
+      const frame = JSON.parse(body) as { id: number; method: string; params?: Record<string, unknown> };
+      seen.push(frame.method);
+      const answer = (result: unknown): void => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }));
+      };
+      switch (frame.method) {
+        case "initialize":
+          answer({ protocolVersion: "2025-06-18", capabilities: { tools: {}, resources: {}, prompts: {} } });
+          return;
+        case "tools/list":
+          answer({ tools: [] });
+          return;
+        case "resources/list":
+          answer({
+            resources: [
+              { uri: "notes://today", name: "Today", description: "today's notes", mimeType: "text/plain" },
+              { name: "broken, no uri" },
+            ],
+          });
+          return;
+        case "resources/read":
+          assert.equal(frame.params?.["uri"], "notes://today");
+          answer({ contents: [{ uri: "notes://today", mimeType: "text/plain", text: "buy milk" }] });
+          return;
+        case "prompts/list":
+          answer({
+            prompts: [
+              {
+                name: "summarize",
+                description: "summarize a topic",
+                arguments: [{ name: "topic", required: true }, { name: "tone" }],
+              },
+            ],
+          });
+          return;
+        case "prompts/get":
+          assert.equal(frame.params?.["name"], "summarize");
+          assert.deepEqual(frame.params?.["arguments"], { topic: "sync", tone: "short" });
+          answer({
+            description: "summarize a topic",
+            messages: [{ role: "user", content: { type: "text", text: "Summarize sync, briefly." } }],
+          });
+          return;
+        default:
+          response.writeHead(404).end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  try {
+    const connection = await connectMcpServer({
+      id: "notes",
+      label: "Notes Server",
+      transport: "http",
+      url: `http://127.0.0.1:${String(port)}/mcp`,
+      enabled: true,
+    });
+    assert.deepEqual(connection.resources.map((resource) => resource.uri), ["notes://today"]);
+    assert.deepEqual(connection.prompts.map((prompt) => prompt.name), ["summarize"]);
+    const byName = new Map(connection.tools.map((tool) => [tool.name, tool]));
+    assert.deepEqual(
+      [...byName.keys()].sort(),
+      [
+        "mcp_notes_server_get_prompt",
+        "mcp_notes_server_list_prompts",
+        "mcp_notes_server_list_resources",
+        "mcp_notes_server_read_resource",
+      ],
+    );
+    const ctx = { cwd: "." };
+    assert.match(await byName.get("mcp_notes_server_list_resources")?.run({}, ctx) ?? "", /notes:\/\/today/);
+    assert.equal(
+      await byName.get("mcp_notes_server_read_resource")?.run({ uri: "notes://today" }, ctx),
+      "buy milk",
+    );
+    assert.match(
+      await byName.get("mcp_notes_server_list_prompts")?.run({}, ctx) ?? "",
+      /summarize\(topic, tone\?\)/,
+    );
+    assert.match(
+      await byName.get("mcp_notes_server_get_prompt")?.run(
+        { name: "summarize", arguments: { topic: "sync", tone: "short" } },
+        ctx,
+      ) ?? "",
+      /user: Summarize sync, briefly\./,
+    );
+    await assert.rejects(
+      byName.get("mcp_notes_server_read_resource")?.run({}, ctx) ?? Promise.resolve(""),
+      /uri is required/,
+    );
+    assert.ok(seen.includes("resources/read") && seen.includes("prompts/get"));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test("a tools-only server gets no resource or prompt tools", async () => {
+  const server: Server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString("utf8")));
+    request.on("end", () => {
+      const frame = JSON.parse(body) as { id: number; method: string };
+      const result =
+        frame.method === "initialize"
+          ? { protocolVersion: "2025-06-18", capabilities: { tools: {} } }
+          : { tools: [{ name: "hello", inputSchema: { type: "object", properties: {} } }] };
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  try {
+    const connection = await connectMcpServer({
+      id: "plain",
+      label: "Plain",
+      transport: "http",
+      url: `http://127.0.0.1:${String(port)}/mcp`,
+      enabled: true,
+    });
+    assert.deepEqual(connection.tools.map((tool) => tool.name), ["hello"]);
+    assert.deepEqual(connection.resources, []);
+    assert.deepEqual(connection.prompts, []);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

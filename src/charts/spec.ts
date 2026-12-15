@@ -1,4 +1,8 @@
-import { isTextMime } from "../workspace/library.js";
+// Local copy of the workspace library's text-mime check: importing that
+// module would drag node:fs into the web bundle, which draws charts.
+function isTextMime(mime: string): boolean {
+  return mime.startsWith("text/") || mime === "application/json" || mime === "application/x-ndjson" || mime === "application/xml";
+}
 
 /**
  * Turning a table into something a person can read and draw.

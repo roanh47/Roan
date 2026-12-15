@@ -80,6 +80,7 @@ const EVENT_TYPES = {
   device_result: true,
   probe: true,
   compaction: true,
+  webhook: true,
 } as const satisfies { readonly [K in EventType]: true };
 
 const FRAME_TYPES = {

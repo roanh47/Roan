@@ -29,6 +29,8 @@ export type SettingsPage =
   | "plugins"
   | "devices"
   | "storage"
+  | "permissions"
+  | "webhooks"
   | "about";
 
 /**
@@ -46,6 +48,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["commands", "Commands", "your own slash commands", "slash command custom prompt shortcut"],
   ["agent", "Agent", "tools, skills and MCP servers", "capabilities mcp server tool skill"],
   ["tools", "Tools & rules", "on or off, ask first, MCP servers", "permission approve ask first rate limit mcp rule allow deny"],
+  ["permissions", "Permissions", "ask, accept edits, or open", "permission mode ask accept edits open approval preset"],
   ["hooks", "Hooks", "shell commands at turn moments; trust per device", "hook shell trust event command"],
   ["plugins", "Plugins", "what loaded on this device, and what failed", "plugin loaded failed extension"],
   ["workspace", "Workspace", "files shared across devices", "files folder shared documents"],
@@ -65,6 +68,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["audit", "Audit", "tool decisions on this device: allowed, asked, refused", "audit decisions allowed refused history"],
   ["voice", "Voice", "read answers aloud, dictate messages, speech servers", "voice read aloud dictation speech tts stt microphone"],
   ["storage", "Storage window", "Android's files, next to the home", "storage android files folder window"],
+  ["webhooks", "Inbound webhooks", "signed events that start a turn", "webhook inbound signed event trigger secret"],
   ["about", "About", "chain, node and version", "about version update upgrade chain node diagnostics"],
 ];
 

@@ -91,6 +91,7 @@ export interface DaemonStateFrame {
     theme?: "dark" | "light" | "system";
     fontSize?: FontSizeSetting;
     accent?: AccentSetting;
+    permissionMode?: "ask" | "accept-edits" | "open";
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
@@ -279,6 +280,8 @@ export interface ChainSnapshot {
   /** Text size and accent colour, synced like the theme. */
   fontSize: FontSizeSetting;
   accent: AccentSetting;
+  /** Permission preset over the tool rules; open is the default. */
+  permissionMode: "ask" | "accept-edits" | "open";
   /** The model this device answers with. */
   model?: string;
   /** The provider that model belongs to, as the daemon configured it. */
@@ -603,6 +606,10 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       data.theme === "dark" || data.theme === "light" || data.theme === "system" ? data.theme : undefined;
     const fontSize = isFontSizeSetting(data.fontSize) ? data.fontSize : undefined;
     const accent = isAccentSetting(data.accent) ? data.accent : undefined;
+    const permissionMode =
+      data.permissionMode === "ask" || data.permissionMode === "accept-edits" || data.permissionMode === "open"
+        ? data.permissionMode
+        : undefined;
     const rawSync = data.sync;
     const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
     const syncPeers = Array.isArray(rawPeers)
@@ -676,6 +683,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(theme !== undefined ? { theme } : {}),
         ...(fontSize !== undefined ? { fontSize } : {}),
         ...(accent !== undefined ? { accent } : {}),
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
         activeSession,
       },
     };
@@ -878,6 +886,7 @@ export class ChainClient {
       theme: "system",
       fontSize: "normal",
       accent: "green",
+      permissionMode: "open",
     };
   }
 
@@ -1291,6 +1300,7 @@ export class ChainClient {
         ...(frame.data.theme !== undefined ? { theme: frame.data.theme } : {}),
         ...(frame.data.fontSize !== undefined ? { fontSize: frame.data.fontSize } : {}),
         ...(frame.data.accent !== undefined ? { accent: frame.data.accent } : {}),
+        ...(frame.data.permissionMode !== undefined ? { permissionMode: frame.data.permissionMode } : {}),
         // Follow the daemon's newest session only when this device has not
         // chosen one itself.
         ...(this.snapshot.activeSession === null && frame.data.activeSession

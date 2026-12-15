@@ -65,6 +65,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "device_result",
   "probe",
   "compaction",
+  "webhook",
 ]);
 
 /**

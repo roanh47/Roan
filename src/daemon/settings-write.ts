@@ -28,6 +28,7 @@ import {
   parseModelRefs,
   type ModelRef,
 } from "./model-prefs.js";
+import { isPermissionMode, type PermissionMode } from "../tools/permission-mode.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -57,6 +58,7 @@ const SETTINGS_KEYS = [
   "recentModels",
   "voice",
   "toolRateLimit",
+  "permissionMode",
 ] as const satisfies readonly (keyof Settings)[];
 
 type SettingsKey = (typeof SETTINGS_KEYS)[number];
@@ -98,6 +100,7 @@ export interface SettingsPatch {
   voice?: VoiceSettings;
   /** The whole rate-limit object. */
   toolRateLimit?: ToolRateLimitSettings;
+  permissionMode?: PermissionMode;
 }
 
 function isSettingsKey(key: string): key is SettingsKey {
@@ -200,6 +203,11 @@ function parsePatch(input: unknown): SettingsPatch {
     }
     if (key === "toolRateLimit") {
       patch.toolRateLimit = parseToolRateLimit(value);
+      continue;
+    }
+    if (key === "permissionMode") {
+      if (!isPermissionMode(value)) throw new Error("permissionMode must be ask, accept-edits or open");
+      patch.permissionMode = value;
       continue;
     }
     if (typeof value !== "string") {

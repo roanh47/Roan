@@ -8,6 +8,7 @@ import {
   parseVoiceSettings,
   type VoiceSettings,
 } from "./voice-settings.js";
+import { parsePermissionMode, type PermissionMode } from "../tools/permission-mode.js";
 import {
   DEFAULT_NOTIFICATION_PREFS,
   parseNotificationPrefs,
@@ -25,7 +26,7 @@ import {
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -146,6 +147,12 @@ export interface Settings {
    * `burst`. Synced; the daemon applies it live to the next tool call.
    */
   readonly toolRateLimit: ToolRateLimitSettings;
+  /**
+   * Permission preset over the per-tool rules: ask / accept-edits / open.
+   * Default open is the behaviour before presets existed. Synced like every
+   * setting; a dangerous shell line asks in all three.
+   */
+  readonly permissionMode: PermissionMode;
 }
 
 const DEFAULTS: Settings = {
@@ -171,6 +178,7 @@ const DEFAULTS: Settings = {
   recentModels: [],
   voice: DEFAULT_VOICE_SETTINGS,
   toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
+  permissionMode: "open",
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -233,6 +241,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       recentModels: parseModelRefs(parsed["recentModels"], RECENT_MODELS_CAP),
       voice: parseVoiceSettings(parsed["voice"]),
       toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
+      permissionMode: parsePermissionMode(parsed["permissionMode"]),
     };
   } catch {
     return DEFAULTS;
