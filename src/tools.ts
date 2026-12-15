@@ -10,6 +10,8 @@ import { createFileTools } from "./tools/file-tools.js";
 import { createGitTools } from "./tools/git-tools.js";
 import { runShell as runHardenedShell } from "./tools/exec.js";
 import { detectSandbox, wrapShellCommand } from "./safety/sandbox.js";
+import { extractPdfText } from "./chain/pdf-text.js";
+import { renderNotebook } from "./chain/notebook.js";
 
 /**
  * The agent home (`~/.Roan`), set by the daemon from its paths. Until then
@@ -75,7 +77,7 @@ export function setFullDiskAccess(enabled: boolean): void {
 
 export const readFile: Tool = {
   name: "read_file",
-  description: "Read a text file and return its contents.",
+  description: "Read a text file and return its contents. A PDF returns its extracted text; a Jupyter notebook (.ipynb) returns its cells and outputs.",
   parameters: {
     type: "object",
     properties: {
@@ -85,7 +87,18 @@ export const readFile: Tool = {
   },
   async run(args, ctx) {
     const target = resolveInside(ctx.cwd, args["path"]);
-    const content = await fs.readFile(target, "utf8");
+    let content: string;
+    if (target.toLowerCase().endsWith(".pdf")) {
+      content = await extractPdfText(new Uint8Array(await fs.readFile(target)));
+      if (content.length === 0) {
+        throw new Error(
+          `"${path.basename(target)}" holds no readable text — it may be scanned pages or encrypted`,
+        );
+      }
+    } else {
+      content = await fs.readFile(target, "utf8");
+      if (target.toLowerCase().endsWith(".ipynb")) content = renderNotebook(content) ?? content;
+    }
     return content.length > 40_000 ? content.slice(0, 40_000) + "\n…(truncated)" : content;
   },
 };

@@ -161,7 +161,7 @@ describe("attachments: paste, drop, chips and refusals", () => {
     expect(container.textContent).not.toContain("notes.md");
   });
 
-  it("refuses a PDF, a binary and an undecodable photo with reasons, not silence", async () => {
+  it("refuses a textless PDF, a binary and an undecodable photo with reasons, not silence", async () => {
     await act(async () => {
       root.render(<Composer disabled={false} placeholder="Message Roan" onSend={() => undefined} />);
     });
@@ -179,7 +179,7 @@ describe("attachments: paste, drop, chips and refusals", () => {
     // The good file still attaches; each refusal says why.
     expect(container.textContent).toContain("ok.txt");
     expect(container.textContent).toContain("paper.pdf");
-    expect(container.textContent).toMatch(/PDF, which Roan cannot read yet/);
+    expect(container.textContent).toMatch(/holds no readable text/);
     expect(container.textContent).toMatch(/archive\.zip.*not a photo or a text-like file/);
     expect(container.textContent).toMatch(/broken\.png.*could not be read as an image/);
     const alert = container.querySelector('[role="alert"]');

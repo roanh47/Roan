@@ -105,9 +105,12 @@ plan-mode toggle, and send.
   are read whole and carried inline with their name (at most 8, 64k
   characters each, 192k together), so they sync with the conversation and
   the model sees them again on later turns. Chips above the input remove a
-  file before send. A PDF, a binary, an oversized file or a photo this
-  device cannot decode is refused with the reason on screen, never
-  silently. Workspace files still attach as `@path` mentions (`@node:path`
+  file before send. A PDF attaches as its extracted text (plain and
+  FlateDecode content streams; a scanned or encrypted PDF is refused by
+  name, since it holds no readable text), and a Jupyter notebook attaches
+  as its rendered cells and outputs. A binary, an oversized file or a
+  photo this device cannot decode is refused with the reason on screen,
+  never silently. `read_file` reads PDFs and notebooks the same way. Workspace files still attach as `@path` mentions (`@node:path`
   for another node's file), expanded by the daemon.
 
 - **Enter** sends; **Shift+Enter** inserts a newline; IME composition is

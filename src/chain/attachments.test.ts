@@ -26,11 +26,13 @@ describe("classifying an attached file", () => {
     assert.equal(classifyAttachmentFile("mystery", "text/plain"), "text");
   });
 
-  it("refuses PDFs and binaries by name, with a way forward for PDFs", () => {
-    assert.equal(classifyAttachmentFile("paper.pdf", "application/pdf"), "unsupported");
+  it("classifies PDFs for extraction and refuses binaries by name", () => {
+    assert.equal(classifyAttachmentFile("paper.pdf", "application/pdf"), "pdf");
+    assert.equal(classifyAttachmentFile("paper.PDF", ""), "pdf");
+    assert.equal(classifyAttachmentFile("notebook.ipynb", ""), "text");
     assert.equal(classifyAttachmentFile("archive.zip", "application/zip"), "unsupported");
     assert.equal(classifyAttachmentFile("program.exe", ""), "unsupported");
-    assert.match(unsupportedAttachmentReason("paper.pdf", "application/pdf"), /cannot read yet/);
+    assert.match(unsupportedAttachmentReason("paper.pdf", "application/pdf"), /no readable text/);
     assert.match(unsupportedAttachmentReason("archive.zip", ""), /not a photo or a text-like file/);
   });
 
