@@ -186,7 +186,7 @@ Rules of this list:
 | T23 | per-project trust | none | later |
 | T24 | home-file write protection | `src/context/places.ts:29` prompt only | enforce in file tools |
 | T25 | relayed call re-checked on the executor | `src/daemon/relay.ts:81` raw | build (pairs with rule 5) |
-| T33 | app launches a browser for CDP | none; needs `BROWSER_CDP_URL` | build launcher or document manual |
+| T33 | app launches a browser for CDP | built round 4: `src/browser/launcher.ts` probes loopback 9222, else launches installed Chrome/Chromium/Edge/Brave headless with a workspace profile, reaped on daemon stop; `BROWSER_CDP_URL` overrides; fake spawn/probe tests `src/browser/launcher.test.ts` | real installed browser launch/reap unverified |
 | T35 | GUI control of another node | device allowlist read-only | later |
 | T38 | MCP resources/prompts/Apps | `src/mcp/client.ts:11` tools only | later |
 | T39 | `mcp.json` auto-discovery | written but never parsed `src/daemon/main.ts:2185` | delete the dead path or parse it |

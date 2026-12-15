@@ -383,7 +383,9 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // A tool that cannot work here is not offered: a model that is shown a
     // browser with no browser behind it will try it and lose a step finding out.
     const unusable = new Set<string>();
-    if ((process.env["BROWSER_CDP_URL"] ?? "").length === 0) unusable.add("browser");
+    // The browser stays offered: with no endpoint named the daemon launches
+    // an installed browser on first use, and with none installed the tool
+    // says so honestly instead of vanishing from the catalogue.
     if (!computerDriver.available().available) unusable.add("computer");
     if (ctx.session !== null && readNodes(ctx.session.store.read(ctx.session.identity.chainId, 1, 100_000)).length < 2) {
       unusable.add("run_on_node");

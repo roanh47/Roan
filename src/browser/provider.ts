@@ -71,6 +71,17 @@ export function browserAvailability(options: BrowserTargetOptions = {}): Browser
   return { available: true, url };
 }
 
+/**
+ * The daemon's endpoint resolver (the launcher): consulted only when neither
+ * an explicit url nor `BROWSER_CDP_URL` names an endpoint, so the owner's
+ * explicit endpoint always wins. Module-level because the tool is registered
+ * once at load, before the daemon knows its workspace.
+ */
+let endpointResolver: (() => Promise<string>) | null = null;
+export function setBrowserEndpointResolver(resolver: (() => Promise<string>) | null): void {
+  endpointResolver = resolver;
+}
+
 export interface OpenBrowserOptions extends BrowserTargetOptions {
   /** Per-call timeout in milliseconds. */
   readonly timeoutMs?: number;
@@ -93,10 +104,22 @@ export interface BrowserSession {
  */
 export async function openBrowserPage(options: OpenBrowserOptions = {}): Promise<BrowserSession> {
   const availability = browserAvailability(options);
-  if (!availability.available || availability.url === undefined) {
-    throw new Error(availability.reason ?? "browser: no CDP endpoint");
+  let url = availability.available ? availability.url : undefined;
+  if (url === undefined) {
+    // A named-but-unusable endpoint (non-loopback, malformed) is refused, not
+    // silently replaced by a launched browser.
+    const named = options.url ?? (options.env ?? process.env)[BROWSER_CDP_ENV];
+    if (typeof named === "string" && named.trim().length > 0) {
+      throw new Error(availability.reason ?? "browser: no CDP endpoint");
+    }
+    if (endpointResolver === null) {
+      throw new Error(availability.reason ?? "browser: no CDP endpoint");
+    }
+    url = await endpointResolver();
+    const check = browserAvailability({ url, env: {} });
+    if (!check.available) throw new Error(check.reason ?? "browser: no CDP endpoint");
   }
-  const client = await connect(availability.url, {
+  const client = await connect(url, {
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.connectTimeoutMs } : {}),
   });
