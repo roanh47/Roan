@@ -9,11 +9,11 @@ describe("TodoStore", () => {
     const first = store.add("  melk halen  ");
     const second = store.add("brood");
 
-    assert.deepEqual(first, { id: 1, text: "melk halen", done: false });
-    assert.deepEqual(second, { id: 2, text: "brood", done: false });
+    assert.deepEqual(first, { id: 1, text: "melk halen", done: false, doing: false });
+    assert.deepEqual(second, { id: 2, text: "brood", done: false, doing: false });
     assert.deepEqual(store.list(), [
-      { id: 1, text: "melk halen", done: false },
-      { id: 2, text: "brood", done: false },
+      { id: 1, text: "melk halen", done: false, doing: false },
+      { id: 2, text: "brood", done: false, doing: false },
     ]);
   });
 
@@ -48,7 +48,7 @@ describe("TodoStore", () => {
 
     assert.equal(first.done, true);
     assert.equal(second.done, true);
-    assert.deepEqual(store.list(), [{ id: item.id, text: "afwassen", done: true }]);
+    assert.deepEqual(store.list(), [{ id: item.id, text: "afwassen", done: true, doing: false }]);
   });
 
   it("throws on empty or whitespace-only text and names the input", () => {
@@ -92,7 +92,7 @@ describe("TodoStore", () => {
       );
     }
 
-    assert.deepEqual(store.list(), [{ id: item.id, text: "something", done: false }]);
+    assert.deepEqual(store.list(), [{ id: item.id, text: "something", done: false, doing: false }]);
   });
 
   it("returns a frozen copy that cannot modify the store", () => {
@@ -107,7 +107,7 @@ describe("TodoStore", () => {
 
     // ESM is strict mode: mutating the array or an item throws a TypeError.
     assert.throws(() => {
-      (snapshot as TodoItemMutable[]).push({ id: 99, text: "sneaky", done: false });
+      (snapshot as TodoItemMutable[]).push({ id: 99, text: "sneaky", done: false, doing: false });
     }, TypeError);
     assert.throws(() => {
       first.done = true;
@@ -117,7 +117,7 @@ describe("TodoStore", () => {
     }, TypeError);
 
     // And the store itself is unchanged.
-    assert.deepEqual(store.list(), [{ id: 1, text: "one", done: false }]);
+    assert.deepEqual(store.list(), [{ id: 1, text: "one", done: false, doing: false }]);
   });
 
   it("returns a new array every time", () => {
@@ -137,4 +137,5 @@ interface TodoItemMutable {
   id: number;
   text: string;
   done: boolean;
+  doing: boolean;
 }

@@ -8,6 +8,7 @@
  *
  * Ops:
  *   {op:"add",    id, text}   a new task; id is chosen by the writer
+ *   {op:"doing",  id}         a task is the one being worked on now
  *   {op:"done",   id}         a task is finished (idempotent)
  *   {op:"reopen", id}         a finished task goes back to open
  *   {op:"remove", id}         a task disappears; the id is never reused
@@ -22,6 +23,8 @@ export interface TodoEntry {
   readonly id: number;
   readonly text: string;
   readonly done: boolean;
+  /** The task being worked on now; done and reopen both clear it. */
+  readonly doing: boolean;
 }
 
 export interface TodoEventLike {
@@ -29,7 +32,7 @@ export interface TodoEventLike {
   readonly data: unknown;
 }
 
-const OPS: Record<string, true> = { add: true, done: true, reopen: true, remove: true, clear: true };
+const OPS: Record<string, true> = { add: true, doing: true, done: true, reopen: true, remove: true, clear: true };
 
 function isOp(value: unknown): value is string {
   return typeof value === "string" && OPS[value] === true;
@@ -62,7 +65,7 @@ export function todosFromEvents(events: readonly TodoEventLike[], session: strin
     if (op === "add") {
       const text = record["text"];
       if (typeof text !== "string" || text.trim().length === 0) continue;
-      items.set(id, { id, text: text.trim(), done: false });
+      items.set(id, { id, text: text.trim(), done: false, doing: false });
       continue;
     }
     if (op === "remove") {
@@ -71,7 +74,11 @@ export function todosFromEvents(events: readonly TodoEventLike[], session: strin
     }
     const existing = items.get(id);
     if (existing === undefined) continue;
-    items.set(id, { ...existing, done: op === "done" });
+    items.set(id, {
+      ...existing,
+      done: op === "done",
+      doing: op === "doing",
+    });
   }
   return [...items.values()];
 }

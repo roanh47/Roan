@@ -1672,7 +1672,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ ok: false, error: "the task list needs a conversation" });
           return;
         }
-        if (op !== "done" && op !== "reopen" && op !== "remove" && op !== "clear") {
+        if (op !== "doing" && op !== "done" && op !== "reopen" && op !== "remove" && op !== "clear") {
           reply({ ok: false, error: "unknown task-list change" });
           return;
         }

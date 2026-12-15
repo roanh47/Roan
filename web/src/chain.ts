@@ -1100,7 +1100,7 @@ export class ChainClient {
   }
 
   /** Ticks, reopens, removes or clears one task of a conversation. */
-  todoSet(session: string | null, op: "done" | "reopen" | "remove" | "clear", id?: number): Promise<unknown> {
+  todoSet(session: string | null, op: "doing" | "done" | "reopen" | "remove" | "clear", id?: number): Promise<unknown> {
     return this.request("todo_set", { session, op, ...(id === undefined ? {} : { id }) });
   }
 

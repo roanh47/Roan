@@ -9,6 +9,8 @@
 /** What the tools need from a list, in memory or backed by the chain. */
 export interface TodoList {
   add(text: string): TodoItem;
+  /** Mark a task as the one being worked on now. */
+  start(id: number): TodoItem;
   complete(id: number): TodoItem;
   remove(id: number): void;
   list(): readonly TodoItem[];
@@ -22,6 +24,8 @@ export interface TodoItem {
   text: string;
   /** True as soon as {@link TodoStore.complete} has seen this id. */
   done: boolean;
+  /** True while this is the task being worked on; done clears it. */
+  doing: boolean;
 }
 
 export class TodoStore implements TodoList {
@@ -38,7 +42,7 @@ export class TodoStore implements TodoList {
     }
 
     this.nextId += 1;
-    const item: TodoItem = { id: this.nextId, text: trimmed, done: false };
+    const item: TodoItem = { id: this.nextId, text: trimmed, done: false, doing: false };
     this.items.set(item.id, item);
     return { ...item };
   }
@@ -47,9 +51,17 @@ export class TodoStore implements TodoList {
    * Marks a task as done. Idempotent: an already completed task stays done
    * and does not throw. An unknown id does throw.
    */
+  start(id: number): TodoItem {
+    const item = this.require(id);
+    item.doing = true;
+    item.done = false;
+    return { ...item };
+  }
+
   complete(id: number): TodoItem {
     const item = this.require(id);
     item.done = true;
+    item.doing = false;
     return { ...item };
   }
 

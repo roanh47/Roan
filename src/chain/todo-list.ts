@@ -29,13 +29,19 @@ export class ChainTodoList implements TodoList {
     }
     const id = nextTodoId(this.options.events(), this.options.session);
     this.options.append({ session: this.options.session, op: "add", id, text: trimmed });
-    return { id, text: trimmed, done: false };
+    return { id, text: trimmed, done: false, doing: false };
+  }
+
+  start(id: number): TodoItem {
+    this.require(id);
+    this.options.append({ session: this.options.session, op: "doing", id });
+    return { id, text: this.find(id).text, done: false, doing: true };
   }
 
   complete(id: number): TodoItem {
     this.require(id);
     this.options.append({ session: this.options.session, op: "done", id });
-    return { id, text: this.find(id).text, done: true };
+    return { id, text: this.find(id).text, done: true, doing: false };
   }
 
   remove(id: number): void {
