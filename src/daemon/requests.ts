@@ -52,6 +52,7 @@ import { authorizeUrl, createPkce, createState, discover, exchangeCode, refreshT
 import { isAuxSlot, withAuxModel } from "./auxiliary.js";
 import { hooksStatus, trustHooks, untrustHooks } from "../hooks/trust.js";
 import { parseMcpConfig } from "./mcp-config.js";
+import { pluginReports } from "../plugins/index.js";
 import { McpRuntime } from "./mcp-runtime.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
@@ -673,6 +674,10 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }).catch(() => undefined);
         }
         reply({ ok: true });
+        return;
+      }
+      if (kind === "plugins_list") {
+        reply({ plugins: pluginReports() });
         return;
       }
       if (kind === "hooks_status") {
