@@ -60,7 +60,7 @@ export function ContextMeter({
     meter.percent !== null && Number.isFinite(meter.percent)
       ? Math.min(100, Math.max(0, meter.percent))
       : 0;
-  const tone = percent >= 90 ? "var(--danger, #c0392b)" : percent >= 70 ? "var(--warn, #b7791f)" : "var(--accent)";
+  const tone = percent >= 90 ? "var(--danger)" : percent >= 70 ? "var(--warn)" : "var(--accent-text)";
   return (
     <div
       className="contextmeter"

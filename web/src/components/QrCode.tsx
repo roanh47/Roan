@@ -39,8 +39,8 @@ export function QrCode({ text, label }: { text: string; label: string }): ReactE
       role="img"
       aria-label={label}
     >
-      <rect width={path.extent} height={path.extent} fill="#ffffff" />
-      <path d={path.d} fill="#000000" />
+      <rect width={path.extent} height={path.extent} fill="#eff1f5" />
+      <path d={path.d} fill="#4c4f69" />
     </svg>
   );
 }

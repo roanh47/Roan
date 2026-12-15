@@ -1,6 +1,5 @@
 package dev.roan
 
-import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import android.os.FileObserver
@@ -42,17 +41,22 @@ class MainActivity : TauriActivity() {
    * page (the webview is inset out of it), so it has to carry the app's own
    * background — in both themes, with icons that stay legible on it.
    *
-   * The theme travels in the synced config (`--theme` in the app is the same
-   * setting); `system` follows the device like the page's `prefers-color-scheme`
-   * does. A file observer keeps the window in step while a Settings screen
-   * changes it, without a second bridge from JavaScript.
+   * The Catppuccin flavour travels in the synced config; Mocha is the
+   * default and Latte the only light flavour. A file observer keeps the
+   * window in step while a Settings screen changes it, without a second
+   * bridge from JavaScript.
    */
   private fun applyShellTheme() {
     val theme = readThemeSetting()
-    val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-      Configuration.UI_MODE_NIGHT_YES
-    val light = theme == "light" || (theme == "system" && !night)
-    val background = if (light) Color.parseColor("#f5f6f8") else Color.parseColor("#0e1013")
+    val light = theme == "latte" || theme == "light"
+    val background = Color.parseColor(
+      when (theme) {
+        "latte", "light" -> "#eff1f5"
+        "frappe" -> "#303446"
+        "macchiato" -> "#24273a"
+        else -> "#1e1e2e"
+      },
+    )
     window.decorView.setBackgroundColor(background)
     window.decorView.findViewById<android.view.View>(android.R.id.content)?.setBackgroundColor(background)
     @Suppress("DEPRECATION")
@@ -64,10 +68,7 @@ class MainActivity : TauriActivity() {
       isAppearanceLightStatusBars = light
       isAppearanceLightNavigationBars = light
     }
-    // The page's "system" theme resolves to the same answer as the bars: the
-    // shell is the one that knows the device mode, and the WebView's own
-    // prefers-color-scheme does not always agree with it.
-    val value = if (light) "light" else "dark"
+    val value = if (light) "latte" else theme
     webViewRef?.evaluateJavascript(
       "document.documentElement.dataset.shellTheme='" + value + "';" +
         "window.dispatchEvent(new CustomEvent('roan-shell-theme',{detail:{theme:'" + value + "'}}));",
@@ -78,12 +79,12 @@ class MainActivity : TauriActivity() {
   /** The synced theme setting, read without a JSON dependency. */
   private fun readThemeSetting(): String {
     val config = File(filesDir, ".Roan/config.json")
-    if (!config.exists()) return "system"
+    if (!config.exists()) return "mocha"
     return try {
-      val match = Regex("\"theme\"\\s*:\\s*\"(dark|light|system)\"").find(config.readText().take(4096))
-      match?.groupValues?.get(1) ?: "system"
+      val match = Regex("\"theme\"\\s*:\\s*\"(latte|frappe|macchiato|mocha|dark|light|system)\"").find(config.readText().take(4096))
+      match?.groupValues?.get(1) ?: "mocha"
     } catch (error: Throwable) {
-      "system"
+      "mocha"
     }
   }
 

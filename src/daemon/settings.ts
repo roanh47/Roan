@@ -56,11 +56,17 @@ export interface AccessSettings {
 }
 
 /** What the user picked in the app. Never environment variables. */
-/** How the app looks: a setting, so it is the same on every device (rule 9). */
-export type ThemeSetting = "dark" | "light" | "system";
+/** Catppuccin is the only colour system; the flavour travels (rule 9). */
+export type ThemeSetting = "latte" | "frappe" | "macchiato" | "mocha";
 
 export function isThemeSetting(value: unknown): value is ThemeSetting {
-  return value === "dark" || value === "light" || value === "system";
+  return value === "latte" || value === "frappe" || value === "macchiato" || value === "mocha";
+}
+
+/** Old dark/light/system values migrate to the nearest Catppuccin flavour. */
+export function migrateThemeSetting(value: unknown): ThemeSetting {
+  if (isThemeSetting(value)) return value;
+  return value === "light" ? "latte" : "mocha";
 }
 
 /** How large the app's text is: a setting, so it is the same on every device. */
@@ -70,17 +76,28 @@ export function isFontSizeSetting(value: unknown): value is FontSizeSetting {
   return value === "small" || value === "normal" || value === "large" || value === "xlarge";
 }
 
-/** The accent colour family; green is the one the app shipped with. */
-export type AccentSetting = "green" | "blue" | "purple" | "orange" | "rose";
+/** All fourteen Catppuccin accents; pink on Mocha is the default look. */
+export type AccentSetting =
+  | "rosewater" | "flamingo" | "pink" | "mauve" | "red" | "maroon"
+  | "peach" | "yellow" | "green" | "teal" | "sky" | "sapphire"
+  | "blue" | "lavender";
+
+export const ACCENT_SETTINGS: readonly AccentSetting[] = [
+  "rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
+  "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender",
+];
 
 export function isAccentSetting(value: unknown): value is AccentSetting {
-  return (
-    value === "green" ||
-    value === "blue" ||
-    value === "purple" ||
-    value === "orange" ||
-    value === "rose"
-  );
+  return ACCENT_SETTINGS.some((accent) => accent === value);
+}
+
+/** Old five-accent values migrate to their nearest Catppuccin accent. */
+export function migrateAccentSetting(value: unknown): AccentSetting {
+  if (isAccentSetting(value)) return value;
+  if (value === "purple") return "mauve";
+  if (value === "orange") return "peach";
+  if (value === "rose") return "pink";
+  return "pink";
 }
 
 export interface Settings {
@@ -129,7 +146,7 @@ export interface Settings {
    * devices of the chain.
    */
   readonly deviceOnly: boolean;
-  /** dark, light, or follow the operating system. */
+  /** Catppuccin flavour; Mocha (darkest) is the default. */
   readonly theme: ThemeSetting;
   /** Text size in the app; synced like the theme (rule 9). */
   readonly fontSize: FontSizeSetting;
@@ -242,9 +259,9 @@ const DEFAULTS: Settings = {
   auxiliary: NO_AUXILIARY,
   roleModels: {},
   deviceOnly: false,
-  theme: "system",
+  theme: "mocha",
   fontSize: "normal",
-  accent: "green",
+  accent: "pink",
   computerGrants: {},
   notifications: true,
   notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
@@ -327,9 +344,9 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       auxiliary: parseAuxiliary(parsed["auxiliary"]),
       roleModels: parseRoleModels(parsed["roleModels"]),
       deviceOnly: parsed["deviceOnly"] === true,
-      theme: isThemeSetting(parsed["theme"]) ? parsed["theme"] : DEFAULTS.theme,
+      theme: migrateThemeSetting(parsed["theme"]),
       fontSize: isFontSizeSetting(parsed["fontSize"]) ? parsed["fontSize"] : DEFAULTS.fontSize,
-      accent: isAccentSetting(parsed["accent"]) ? parsed["accent"] : DEFAULTS.accent,
+      accent: migrateAccentSetting(parsed["accent"]),
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
       notifications: parsed["notifications"] !== false,
       notificationPrefs: parseNotificationPrefs(parsed["notificationPrefs"]),

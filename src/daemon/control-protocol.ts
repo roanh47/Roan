@@ -105,9 +105,9 @@ export interface DaemonState {
   /** The synced first-run setup guide dismissal. */
   readonly setupGuideDismissed?: boolean;
   /** How the app should look: dark, light or system. */
-  readonly theme?: "dark" | "light" | "system";
+  readonly theme?: "latte" | "frappe" | "macchiato" | "mocha";
   readonly fontSize?: "small" | "normal" | "large" | "xlarge";
-  readonly accent?: "green" | "blue" | "purple" | "orange" | "rose";
+  readonly accent?: "rosewater" | "flamingo" | "pink" | "mauve" | "red" | "maroon" | "peach" | "yellow" | "green" | "teal" | "sky" | "sapphire" | "blue" | "lavender";
   /** Permission preset: ask / accept-edits / open (default). */
   readonly permissionMode?: "ask" | "accept-edits" | "open";
   /** Keybinding overrides (action → chord); synced settings. */

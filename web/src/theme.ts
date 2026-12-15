@@ -14,37 +14,24 @@
  */
 
 /**
- * The light side of the palette. `web/src/styles.css` holds the same values
- * under `:root[data-theme="light"]`; both change together, like the dark set.
+ * The default look is Catppuccin Mocha with the pink accent; the full
+ * four-flavour palette lives in catppuccin.ts and applyAppearance writes
+ * these semantic variables live. This frozen copy is the pre-boot
+ * default components may read before the first state frame.
  */
-export const lightColors = Object.freeze({
-  bg: "#f5f6f8",
-  surface: "#ffffff",
-  surface2: "#eef1f5",
-  line: "#d5dbe4",
-  lineSoft: "#e4e8ee",
-  fg: "#14171c",
-  muted: "#59616c",
-  faint: "#7b848f",
-  accent: "#147553",
-  accentInk: "#ffffff",
-  danger: "#b42318",
-  warn: "#8a5a00",
-} as const);
-
 export const colors = Object.freeze({
-  bg: "#0b0c0f",
-  surface: "#13161b",
-  surface2: "#0e1014",
-  line: "#262b33",
-  lineSoft: "#1c2026",
-  fg: "#e9edf1",
-  muted: "#9aa4af",
-  faint: "#838d98",
-  accent: "#8fd6b4",
-  accentInk: "#08211a",
-  danger: "#ff8f8f",
-  warn: "#f0c674",
+  bg: "#1e1e2e",
+  surface: "#181825",
+  surface2: "#313244",
+  line: "#585b70",
+  lineSoft: "#45475a",
+  fg: "#cdd6f4",
+  muted: "#bac2de",
+  faint: "#a6adc8",
+  accent: "#f5c2e7",
+  accentInk: "#11111b",
+  danger: "#f38ba8",
+  warn: "#f9e2af",
 } as const);
 
 export const space = Object.freeze({

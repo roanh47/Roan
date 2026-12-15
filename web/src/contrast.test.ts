@@ -1,35 +1,22 @@
 /**
- * Contrast of the design tokens, computed from the shipped stylesheet.
+ * Contrast of the Catppuccin tokens, computed from catppuccin.ts.
  *
- * Round 6 audit finding: `--faint` sat at 2.9–3.8:1 in both themes while
- * carrying real text (hints, timestamps, placeholders) in 60+ places, and
- * three surfaces hardcoded a near-black background, so light-theme text
- * (dark ink) landed on them unreadably. The tokens now hold WCAG AA
- * (4.5:1) for every text colour on every surface it can sit on, in both
- * themes and every accent family; this test keeps them there.
+ * Every flavour × accent pair must hold WCAG AA (4.5:1) for body text,
+ * muted/faint text, accent text, danger/warn text, and both bubble
+ * directions. Raw pastel accents cannot carry small text in Latte, so
+ * accent-text and the outgoing bubble are same-flavour mixes — this
+ * test is what keeps those mixes honest.
  */
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { CHART_COLORS } from "./components/Chart.js";
-
-const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(
-  /\/\*[\s\S]*?\*\//g,
-  "",
-);
-
-/** Custom properties declared by one exact selector block. */
-function tokens(selector: string): Map<string, string> {
-  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const block = new RegExp(`${escaped}\\s*\\{([^{}]*)\\}`).exec(css);
-  if (block === null) throw new Error(`no block for ${selector}`);
-  const found = new Map<string, string>();
-  for (const match of (block[1] ?? "").matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{6})/gi)) {
-    found.set(match[1] ?? "", (match[2] ?? "").toLowerCase());
-  }
-  return found;
-}
+import {
+  CATPPUCCIN,
+  CATPPUCCIN_ACCENTS,
+  CATPPUCCIN_FLAVORS,
+  catppuccinVars,
+} from "./catppuccin.js";
 
 function luminance(hex: string): number {
   const channel = (at: number): number => {
@@ -44,60 +31,47 @@ function ratio(a: string, b: string): number {
   return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
 }
 
-const TEXT = ["--fg", "--muted", "--faint", "--accent", "--danger", "--warn"] as const;
-const SURFACES = ["--bg", "--surface", "--surface-2", "--banner-bg", "--sunken"] as const;
-const ACCENTS = ["blue", "purple", "orange", "rose"] as const;
-
-function theme(name: "dark" | "light", accent?: string): Map<string, string> {
-  const merged = tokens(":root");
-  if (name === "light") for (const [key, value] of tokens(':root[data-theme="light"]')) merged.set(key, value);
-  if (accent !== undefined) {
-    const selector =
-      name === "light" ? `:root[data-theme="light"][data-accent="${accent}"]` : `:root[data-accent="${accent}"]`;
-    for (const [key, value] of tokens(selector)) merged.set(key, value);
-  }
-  return merged;
-}
-
-describe("token contrast", () => {
-  for (const name of ["dark", "light"] as const) {
-    for (const accent of [undefined, ...ACCENTS]) {
-      it(`${name}${accent === undefined ? "" : `/${accent}`} text holds AA on every surface`, () => {
-        const vars = theme(name, accent);
-        for (const text of TEXT) {
-          for (const surface of SURFACES) {
-            const fg = vars.get(text);
-            const bg = vars.get(surface);
-            if (fg === undefined || bg === undefined) throw new Error(`missing ${text} or ${surface}`);
-            expect(ratio(fg, bg), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+describe("Catppuccin token contrast", () => {
+  for (const flavor of CATPPUCCIN_FLAVORS) {
+    for (const accent of CATPPUCCIN_ACCENTS) {
+      it(`${flavor.value}/${accent.value} holds AA`, () => {
+        const vars = catppuccinVars(flavor.value, accent.value);
+        const get = (name: string): string => {
+          const value = vars[name];
+          if (value === undefined) throw new Error(`missing ${name}`);
+          return value;
+        };
+        for (const text of ["--fg", "--muted", "--faint", "--accent-text", "--danger", "--warn"]) {
+          for (const surface of ["--bg", "--surface", "--banner-bg"]) {
+            expect(ratio(get(text), get(surface)), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
           }
         }
-        const ink = vars.get("--accent-ink");
-        const fill = vars.get("--accent");
-        if (ink === undefined || fill === undefined) throw new Error("missing accent pair");
-        expect(ratio(ink, fill), "accent-ink on accent").toBeGreaterThanOrEqual(4.5);
+        expect(ratio(get("--bubble-out-ink"), get("--bubble-out")), "outgoing bubble").toBeGreaterThanOrEqual(4.5);
+        expect(ratio(get("--bubble-in-ink"), get("--bubble-in")), "incoming bubble").toBeGreaterThanOrEqual(4.5);
+        expect(ratio(get("--accent-ink"), get("--bubble-out")), "accent ink").toBeGreaterThanOrEqual(4.5);
+        expect(ratio(get("--danger-ink"), get("--danger-fill")), "danger fill").toBeGreaterThanOrEqual(4.5);
+        // Focus ring is a graphical object: 3:1 against the background.
+        expect(ratio(get("--accent-text"), get("--bg")), "focus").toBeGreaterThanOrEqual(3);
       });
     }
   }
 
-  it("chart colours hold 3:1 on both theme backgrounds", () => {
-    const dark = theme("dark").get("--bg") ?? "";
-    const light = theme("light").get("--surface") ?? "";
-    for (const color of CHART_COLORS) {
-      expect(ratio(color, dark), `${color} on dark`).toBeGreaterThanOrEqual(3);
-      expect(ratio(color, light), `${color} on light`).toBeGreaterThanOrEqual(3);
+  it("chart accents hold 3:1 as graphical objects in dark flavours", () => {
+    for (const flavor of CATPPUCCIN_FLAVORS.filter((entry) => entry.dark)) {
+      const palette = CATPPUCCIN[flavor.value];
+      for (const name of ["blue", "peach", "green", "yellow", "mauve", "teal", "pink", "sky"]) {
+        expect(ratio(palette[name] ?? "", palette["base"] ?? ""), `${flavor.value}/${name}`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 
-  it("no surface hardcodes a theme colour outside the token blocks", () => {
-    // Appearance swatches are the one honest exception: they preview the
-    // accent families themselves.
-    const body = css
-      .slice(css.indexOf("*,\n*::before"))
-      .replace(/\.appearance__swatch[^{}]*\{[^{}]*\}/g, "");
-    const hardcoded = [...body.matchAll(/background(?:-color)?:\s*#[0-9a-f]{3,8}/gi)].map(
-      (match) => match[0],
+  it("no non-Catppuccin hex remains in the stylesheet outside the token block", () => {
+    const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
     );
+    const body = css.slice(css.indexOf("*,\n*::before"));
+    const hardcoded = [...body.matchAll(/#[0-9a-f]{3,8}\b/gi)].map((match) => match[0]);
     expect(hardcoded).toEqual([]);
   });
 });

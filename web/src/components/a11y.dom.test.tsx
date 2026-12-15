@@ -86,13 +86,14 @@ describe("repeated list buttons", () => {
   it("Appearance theme choices have distinct accessible names", async () => {
     const client = { request: () => Promise.resolve({ ok: true }) } as unknown as ChainClient;
     await act(async () => {
-      root.render(<AppearancePage client={client} current="dark" fontSize="normal" accent="green" />);
+      root.render(<AppearancePage client={client} current="mocha" fontSize="normal" accent="pink" />);
     });
     const names = [...container.querySelectorAll("button")].map(
       (button) => button.getAttribute("aria-label") ?? button.textContent.trim(),
     );
-    expect(names).toContain("Use system theme");
-    expect(names).toContain("Use light theme");
+    expect(names).toContain("Use Catppuccin Mocha flavour");
+    expect(names).toContain("Use Catppuccin Latte flavour");
+    expect(names).toContain("Use Catppuccin Pink accent");
     expect(new Set(names).size).toBe(names.length);
   });
 });

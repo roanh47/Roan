@@ -196,13 +196,13 @@ function renderMessage(text: string): string {
 const STYLE = `
 :root {
   color-scheme: light;
-  --bg: #f7f8f7;
-  --paper: #ffffff;
-  --ink: #16191c;
-  --muted: #5c666b;
-  --line: #e2e6e4;
-  --accent: #17775a;
-  --code-bg: #f1f4f2;
+  --bg: #eff1f5;
+  --paper: #e6e9ef;
+  --ink: #4c4f69;
+  --muted: #5c5f77;
+  --line: #ccd0da;
+  --accent: #8839ef;
+  --code-bg: #dce0e8;
 }
 * { box-sizing: border-box; }
 body {
@@ -252,7 +252,7 @@ footer {
   font-size: .875rem;
 }
 @media print {
-  body { background: #fff; }
+  body { background: #eff1f5; }
   .turn { break-inside: avoid; }
 }
 `.trim();

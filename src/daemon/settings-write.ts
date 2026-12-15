@@ -188,7 +188,7 @@ function parsePatch(input: unknown): SettingsPatch {
       continue;
     }
     if (key === "theme") {
-      if (!isThemeSetting(value)) throw new Error("theme must be dark, light or system");
+      if (!isThemeSetting(value)) throw new Error("theme must be a Catppuccin flavour (latte, frappe, macchiato or mocha)");
       patch.theme = value;
       continue;
     }
@@ -198,7 +198,7 @@ function parsePatch(input: unknown): SettingsPatch {
       continue;
     }
     if (key === "accent") {
-      if (!isAccentSetting(value)) throw new Error("accent must be green, blue, purple, orange or rose");
+      if (!isAccentSetting(value)) throw new Error("accent must be a Catppuccin accent (rosewater, flamingo, pink, mauve, red, maroon, peach, yellow, green, teal, sky, sapphire, blue or lavender)");
       patch.accent = value;
       continue;
     }

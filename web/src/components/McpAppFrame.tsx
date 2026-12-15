@@ -174,7 +174,7 @@ export function McpAppFrame({
           height,
           border: "1px solid var(--line-soft)",
           borderRadius: 12,
-          background: "#fff",
+          background: "var(--surface)",
         }}
       />
       <figcaption style={{ color: "var(--faint)", fontSize: "calc(12px * var(--font-scale))" }}>

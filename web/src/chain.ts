@@ -1,10 +1,10 @@
-import { isAccentSetting, isFontSizeSetting } from "./appearance.js";
-import type { AccentSetting, FontSizeSetting } from "./appearance.js";
+import { isFontSizeSetting, migrateAccent, migrateFlavor } from "./appearance.js";
+import type { AccentSetting, FontSizeSetting, ThemeSetting } from "./appearance.js";
 import { parseKeybindings, type KeybindingOverrides } from "../../src/keybindings.js";
 
 export type { KeybindingOverrides };
 
-export type { AccentSetting, FontSizeSetting };
+export type { AccentSetting, FontSizeSetting, ThemeSetting };
 
 /** How hard the model is asked to think before answering; saved in the config. */
 export type EffortLevel = "low" | "normal" | "high";
@@ -106,7 +106,7 @@ export interface DaemonStateFrame {
     provider?: string;
     modelConfigured?: boolean;
     setupGuideDismissed?: boolean;
-    theme?: "dark" | "light" | "system";
+    theme?: ThemeSetting;
     fontSize?: FontSizeSetting;
     accent?: AccentSetting;
     permissionMode?: "ask" | "accept-edits" | "open";
@@ -294,8 +294,8 @@ export interface ChainSnapshot {
    * instead of "daemon not answering". Null for an ordinary disconnect.
    */
   connectionIssue: "auth" | null;
-  /** How the app looks: dark, light or system. */
-  theme: "dark" | "light" | "system";
+  /** Catppuccin flavour; Mocha is the default. */
+  theme: ThemeSetting;
   /** Text size and accent colour, synced like the theme. */
   fontSize: FontSizeSetting;
   accent: AccentSetting;
@@ -792,10 +792,11 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const modelConfigured = typeof data.modelConfigured === "boolean" ? data.modelConfigured : undefined;
     const setupGuideDismissed =
       typeof data.setupGuideDismissed === "boolean" ? data.setupGuideDismissed : undefined;
-    const theme =
-      data.theme === "dark" || data.theme === "light" || data.theme === "system" ? data.theme : undefined;
+    // Old daemons may still send dark/light/system and the five old
+    // accents; migrate them into Catppuccin instead of dropping them.
+    const theme = data.theme === undefined ? undefined : migrateFlavor(data.theme);
     const fontSize = isFontSizeSetting(data.fontSize) ? data.fontSize : undefined;
-    const accent = isAccentSetting(data.accent) ? data.accent : undefined;
+    const accent = data.accent === undefined ? undefined : migrateAccent(data.accent);
     const permissionMode =
       data.permissionMode === "ask" || data.permissionMode === "accept-edits" || data.permissionMode === "open"
         ? data.permissionMode
@@ -1084,9 +1085,9 @@ export class ChainClient {
       notify: null,
       queued: null,
       stream: null,
-      theme: "system",
+      theme: "mocha",
       fontSize: "normal",
-      accent: "green",
+      accent: "pink",
       permissionMode: "open",
       keybindings: {},
       setupGuideDismissed: false,

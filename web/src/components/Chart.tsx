@@ -4,8 +4,8 @@ import type { ReactElement } from "react";
 import { formatNumber, type ChartSpec } from "../../../src/charts/spec.js";
 
 /**
- * Colours hold 3:1 against both the dark and the light background
- * (graphical-object contrast); the table below carries the numbers.
+ * Catppuccin accent colours following the chosen flavour;
+ * the table below carries the numbers.
  *
  * A chart spec drawn as hand-rolled SVG — bar, line or pie, no chart library
  * and no dependency. The numbers are also a real table under the drawing, so
@@ -14,14 +14,14 @@ import { formatNumber, type ChartSpec } from "../../../src/charts/spec.js";
  */
 
 export const CHART_COLORS = [
-  "#4f8ff7",
-  "#e36649",
-  "#36a26c",
-  "#ad8937",
-  "#9b6ff7",
-  "#3794ad",
-  "#f74fa0",
-  "#839531",
+  "var(--ctp-blue)",
+  "var(--ctp-peach)",
+  "var(--ctp-green)",
+  "var(--ctp-yellow)",
+  "var(--ctp-mauve)",
+  "var(--ctp-teal)",
+  "var(--ctp-pink)",
+  "var(--ctp-sky)",
 ] as const;
 
 const WIDTH = 560;

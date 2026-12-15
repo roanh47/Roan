@@ -55,7 +55,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["plugins", "Plugins", "what loaded on this device, and what failed", "plugin loaded failed extension"],
   ["workspace", "Workspace", "files shared across devices", "files folder shared documents"],
   ["git", "Git", "the workspace repository: changes, and a commit", "commit diff changes repository branch"],
-  ["appearance", "Appearance", "theme, text size and accent colour", "dark light theme font size text size accent color colour appearance"],
+  ["appearance", "Appearance", "Catppuccin flavour, accent and text size", "catppuccin latte frappe macchiato mocha dark light theme font size text size accent color colour appearance pink"],
   ["keyboard", "Keyboard", "global keybindings, the same on every device", "keyboard shortcut keybinding rebind hotkey ctrl cmd keys"],
   ["notifications", "Notifications", "what may interrupt you, and quiet hours", "notify alert quiet hours do not disturb turn finished job ended question approval"],
   ["doctor", "Doctor", "what this device and the chain look like", "diagnostics health check chain integrity peers version"],
@@ -90,8 +90,8 @@ export interface SettingsDeepItem {
 
 export const SETTINGS_DEEP_ITEMS: readonly SettingsDeepItem[] = [
   { page: "appearance", label: "Text size", hint: "in Appearance", keywords: "font size bigger smaller large text" },
-  { page: "appearance", label: "Accent colour", hint: "in Appearance", keywords: "accent color colour green blue purple orange rose" },
-  { page: "appearance", label: "Dark or light theme", hint: "in Appearance", keywords: "dark mode light mode theme system" },
+  { page: "appearance", label: "Accent colour", hint: "in Appearance", keywords: "accent color colour catppuccin pink mauve blue green peach lavender rosewater flamingo" },
+  { page: "appearance", label: "Catppuccin flavour", hint: "in Appearance", keywords: "catppuccin latte frappe macchiato mocha dark mode light mode theme" },
   { page: "notifications", label: "Quiet hours", hint: "in Notifications", keywords: "quiet do not disturb night silence schedule" },
   { page: "notifications", label: "Turn-finished notifications", hint: "in Notifications", keywords: "notify turn done finished alert" },
   { page: "notifications", label: "Approval notifications", hint: "in Notifications", keywords: "notify approval question waiting alert" },

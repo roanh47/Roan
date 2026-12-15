@@ -35,7 +35,7 @@ const listStyle: CSSProperties = {
   listStyle: "none", maxHeight: 280, overflowY: "auto",
   border: `1px solid ${cssVar("line")}`, borderRadius: radii.md,
   background: cssVar("surface"), color: cssVar("fg"), fontFamily: fonts.sans,
-  boxShadow: "0 12px 32px rgba(0, 0, 0, 0.4)",
+  boxShadow: "0 12px 32px color-mix(in srgb, var(--shadow) 40%, transparent)",
 };
 const rowStyle: CSSProperties = {
   display: "flex", alignItems: "baseline", gap: space.sm, width: "100%",

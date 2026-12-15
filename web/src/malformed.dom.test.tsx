@@ -52,8 +52,8 @@ function snapshotFrom(raw: string): ChainSnapshot {
   if (frame?.t !== "state") throw new Error("expected a state frame");
   const base: ChainSnapshot = {
     status: "open", chain: "c", node: "pc", peer: null, events: [], pending: [],
-    lastSeq: 0, error: null, connectionIssue: null, theme: "system",
-    fontSize: "normal", accent: "green", permissionMode: "open", keybindings: {},
+    lastSeq: 0, error: null, connectionIssue: null, theme: "mocha",
+    fontSize: "normal", accent: "pink", permissionMode: "open", keybindings: {},
     setupGuideDismissed: false, invite: null, inviteExpiresAt: null, invites: [],
     revokedNodes: [], selfRevoked: false, sessions: [], archivedSessions: [],
     activeSession: null, peers: [], nodes: [], ask: null, jobsFinished: null,

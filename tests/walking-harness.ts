@@ -125,7 +125,7 @@ export async function startWalkingDaemon(
       fallbackProvider: "",
       auxiliary: NO_AUXILIARY,
       deviceOnly: false,
-      theme: "system",
+      theme: "mocha",
       computerGrants: options.computerGrants ?? {},
       voice: DEFAULT_VOICE_SETTINGS,
       toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,

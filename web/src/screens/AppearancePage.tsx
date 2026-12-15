@@ -1,25 +1,24 @@
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import { ACCENTS, FONT_SIZES } from "../appearance.js";
-import type { AccentSetting, FontSizeSetting } from "../appearance.js";
+import { ACCENTS, FONT_SIZES, THEMES, applyAppearance } from "../appearance.js";
+import type { AccentSetting, FontSizeSetting, ThemeSetting } from "../appearance.js";
+import { CATPPUCCIN, catppuccinVars } from "../catppuccin.js";
 import type { ChainClient } from "../chain.js";
-
-type Theme = "dark" | "light" | "system";
 
 interface AppearanceReply {
   ok?: boolean;
-  theme?: Theme;
+  theme?: ThemeSetting;
   fontSize?: FontSizeSetting;
   accent?: AccentSetting;
   error?: string;
 }
 
 /**
- * How the app looks: theme, text size and accent colour. All three are
- * settings, so they travel with the chain — set them on the phone and the
- * PC follows. The daemon answers with the stored values and the state
- * frame carries them to every screen; the local state here only keeps the
- * pressed button honest while the answer is in flight.
+ * Catppuccin only: four flavours, fourteen accents, text size. All three
+ * are synced settings — set them on the phone and the PC follows. Picking
+ * previews live on the whole app immediately; the daemon answer (and the
+ * state frame behind it) is the stored truth, and a refused save rolls
+ * the preview back.
  */
 export function AppearancePage({
   client,
@@ -28,11 +27,11 @@ export function AppearancePage({
   accent,
 }: {
   client: ChainClient;
-  current: Theme;
+  current: ThemeSetting;
   fontSize: FontSizeSetting;
   accent: AccentSetting;
 }): ReactElement {
-  const [choice, setChoice] = useState<Theme>(current);
+  const [choice, setChoice] = useState<ThemeSetting>(current);
   const [size, setSize] = useState<FontSizeSetting>(fontSize);
   const [accentChoice, setAccentChoice] = useState<AccentSetting>(accent);
   const [status, setStatus] = useState<string | null>(null);
@@ -41,63 +40,131 @@ export function AppearancePage({
   useEffect(() => setSize(fontSize), [fontSize]);
   useEffect(() => setAccentChoice(accent), [accent]);
 
-  const save = (patch: { theme?: Theme; fontSize?: FontSizeSetting; accent?: AccentSetting }): void => {
+  const rollback = (): void => {
+    setChoice(current);
+    setSize(fontSize);
+    setAccentChoice(accent);
+    applyAppearance(document.documentElement, fontSize, accent, current);
+  };
+
+  const save = (patch: { theme?: ThemeSetting; fontSize?: FontSizeSetting; accent?: AccentSetting }): void => {
     setStatus(null);
+    // Live preview: the whole app wears the pick before the daemon answers.
+    applyAppearance(
+      document.documentElement,
+      patch.fontSize ?? size,
+      patch.accent ?? accentChoice,
+      patch.theme ?? choice,
+    );
     client
       .request<AppearanceReply>("appearance_set", patch)
       .then((reply) => {
         if (reply.ok === false) {
           setStatus(reply.error ?? "could not save the appearance");
-          setChoice(current);
-          setSize(fontSize);
-          setAccentChoice(accent);
+          rollback();
         }
       })
       .catch((cause: unknown) => {
         setStatus(cause instanceof Error ? cause.message : "could not save the appearance");
-        setChoice(current);
-        setSize(fontSize);
-        setAccentChoice(accent);
+        rollback();
       });
   };
 
-  const themes: readonly { value: Theme; label: string; hint: string }[] = [
-    { value: "system", label: "System", hint: "follow the operating system" },
-    { value: "dark", label: "Dark", hint: "the one this app shipped with" },
-    { value: "light", label: "Light", hint: "for daylight and projectors" },
-  ];
+  const previewVars = catppuccinVars(choice, accentChoice);
 
   return (
     <section className="panel">
       <header className="panel__head">
         <h2 className="panel__title">Appearance</h2>
       </header>
-      <p className="panel__sub">These choices travel with the chain: every device of yours looks the same.</p>
+      <p className="panel__sub">
+        Catppuccin only. These choices travel with the chain: every device of yours looks the same.
+      </p>
 
-      <h3 className="panel__subtitle">Theme</h3>
-      <ul className="panel__list">
-        {themes.map((option) => (
-          <li key={option.value} className="panel__item appearance__row">
-            <span className="panel__path">{option.label}</span>
-            <span className="panel__src">
-              {option.hint}
-              {choice === option.value ? " · selected" : ""}
-            </span>
+      <div
+        className="appearance__preview"
+        aria-label="Appearance preview"
+        style={{
+          background: previewVars["--bg"],
+          color: previewVars["--fg"],
+          borderColor: previewVars["--line-soft"],
+        }}
+      >
+        <span
+          className="appearance__preview-in"
+          style={{ background: previewVars["--bubble-in"], color: previewVars["--bubble-in-ink"] }}
+        >
+          Roan, in Catppuccin
+        </span>
+        <span
+          className="appearance__preview-out"
+          style={{ background: previewVars["--bubble-out"], color: previewVars["--bubble-out-ink"] }}
+        >
+          Mocha with pink, please
+        </span>
+      </div>
+
+      <h3 className="panel__subtitle">Catppuccin flavour</h3>
+      <div className="appearance__flavors" role="radiogroup" aria-label="Catppuccin flavour">
+        {THEMES.map((option) => {
+          const palette = CATPPUCCIN[option.value];
+          const selected = choice === option.value;
+          return (
             <button
+              key={option.value}
               type="button"
-              className="panel__secondary"
-              aria-label={`Use ${option.label.toLowerCase()} theme`}
-              disabled={choice === option.value}
+              role="radio"
+              aria-checked={selected}
+              aria-label={`Use Catppuccin ${option.label} flavour`}
+              className={selected ? "appearance__flavor appearance__flavor--selected" : "appearance__flavor"}
+              style={{ background: palette["base"], color: palette["text"], borderColor: palette["surface1"] }}
               onClick={() => {
                 setChoice(option.value);
                 save({ theme: option.value });
               }}
             >
-              Use
+              <span className="appearance__flavorname">{option.label}</span>
+              <span className="appearance__flavorhint" style={{ color: palette["subtext1"] }}>
+                {option.hint}
+                {selected ? " · selected" : ""}
+              </span>
+              <span className="appearance__flavordots" aria-hidden="true">
+                {["pink", "mauve", "blue", "green", "peach"].map((name) => (
+                  <span key={name} style={{ background: palette[name] }} />
+                ))}
+              </span>
             </button>
-          </li>
-        ))}
-      </ul>
+          );
+        })}
+      </div>
+
+      <h3 className="panel__subtitle">Accent colour</h3>
+      <div className="appearance__accents" role="radiogroup" aria-label="Catppuccin accent colour">
+        {ACCENTS.map((option) => {
+          const selected = accentChoice === option.value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-label={`Use Catppuccin ${option.label} accent`}
+              className={selected ? "appearance__accent appearance__accent--selected" : "appearance__accent"}
+              onClick={() => {
+                setAccentChoice(option.value);
+                save({ accent: option.value });
+              }}
+            >
+              <span
+                className="appearance__swatch"
+                style={{ background: CATPPUCCIN[choice][option.value] }}
+                aria-hidden="true"
+              />
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
 
       <h3 className="panel__subtitle">Text size</h3>
       <ul className="panel__list">
@@ -123,32 +190,6 @@ export function AppearancePage({
           </li>
         ))}
       </ul>
-
-      <h3 className="panel__subtitle">Accent colour</h3>
-      <div className="appearance__accents" role="group" aria-label="Accent colour">
-        {ACCENTS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className={
-              accentChoice === option.value
-                ? "appearance__accent appearance__accent--selected"
-                : "appearance__accent"
-            }
-            aria-pressed={accentChoice === option.value}
-            onClick={() => {
-              setAccentChoice(option.value);
-              save({ accent: option.value });
-            }}
-          >
-            <span
-              className={`appearance__swatch appearance__swatch--${option.value}`}
-              aria-hidden="true"
-            />
-            {option.label}
-          </button>
-        ))}
-      </div>
       {status !== null ? <p className="panel__sub" role="status">{status}</p> : null}
     </section>
   );

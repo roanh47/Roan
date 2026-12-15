@@ -25,13 +25,13 @@ export interface CommandPaletteProps {
 
 const backdrop: CSSProperties = {
   position: "fixed", inset: 0, zIndex: 50, display: "flex", alignItems: "flex-start",
-  justifyContent: "center", padding: "12vh 16px 16px", background: "rgba(4, 6, 9, 0.62)",
+  justifyContent: "center", padding: "12vh 16px 16px", background: "color-mix(in srgb, var(--shadow) 62%, transparent)",
 };
 const panel: CSSProperties = {
   display: "flex", flexDirection: "column", gap: space.sm, width: "100%", maxWidth: 520,
   padding: space.md, border: `1px solid ${cssVar("line")}`, borderRadius: radii.md,
   background: cssVar("surface"), color: cssVar("fg"), fontFamily: fonts.sans,
-  boxShadow: "0 18px 48px rgba(0, 0, 0, 0.45)",
+  boxShadow: "0 18px 48px color-mix(in srgb, var(--shadow) 45%, transparent)",
 };
 const inputStyle: CSSProperties = {
   padding: `${space.sm}px ${space.md}px`, border: `1px solid ${cssVar("lineSoft")}`,

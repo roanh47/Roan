@@ -89,32 +89,32 @@ describe("access.fullDisk setting", () => {
 });
 
 describe("theme", () => {
-  it("defaults to system, saves a choice, and refuses a typo", async () => {
+  it("defaults to Mocha, saves a flavour, migrates old values, refuses a typo", async () => {
     const paths = pathsAt("theme");
-    assert.equal((await loadSettings(paths)).theme, "system");
+    assert.equal((await loadSettings(paths)).theme, "mocha");
 
-    const saved = await saveSettings(paths, { theme: "light" });
-    assert.equal(saved.theme, "light");
-    assert.equal((await loadSettings(paths)).theme, "light");
+    const saved = await saveSettings(paths, { theme: "latte" });
+    assert.equal(saved.theme, "latte");
+    assert.equal((await loadSettings(paths)).theme, "latte");
 
-    await assert.rejects(saveSettings(paths, { theme: "dunkel" }), /dark, light or system/);
+    await assert.rejects(saveSettings(paths, { theme: "dunkel" }), /Catppuccin flavour/);
     // A hand-edited bad value falls back instead of reaching the app.
     const raw = JSON.parse(readFileSync(paths.configFile, "utf8")) as Record<string, unknown>;
-    raw["theme"] = "neon";
+    raw["theme"] = "light";
     writeFileSync(paths.configFile, JSON.stringify(raw), "utf8");
-    assert.equal((await loadSettings(paths)).theme, "system");
+    assert.equal((await loadSettings(paths)).theme, "latte");
     // The type is exported so the daemon and the settings writer agree.
-    const agreed: ThemeSetting = "system";
-    assert.equal(agreed, "system");
+    const agreed: ThemeSetting = "mocha";
+    assert.equal(agreed, "mocha");
   });
 });
 
 describe("appearance: text size and accent", () => {
-  it("default to normal text and the green accent, and round-trip", async () => {
+  it("default to normal text and the pink accent, and round-trip", async () => {
     const paths = pathsAt("appearance");
     const before = await loadSettings(paths);
     assert.equal(before.fontSize, "normal");
-    assert.equal(before.accent, "green");
+    assert.equal(before.accent, "pink");
 
     const saved = await saveSettings(paths, { fontSize: "large", accent: "blue" });
     assert.equal(saved.fontSize, "large");
@@ -126,11 +126,11 @@ describe("appearance: text size and accent", () => {
   it("refuses values outside the closed sets, and a hand-edited config falls back", async () => {
     const paths = pathsAt("appearance-bad");
     await assert.rejects(saveSettings(paths, { fontSize: "huge" }), /small, normal, large or xlarge/);
-    await assert.rejects(saveSettings(paths, { accent: "neon" }), /green, blue, purple, orange or rose/);
+    await assert.rejects(saveSettings(paths, { accent: "neon" }), /Catppuccin accent/);
     writeFileSync(paths.configFile, JSON.stringify({ fontSize: 42, accent: null }));
     const settings = await loadSettings(paths);
     assert.equal(settings.fontSize, "normal");
-    assert.equal(settings.accent, "green");
+    assert.equal(settings.accent, "pink");
   });
 });
 
