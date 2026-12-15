@@ -25,6 +25,12 @@ export interface RetryOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Jitter source in `[0, 1)`. Defaults to `Math.random`. */
   random?: () => number;
+  /**
+   * Last word before a retry is spent: return `false` to surface the failure
+   * now (the answer already streamed, the owner stopped the turn). Checked
+   * only for failures that are retryable in the first place.
+   */
+  shouldRetry?: (error: unknown) => boolean;
 }
 
 /** Spray added on top of the exponential step, as a fraction of it. */
@@ -42,6 +48,54 @@ const DEFAULT_MAX_DELAY_MS = 20000;
 export function isRetryableStatus(status: number): boolean {
   if (!Number.isFinite(status)) return false;
   return status === 429 || (status >= 500 && status <= 599);
+}
+
+/** Words that mean "out of quota", not "slow down" — retrying cannot help. */
+const QUOTA_WORDS =
+  /insufficient[_ ]quota|quota (?:exceeded|exhausted|reached)|exceeded your current quota|out of (?:credits?|quota)|billing|credit balance|payment required|usage limit (?:reached|exceeded)/i;
+
+/**
+ * True when a failure is an exhausted quota rather than a brief rate limit:
+ * a 402, or a 429/403 whose body says the quota or credit is gone (OpenAI
+ * spells it `insufficient_quota`, Anthropic mentions the credit balance).
+ */
+export function isQuotaExhausted(status: number, detail: string): boolean {
+  if (status === 402) return true;
+  if (status !== 429 && status !== 403) return false;
+  return QUOTA_WORDS.test(detail);
+}
+
+function retryAfterWords(retryAfterMs: number | undefined): string {
+  if (retryAfterMs === undefined) return "";
+  const seconds = Math.ceil(retryAfterMs / 1000);
+  return seconds <= 1 ? "retry after 1 second" : `retry after ${String(seconds)} seconds`;
+}
+
+/**
+ * The error an adapter throws for a non-2xx answer: status, the provider's
+ * own words, and — for limits — what kind of limit it is and how long the
+ * server asked us to wait. `detail` must already be scrubbed of any key.
+ */
+export function providerFailure(
+  provider: string,
+  status: number,
+  detail: string,
+  headers: { get(name: string): string | null },
+): ProviderError {
+  const retryAfterMs = parseRetryAfter(headers.get("retry-after"));
+  const quotaExhausted = isQuotaExhausted(status, detail);
+  const base = `${provider} ${String(status)}: ${detail}`;
+  let message = base;
+  if (quotaExhausted) {
+    message = `${provider} quota/limit reached (${String(status)}): ${detail} — retrying will not help until the quota resets or credit is added`;
+  } else if (status === 429) {
+    const wait = retryAfterWords(retryAfterMs);
+    message = `${provider} rate limit reached (429): ${detail}${wait === "" ? "" : ` — ${wait}`}`;
+  }
+  return new ProviderError(provider, message, status, {
+    retryAfterMs: retryAfterMs ?? null,
+    quotaExhausted,
+  });
 }
 
 /**
@@ -138,6 +192,7 @@ export async function withRetry<T>(
       lastValue = undefined;
 
       if (!isRetryableError(error)) throw error;
+      if (opts.shouldRetry !== undefined && !opts.shouldRetry(error)) throw error;
       lastError = error;
 
       if (attempt >= maxAttempts) throw error;
@@ -170,7 +225,18 @@ async function waitBefore(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const delay = computeDelay(attempt, retryAfterMs, opts);
-  await sleep(delay);
+  if (signal === undefined) {
+    await sleep(delay);
+    return;
+  }
+  // A long Retry-After must not park a turn the owner already stopped.
+  await Promise.race([
+    sleep(delay),
+    new Promise<never>((_resolve, reject) => {
+      if (signal.aborted) reject(abortReason(signal));
+      else signal.addEventListener("abort", () => reject(abortReason(signal)), { once: true });
+    }),
+  ]);
   throwIfAborted(signal);
 }
 
@@ -197,6 +263,7 @@ function abortReason(signal: AbortSignal): unknown {
 
 function isRetryableError(error: unknown): boolean {
   if (error instanceof ProviderError) {
+    if (error.quotaExhausted) return false;
     return error.status !== null && isRetryableStatus(error.status);
   }
   return isNetworkError(error);

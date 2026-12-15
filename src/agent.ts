@@ -7,8 +7,7 @@ import { sessionTotal, type TokenUsage } from "./usage.js";
 import { toToolSpecs } from "./tools.js";
 import { compressForOverflow, isContextOverflow } from "./context/overflow.js";
 import { clearOldToolResults } from "./context/tool-clearing.js";
-import { ProviderError } from "./providers/adapter.js";
-import { computeDelay, isRetryableStatus } from "./providers/retry.js";
+import { withRetry } from "./providers/retry.js";
 import type {
   AgentEvent,
   ChatMessage,
@@ -460,20 +459,16 @@ export class Agent {
    * the answer was shown, so a retry cannot print the same words twice.
    */
   private async withPatience<T>(request: () => Promise<T>, streamed: () => boolean): Promise<T> {
-    const attempts = this.opts.retryAttempts ?? DEFAULT_RETRY_ATTEMPTS;
-    const sleep = this.opts.retrySleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await request();
-      } catch (err) {
-        const transient =
-          err instanceof TypeError ||
-          (err instanceof ProviderError && err.status !== null && isRetryableStatus(err.status));
-        if (!transient || attempt >= attempts || streamed() || this.aborted()) throw err;
-        await sleep(computeDelay(attempt, undefined));
-        if (this.aborted()) throw err;
-      }
-    }
+    return withRetry(request, {
+      maxAttempts: this.opts.retryAttempts ?? DEFAULT_RETRY_ATTEMPTS,
+      // A server-supplied Retry-After is honoured as sent, up to five
+      // minutes; past that the turn would look dead, so the failure surfaces
+      // with the wait named in its message instead.
+      maxDelayMs: 300_000,
+      ...(this.opts.signal !== undefined ? { signal: this.opts.signal } : {}),
+      ...(this.opts.retrySleep !== undefined ? { sleep: this.opts.retrySleep } : {}),
+      shouldRetry: () => !streamed() && !this.aborted(),
+    });
   }
 
   /** The interrupt gate's one test, in a method so no earlier check narrows it. */

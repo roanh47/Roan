@@ -10,6 +10,7 @@ import { ProviderError } from "./adapter.js";
 import type { AdapterConfig, ChatAdapter, ChatOptions, ChatResponse, Usage } from "./adapter.js";
 import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
 import { parseImageUrl } from "./image-part.js";
+import { providerFailure } from "./retry.js";
 import { effortParams } from "./effort.js";
 
 /** Header value the Messages API requires. */
@@ -278,7 +279,7 @@ export function createAnthropicAdapter(cfg: AdapterConfig): ChatAdapter {
       if (!res.ok) {
         const raw = await res.text().catch(() => "");
         const detail = redact(raw.slice(0, 400), cfg.apiKey) || res.statusText;
-        throw new ProviderError("anthropic", `anthropic ${res.status}: ${detail}`, res.status);
+        throw providerFailure("anthropic", res.status, detail, res.headers);
       }
       if (!res.body) {
         throw new ProviderError("anthropic", "anthropic returned an empty response body", null);

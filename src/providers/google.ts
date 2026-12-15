@@ -21,6 +21,7 @@ import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
 import { effortParams } from "./effort.js";
 import { parseImageUrl } from "./image-part.js";
 import { findModel } from "./lookup.js";
+import { providerFailure } from "./retry.js";
 
 /* ------------------------------------------------------------------ */
 /* Wire shapes: only the fields this adapter reads or writes.          */
@@ -405,7 +406,7 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
       if (!res.ok) {
         const raw = await res.text().catch(() => "");
         const detail = scrub(raw, cfg.apiKey).slice(0, 400) || res.statusText;
-        throw new ProviderError("google", `google ${res.status}: ${detail}`, res.status);
+        throw providerFailure("google", res.status, detail, res.headers);
       }
       if (res.body === null) {
         throw new ProviderError("google", "google returned an empty body", res.status);

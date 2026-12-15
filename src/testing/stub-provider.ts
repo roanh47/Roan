@@ -73,6 +73,8 @@ export interface StubHttpError {
   readonly body: string;
   /** Content type; defaults to `application/json`. */
   readonly contentType?: string;
+  /** Extra response headers, e.g. `retry-after` on a scripted 429. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -363,11 +365,12 @@ export async function createStubProvider(
     }
 
     if (scripted.error !== undefined) {
-      const { status, body: text, contentType } = scripted.error;
+      const { status, body: text, contentType, headers } = scripted.error;
       res.writeHead(status, {
         "content-type": contentType ?? "application/json; charset=utf-8",
         "content-length": String(Buffer.byteLength(text)),
         connection: "close",
+        ...(headers ?? {}),
       });
       res.end(text);
       return;
