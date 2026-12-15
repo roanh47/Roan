@@ -4,7 +4,11 @@ import { type AgentContext, type DaemonContext } from "./context.js";
 import { loadSettings } from "./settings.js";
 import { sendDeviceRequest } from "./peers.js";
 import { createDeviceTool } from "../tools/device-tools.js";
-import { createToolSearchTool } from "../tools/tool-search.js";
+import {
+  bindSurface,
+  createDeferredSurface,
+  createToolSearchTool,
+} from "../tools/tool-search.js";
 import { readNodes } from "../chain/nodes.js";
 import { runTurn } from "./turn-runner.js";
 import { createChartTool, createGenerationTool, createGithubTools, createResearchTool, createWebhookTool } from "./integration-tools.js";
@@ -308,7 +312,15 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   const withToolSearch = (
     tools: readonly Tool[],
     guard: (tool: Tool, ask: boolean) => Tool,
-  ): readonly Tool[] => [...tools, guard(createToolSearchTool(() => tools), false)];
+  ): readonly Tool[] => {
+    // Past the defer threshold the search tool is also the loader: deferred
+    // tools travel as name + summary until the model loads their schema.
+    // The guarded copy is bound to the surface so the agent loop finds the
+    // same surface the guard wrapped, instead of building an unguarded one.
+    const surface = createDeferredSurface(tools);
+    if (!surface.active) return [...tools, guard(createToolSearchTool(() => tools), false)];
+    return [...tools, bindSurface(guard(surface.tool, false), surface)];
+  };
 
   /**
    * The tools for one turn. The chain decides what exists: rules turn tools

@@ -273,7 +273,17 @@ evidence until this branch merges and is re-audited:
   components deleted (S43 partial, A02), README stale claims corrected.
 - Still unverified: live model, real phone, Windows/macOS, real Tailscale
   peers, real browser CDP, desktop notifications/deep links/autostart,
-  TTS/dictation, deferred tool schemas, Diff component mounting.
+  TTS/dictation, Diff component mounting.
+
+### 1.7 Round 2 batch C on `muse-r2-c` (2026-12-15, not yet merged)
+
+- Deferred tool schemas (T43): past 20 tools only the core set carries a
+  full schema; the rest travel as name + summary and the model loads one
+  through `tool_search {"load": [...]}` before calling it (an unloaded call
+  is refused with that instruction). At or below 20 tools nothing changes.
+  Proof: `src/tools/tool-search.test.ts`, `src/tools/deferred-turn.test.ts`
+  (stub-model turn: load, then call). A real provider accepting a
+  parameter-less stub spec is still unverified.
 
 ## 2. Superseded documents
 

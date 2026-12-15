@@ -7,10 +7,12 @@
  * `parameters` object is handed over when someone asks for it by name — the
  * turn runner's `tool_schema` step, a UI's detail pane, or a test.
  *
- * The registry is module-level because the model's view is process-wide: a tool
- * registered at import time is what `resolveSchema` knows about, exactly like
- * `toolSurface`. Definitions are frozen and names are unique, so two plugins
- * cannot silently shadow each other.
+ * A registry instance is one turn's view: the turn runner builds one per turn
+ * from the tools that turn actually has, so a schema loaded in one
+ * conversation is not silently loaded in the next. The module-level functions
+ * below delegate to one shared instance for callers that register at import
+ * time. Definitions are frozen and names are unique, so two plugins cannot
+ * silently shadow each other.
  */
 
 import type { Tool, ToolContext } from "../types.js";
@@ -58,104 +60,129 @@ export interface DeferredToolDescriptor {
   };
 }
 
-const registry = new Map<string, DeferredToolDefinition & { readonly description: string }>();
-
 function fail(message: string): never {
   throw new Error(message);
 }
 
-/**
- * Registers a tool and returns its stub. The definition is frozen at this
- * point: a caller that mutates its object afterwards does not change what
- * `resolveSchema` answers.
- *
- * Throws on a missing name/summary/schema and on a name that is already
- * deferred — a duplicate would make `resolveSchema("x")` answer with whichever
- * one happened to register last.
- */
+type StoredDefinition = DeferredToolDefinition & { readonly description: string };
+
+/** One turn's deferred tools. Instances never share registrations. */
+export class DeferredToolRegistry {
+  private readonly registry = new Map<string, StoredDefinition>();
+
+  /**
+   * Registers a tool and returns its stub. The definition is frozen at this
+   * point: a caller that mutates its object afterwards does not change what
+   * `resolveSchema` answers. Throws on a missing name/summary/schema and on a
+   * name that is already deferred — a duplicate would make
+   * `resolveSchema("x")` answer with whichever one happened to register last.
+   */
+  defer(definition: DeferredToolDefinition): DeferredTool {
+    const name = typeof definition.name === "string" ? definition.name.trim() : "";
+    if (name.length === 0) fail("a deferred tool needs a name");
+    const summary = typeof definition.summary === "string" ? definition.summary.trim() : "";
+    if (summary.length === 0) fail(`deferred tool "${name}" needs a summary`);
+    if (typeof definition.parameters !== "object" || definition.parameters === null) {
+      fail(`deferred tool "${name}" needs a parameters object`);
+    }
+    if (typeof definition.run !== "function") fail(`deferred tool "${name}" has no run()`);
+    if (this.registry.has(name)) fail(`deferred tool "${name}" is already registered`);
+
+    const frozen = Object.freeze({
+      name,
+      summary,
+      description: definition.description ?? summary,
+      // A shallow copy keeps the schema's top level from being swapped later;
+      // nested objects are the caller's to keep honest, as everywhere else.
+      parameters: Object.freeze({ ...definition.parameters }) as Record<string, unknown>,
+      run: definition.run,
+    });
+    this.registry.set(name, frozen);
+    return Object.freeze({ name, summary, deferred: true as const });
+  }
+
+  /**
+   * The full schema for one deferred tool. This is the only way parameters
+   * leave the registry; an unknown name throws instead of returning an empty
+   * schema, so a typo can never become "the model saw no parameters".
+   */
+  resolveSchema(name: string): ResolvedToolSchema {
+    const definition = this.registry.get(name);
+    if (definition === undefined) {
+      fail(
+        `unknown deferred tool: "${name}" (deferred: ${this.list().map((tool) => tool.name).join(", ") || "none"})`,
+      );
+    }
+    return Object.freeze({
+      name: definition.name,
+      description: definition.description,
+      parameters: definition.parameters,
+    });
+  }
+
+  /** The runnable tool, schema included, for the moment a call arrives. */
+  resolveTool(name: string): Tool {
+    const definition = this.registry.get(name);
+    if (definition === undefined) fail(`unknown deferred tool: "${name}"`);
+    return {
+      name: definition.name,
+      description: definition.description,
+      parameters: definition.parameters,
+      run: definition.run,
+    };
+  }
+
+  /** True when a name has been deferred; the cheap pre-check. */
+  isDeferred(name: string): boolean {
+    return this.registry.has(name);
+  }
+
+  /** Every deferred tool as the model sees it, in registration order. */
+  list(): DeferredTool[] {
+    return [...this.registry.values()].map((definition) =>
+      Object.freeze({ name: definition.name, summary: definition.summary, deferred: true as const }),
+    );
+  }
+
+  /** The model-facing short form of one stub. Parameters stay hidden. */
+  descriptor(tool: DeferredTool): DeferredToolDescriptor {
+    if (!this.registry.has(tool.name)) fail(`unknown deferred tool: "${tool.name}"`);
+    return { type: "function", function: { name: tool.name, description: tool.summary } };
+  }
+
+  /** Forgets every registration in this instance. */
+  reset(): void {
+    this.registry.clear();
+  }
+}
+
+const shared = new DeferredToolRegistry();
+
 export function deferTool(definition: DeferredToolDefinition): DeferredTool {
-  const name = typeof definition.name === "string" ? definition.name.trim() : "";
-  if (name.length === 0) fail("a deferred tool needs a name");
-  const summary = typeof definition.summary === "string" ? definition.summary.trim() : "";
-  if (summary.length === 0) fail(`deferred tool "${name}" needs a summary`);
-  if (typeof definition.parameters !== "object" || definition.parameters === null) {
-    fail(`deferred tool "${name}" needs a parameters object`);
-  }
-  if (typeof definition.run !== "function") fail(`deferred tool "${name}" has no run()`);
-  if (registry.has(name)) fail(`deferred tool "${name}" is already registered`);
-
-  const frozen = Object.freeze({
-    name,
-    summary,
-    description: definition.description ?? summary,
-    // A shallow copy keeps the schema's top level from being swapped later;
-    // nested objects are the caller's to keep honest, as everywhere else.
-    parameters: Object.freeze({ ...definition.parameters }) as Record<string, unknown>,
-    run: definition.run,
-  });
-  registry.set(name, frozen);
-  return Object.freeze({ name, summary, deferred: true as const });
+  return shared.defer(definition);
 }
 
-/**
- * The full schema for one deferred tool. This is the only way parameters leave
- * the registry; an unknown name throws instead of returning an empty schema,
- * so a typo in a request can never turn into "the model saw no parameters".
- */
 export function resolveSchema(name: string): ResolvedToolSchema {
-  const definition = registry.get(name);
-  if (definition === undefined) {
-    fail(`unknown deferred tool: "${name}" (deferred: ${listDeferred().map((tool) => tool.name).join(", ") || "none"})`);
-  }
-  return Object.freeze({
-    name: definition.name,
-    description: definition.description,
-    parameters: definition.parameters,
-  });
+  return shared.resolveSchema(name);
 }
 
-/**
- * The runnable tool, schema included, for the moment a call actually arrives.
- * Same lookup and same honest failure as `resolveSchema`.
- */
 export function resolveTool(name: string): Tool {
-  const definition = registry.get(name);
-  if (definition === undefined) fail(`unknown deferred tool: "${name}"`);
-  return {
-    name: definition.name,
-    description: definition.description,
-    parameters: definition.parameters,
-    run: definition.run,
-  };
+  return shared.resolveTool(name);
 }
 
-/** True when a name has been deferred; the cheap pre-check before resolving. */
 export function isDeferred(name: string): boolean {
-  return registry.has(name);
+  return shared.isDeferred(name);
 }
 
-/** Every deferred tool as the model sees it, in registration order. */
 export function listDeferred(): DeferredTool[] {
-  return [...registry.values()].map((definition) =>
-    Object.freeze({ name: definition.name, summary: definition.summary, deferred: true as const }),
-  );
+  return shared.list();
 }
 
-/** The model-facing short form of one stub. Parameters stay hidden. */
 export function toToolDescriptor(tool: DeferredTool): DeferredToolDescriptor {
-  if (!registry.has(tool.name)) {
-    fail(`unknown deferred tool: "${tool.name}"`);
-  }
-  return {
-    type: "function",
-    function: { name: tool.name, description: tool.summary },
-  };
+  return shared.descriptor(tool);
 }
 
-/**
- * Forgets every registration. Only tests need this: the real registry lives for
- * the life of the process and is filled at import time.
- */
+/** Forgets every shared registration. Only tests need this. */
 export function resetDeferredTools(): void {
-  registry.clear();
+  shared.reset();
 }
