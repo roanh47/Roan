@@ -129,3 +129,27 @@ describe("roleModels", () => {
     assert.deepEqual((await loadSettings(paths)).roleModels, { planner: "opus" });
   });
 });
+
+describe("platform switches", () => {
+  it("notifications default on, autostart defaults off", async () => {
+    const settings = await loadSettings(pathsAt("platform-empty"));
+    assert.equal(settings.notifications, true);
+    assert.equal(settings.autostart, false);
+  });
+
+  it("only a literal false turns notifications off, only true turns autostart on", async () => {
+    const paths = pathsAt("platform-literal");
+    writeFileSync(paths.configFile, JSON.stringify({ notifications: "false", autostart: "true" }));
+    const settings = await loadSettings(paths);
+    assert.equal(settings.notifications, true);
+    assert.equal(settings.autostart, false);
+  });
+
+  it("both round-trip through saveSettings and refuse non-booleans", async () => {
+    const paths = pathsAt("platform-save");
+    const saved = await saveSettings(paths, { notifications: false, autostart: true });
+    assert.equal(saved.notifications, false);
+    assert.equal(saved.autostart, true);
+    await assert.rejects(() => saveSettings(paths, { notifications: "no" } as never), /must be a boolean/);
+  });
+});

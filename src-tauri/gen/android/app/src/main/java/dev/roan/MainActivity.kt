@@ -24,6 +24,7 @@ class MainActivity : TauriActivity() {
     // getIntent() is the launch intent: the service intent above shadows
     // the ambient `intent`, and a share would park nothing.
     takeSharedText(getIntent())
+    takeDeepLink(getIntent())
     // Android 15+ forces edge-to-edge for this target SDK, so `fitsSystemWindows`
     // no longer keeps the app out from under the bars. The webview is inset
     // natively instead: the system-bar insets become its padding, and the page
@@ -33,6 +34,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
     applyShellTheme()
     watchTheme()
+    pushControlToken()
   }
 
   /**
@@ -118,7 +120,7 @@ class MainActivity : TauriActivity() {
     applyShellTheme()
     // The page is not loaded yet when this view is created; the theme is handed
     // over again once the bundle exists, and once more for slow first paints.
-    webView.postDelayed({ applyShellTheme() }, 800)
+    webView.postDelayed({ applyShellTheme(); pushControlToken() }, 800)
     webView.postDelayed({ applyShellTheme() }, 2_500)
     webView.postDelayed({ applyShellTheme() }, 6_000)
     // The insets go on the view that *holds* the webview, not on the webview
@@ -149,6 +151,31 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     applyShellTheme()
+    pushControlToken()
+  }
+
+  /**
+   * This device's control credential, handed to our own webview: the
+   * daemon refuses the control socket without it. The daemon creates the
+   * file on first start, so this is retried while the app settles, like
+   * the theme. Only a well-formed token is ever embedded in the script.
+   */
+  private fun pushControlToken() {
+    val file = File(filesDir, ".Roan/secrets/control-token")
+    val token = try {
+      if (file.exists()) file.readText().trim() else ""
+    } catch (error: Throwable) {
+      ""
+    }
+    if (!Regex("^[0-9a-f]{64}$").matches(token)) {
+      webViewRef?.postDelayed({ pushControlToken() }, 1_500)
+      return
+    }
+    webViewRef?.evaluateJavascript(
+      "window.__ROAN__={...(window.__ROAN__||{}),controlToken:'" + token + "'};" +
+        "window.dispatchEvent(new CustomEvent('roan-control-token',{detail:{token:'" + token + "'}}));",
+      null,
+    )
   }
 
   override fun onDestroy() {
@@ -160,6 +187,24 @@ class MainActivity : TauriActivity() {
   override fun onNewIntent(intent: android.content.Intent) {
     super.onNewIntent(intent)
     takeSharedText(intent)
+    takeDeepLink(intent)
+  }
+
+  /**
+   * A roan:// link the OS handed us: parked in a one-slot inbox next to
+   * the home, like shared text, and the daemon hands it to the UI exactly
+   * once. The UI validates the shape; a bad link is refused there with a
+   * reason, never acted on here.
+   */
+  private fun takeDeepLink(intent: android.content.Intent?) {
+    val data = intent?.data ?: return
+    if (data.scheme != "roan") return
+    try {
+      java.io.File(filesDir, "deep-link-inbox.txt").writeText(data.toString().take(20_000))
+      android.util.Log.i("RoanDeepLink", "parked a roan:// link")
+    } catch (error: Throwable) {
+      android.util.Log.i("RoanDeepLink", "park failed: ${error.message}")
+    }
   }
 
   /**

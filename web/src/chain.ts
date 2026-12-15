@@ -137,6 +137,15 @@ export interface ReplyFrame {
   data: unknown;
 }
 
+/** The daemon says something ended or is waiting; the app may notify. */
+export interface NotifyFrame {
+  t: "notify";
+  kind: "turn_done" | "job_done" | "approval" | "question";
+  title: string;
+  body: string;
+  session?: string;
+}
+
 export type ServerFrame =
   | HelloFrame
   | EventsFrame
@@ -149,6 +158,7 @@ export type ServerFrame =
   | QueueFrame
   | AskUserFrame
   | JobsFinishedFrame
+  | NotifyFrame
   | ReplyFrame;
 
 /** A question the agent is waiting on; the owner answers it in the app. */
@@ -275,6 +285,8 @@ export interface ChainSnapshot {
     jobs: readonly { id: number; command: string; status: string }[];
     at: number;
   } | null;
+  /** The newest desktop-notification frame from the daemon, with its stamp. */
+  notify: { frame: NotifyFrame; at: number } | null;
   /** Messages queued while a turn runs, for the strip above the composer. */
   queued: {
     session: string;
@@ -351,10 +363,16 @@ export interface SocketLike {
 export interface ChainClientOptions {
   url: string;
   node: string;
+  /**
+   * This device's control credential, presented as a WebSocket
+   * subprotocol. Without it the daemon refuses the socket; the shell or
+   * the loopback page hands it over (see host.ts).
+   */
+  controlToken?: string | null;
   /** Known chain id, if the shell has one from a previous run. */
   chain?: string | null;
   /** Injection point for tests. Defaults to the global WebSocket. */
-  socketFactory?: (url: string) => SocketLike;
+  socketFactory?: (url: string, protocols?: string[]) => SocketLike;
   /** Injection point for tests. */
   now?: () => number;
   /** Injection point for tests. */
@@ -444,6 +462,22 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     // A push with nothing valid to say is a broken frame, not an empty notice.
     if (jobs.length === 0) return null;
     return { t: "jobs_finished", jobs };
+  }
+
+  if (value.t === "notify") {
+    const kinds = ["turn_done", "job_done", "approval", "question"] as const;
+    if (!kinds.includes(value.kind as (typeof kinds)[number])) return null;
+    if (typeof value.title !== "string" || value.title.trim() === "") return null;
+    if (typeof value.body !== "string") return null;
+    return {
+      t: "notify",
+      kind: value.kind as NotifyFrame["kind"],
+      title: value.title,
+      body: value.body,
+      ...(typeof value.session === "string" && value.session.length > 0
+        ? { session: value.session }
+        : {}),
+    };
   }
 
   if (value.t === "queue") {
@@ -721,18 +755,19 @@ function normalizeBackoff(
   return { minMs, maxMs: Math.max(minMs, maxMs) };
 }
 
-function defaultSocketFactory(url: string): SocketLike {
+function defaultSocketFactory(url: string, protocols?: string[]): SocketLike {
   const Socket = globalThis.WebSocket;
   if (typeof Socket !== "function") {
     throw new Error("no WebSocket implementation in this host");
   }
-  return new Socket(url) as unknown as SocketLike;
+  return new Socket(url, protocols) as unknown as SocketLike;
 }
 
 export class ChainClient {
   private readonly url: string;
   private readonly node: string;
-  private readonly socketFactory: (url: string) => SocketLike;
+  private controlToken: string | null;
+  private readonly socketFactory: (url: string, protocols?: string[]) => SocketLike;
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly backoff: { minMs: number; maxMs: number } | false;
@@ -762,6 +797,7 @@ export class ChainClient {
   constructor(options: ChainClientOptions) {
     this.url = options.url;
     this.node = options.node;
+    this.controlToken = options.controlToken ?? null;
     this.socketFactory = options.socketFactory ?? defaultSocketFactory;
     this.now = options.now ?? (() => Date.now());
     this.newId = options.newId ?? defaultId;
@@ -786,6 +822,7 @@ export class ChainClient {
       activeSession: null,
       ask: null,
       jobsFinished: null,
+      notify: null,
       queued: null,
       stream: null,
       theme: "system",
@@ -803,6 +840,31 @@ export class ChainClient {
 
   connect(): void {
     this.stopped = false;
+    this.clearRetry();
+    this.open();
+  }
+
+  /**
+   * The shell handed the credential over late: keep it and reconnect with
+   * it now, instead of sitting refused until a reload.
+   */
+  setControlToken(token: string): void {
+    if (token.length === 0 || token === this.controlToken) return;
+    this.controlToken = token;
+    if (this.stopped) return;
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) {
+      socket.onopen = null;
+      socket.onclose = null;
+      socket.onerror = null;
+      socket.onmessage = null;
+      try {
+        socket.close();
+      } catch {
+        /* already gone */
+      }
+    }
     this.clearRetry();
     this.open();
   }
@@ -1033,7 +1095,10 @@ export class ChainClient {
 
     let socket: SocketLike;
     try {
-      socket = this.socketFactory(this.url);
+      socket = this.socketFactory(
+        this.url,
+        this.controlToken !== null ? ["roan-control", this.controlToken] : undefined,
+      );
     } catch (error) {
       this.fail(error);
       return;
@@ -1132,6 +1197,11 @@ export class ChainClient {
 
     if (frame.t === "ask_user") {
       this.update({ ask: { id: frame.id, question: frame.question, options: frame.options } });
+      return;
+    }
+
+    if (frame.t === "notify") {
+      this.update({ notify: { frame, at: Date.now() } });
       return;
     }
 

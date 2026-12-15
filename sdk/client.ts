@@ -196,7 +196,7 @@ export interface WebSocketLike {
 }
 
 /** The constructor shape, so a test can pass a fake without a DOM. */
-export type WebSocketFactory = (url: string) => WebSocketLike;
+export type WebSocketFactory = (url: string, protocols?: string[]) => WebSocketLike;
 
 export interface ControlClientOptions {
   /** How long a request may wait for its reply once written. */
@@ -206,6 +206,12 @@ export interface ControlClientOptions {
    * pass one.
    */
   readonly socket?: WebSocketFactory;
+  /**
+   * The device's control credential (`~/.Roan/secrets/control-token`),
+   * presented as a WebSocket subprotocol. The daemon refuses clients
+   * without it; a local caller reads the file, like the CLI does.
+   */
+  readonly controlToken?: string;
   /** Source of event ids; defaults to `crypto.randomUUID`. */
   readonly newId?: () => string;
 }
@@ -236,15 +242,17 @@ function textOf(data: unknown): string {
   return String(data);
 }
 
-function defaultSocket(url: string): WebSocketLike {
-  const Ctor = (globalThis as { WebSocket?: new (url: string) => WebSocketLike }).WebSocket;
+function defaultSocket(url: string, protocols?: string[]): WebSocketLike {
+  const Ctor = (globalThis as {
+    WebSocket?: new (url: string, protocols?: string[]) => WebSocketLike;
+  }).WebSocket;
   if (Ctor === undefined) {
     throw new ControlClientError(
       "this runtime has no global WebSocket; pass options.socket",
       "connect_failed",
     );
   }
-  return new Ctor(url);
+  return new Ctor(url, protocols);
 }
 
 function randomId(): string {
@@ -280,7 +288,12 @@ export class ControlClient {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.newId = options.newId ?? randomId;
     const factory = options.socket ?? defaultSocket;
-    this.socket = factory(url);
+    this.socket = factory(
+      url,
+      options.controlToken !== undefined && options.controlToken.length > 0
+        ? ["roan-control", options.controlToken]
+        : undefined,
+    );
 
     this.opened = new Promise<void>((resolve, reject) => {
       let open = false;

@@ -54,6 +54,8 @@ import { McpRuntime } from "./mcp-runtime.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
 import { loadProviders } from "./providers.js";
+import { approvalFrame, questionFrame, turnDoneFrame, type NotifyFrame } from "./notify.js";
+import { applyAutostartSetting } from "./login-item.js";
 
 /** What turn execution needs from the daemon around it. */
 export interface TurnsDeps {
@@ -156,6 +158,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   const broadcastQueue = (sessionId: string): void => {
     ctx.control?.broadcast({ t: "queue", session: sessionId, items: queues.get(sessionId)?.toArray() ?? [] });
   };
+  /** A desktop notification for this device's screens, when the switch is on. */
+  const notify = (frame: NotifyFrame | null): void => {
+    if (frame !== null) ctx.control?.broadcast(frame);
+  };
 
   /**
    * Hooks travel with the synced env, but they only run on a device after
@@ -207,6 +213,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       data: { req, tool, args, ...(session !== undefined && session.length > 0 ? { session } : {}), ...(reason !== undefined ? { reason, once: true } : {}), ...(preview !== undefined ? { preview } : {}) },
     });
     ctx.control?.broadcast({ t: "append", event: request });
+    notify(approvalFrame(ctx.settings, tool));
     return new Promise((resolve) => {
       // Stopping the turn must not leave it waiting on a card nobody will
       // answer: the abort settles the question as a refusal, and the loop's
@@ -308,6 +315,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         else signal.addEventListener("abort", () => settle(null), { once: true });
       }
       ctx.control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
+      notify(questionFrame(ctx.settings, request.question));
     });
 
   /** Find a tool by purpose among the tools this turn actually has. */
@@ -881,6 +889,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
               // to hold here from now on, not after a restart.
               ctx.settings = await loadSettings(paths);
               setFullDiskAccess(ctx.settings.access.fullDisk);
+              void applyAutostartSetting(ctx.settings, log);
             });
           }
         },
@@ -892,6 +901,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     // The Android service tails the log for this line: a closed app still
     // learns that the turn of its owner is done.
     log("notify:turn-done");
+    notify(turnDoneFrame(ctx.settings, sessionId));
     const ended = await runHooks(hooks, "turn_end", {
       cwd: paths.syncedWorkspace,
       extra: { ROAN_CHAIN: current.identity.chainId, ROAN_SESSION: sessionId },

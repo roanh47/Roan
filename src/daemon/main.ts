@@ -45,6 +45,9 @@ import { McpRuntime } from "./mcp-runtime.js";
 import { createAuditLog } from "../safety/audit-log.js";
 import { createLimiter } from "../safety/rate-limit.js";
 import { saveSettings } from "./settings-write.js";
+import { jobDoneFrame } from "./notify.js";
+import { applyAutostartSetting } from "./login-item.js";
+import { loadOrCreateControlToken } from "./control-credential.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
@@ -103,6 +106,10 @@ async function main(): Promise<void> {
     );
   }
   await ensurePaths(paths);
+  // This device's control credential, created on first start and kept in
+  // secrets/: the app on this device presents it, nobody else can. The
+  // shell may have created the file already to hand it to its webview.
+  const controlToken = await loadOrCreateControlToken(paths);
   // One explicit context for the process. The mutable state that more than one
   // daemon module reads lives here — settings can be reloaded from the chain,
   // a session appears on create or join, the control server starts later — and
@@ -187,6 +194,13 @@ async function main(): Promise<void> {
           : unavailableDriver("a phone cannot be controlled this way; use computer use on a desktop");
   // Background jobs belong to this machine and this daemon run.
   const processes = new ProcessRegistry();
+  // A job ending is news when it ends, not at the next turn: the app turns
+  // this frame into a desktop notification when the switch is on. The
+  // jobs_finished notice at the next turn stays, for the transcript.
+  processes.onJobEnd((job) => {
+    const frame = jobDoneFrame(ctx.settings, job);
+    if (frame !== null) ctx.control?.broadcast(frame);
+  });
   const tools = [...allTools(), ...contextTools(memory, skills), createProcessTool(processes)];
   // MCP servers are chain config: this node dials them, every instance folds
   // the same list. Unreachable servers are skipped, never fatal.
@@ -244,6 +258,9 @@ async function main(): Promise<void> {
       }),
   };
 
+  // The login entry on this machine follows the synced switch, whatever
+  // device last changed it. Fire and forget: it must not delay the port.
+  void applyAutostartSetting(ctx.settings, log);
   const identity = await loadIdentity(paths);
   if (identity) ctx.session = { identity, store: EventStore.open(paths.database) };
   // The state builder and the invite read the context, not a copy: both load
@@ -386,6 +403,7 @@ async function main(): Promise<void> {
 
   ctx.control = await startControlServer({
     port: PORT,
+    controlToken,
     // One address, one port. Loopback by default: the app on this device is
     // the only caller with business on the control socket. A wider bind makes
     // the UI (and `/peer`) reachable; `/ws` still refuses everyone who is not

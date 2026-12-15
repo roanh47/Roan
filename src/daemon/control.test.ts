@@ -4,6 +4,9 @@ import { WebSocket } from "ws";
 
 import { startControlServer } from "./control.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 /**
  * The generic onRequest catch-all once swallowed every frame type it did not
  * know — including rename_session, whose dedicated handler sat below it. The
@@ -20,6 +23,7 @@ test("a rename_session frame reaches onRenameSession, not the generic onRequest"
 
   const server = await startControlServer({
     port: 0,
+    controlToken: CONTROL_TOKEN,
     store: () => null,
     state: () => ({ daemon: "test", onboarding: true, chain: null, node: "n", sessions: [], peers: [], invite: "", model: "", provider: null, logPort: 0, version: "test" }) as never,
     onMessage: () => {},
@@ -43,7 +47,7 @@ test("a rename_session frame reaches onRenameSession, not the generic onRequest"
 
   const events: { t: string; data?: unknown }[] = [];
   await new Promise<void>((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
+    const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`, ["roan-control", CONTROL_TOKEN]);
     socket.on("open", () => {
       socket.send(JSON.stringify({ t: "rename_session", session: "s1", title: "New name" }));
       socket.send(JSON.stringify({ t: "rename_node", node: "node-1", name: "Roan-Server" }));
@@ -58,7 +62,7 @@ test("a rename_session frame reaches onRenameSession, not the generic onRequest"
   });
   // sendState is part of the rename contract: every window follows.
   await new Promise<void>((resolve) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
+    const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`, ["roan-control", CONTROL_TOKEN]);
     socket.on("open", () => {
       socket.send(JSON.stringify({ t: "state" }));
       socket.send(JSON.stringify({ t: "rename_session", session: "s1", title: "Once more" }));

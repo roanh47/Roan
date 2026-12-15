@@ -30,6 +30,9 @@ import { allTools } from "../src/tools.js";
 import { contextTools } from "../src/tools/context-tools.js";
 import { createProcessTool, ProcessRegistry } from "../src/tools/processes.js";
 
+/** The control credential these tests present, like the app does. */
+const CONTROL_TOKEN = "test-control-token";
+
 export const CHAIN = "chain-walking";
 export const NODE = "node-walking";
 
@@ -158,6 +161,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
   });
   const server = await startControlServer({
     port: 0,
+    controlToken: CONTROL_TOKEN,
     store: () => store,
     state,
     onMessage: (text, session, echoId, image) => {
@@ -177,7 +181,7 @@ export async function startWalkingDaemon(script: readonly ScriptedResponse[] = [
   ctx.control = server;
 
   const frames: Record<string, unknown>[] = [];
-  const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
+  const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`, ["roan-control", CONTROL_TOKEN]);
   socket.on("message", (raw) => {
     try {
       frames.push(JSON.parse(String(raw)) as Record<string, unknown>);

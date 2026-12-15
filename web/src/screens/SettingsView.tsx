@@ -24,6 +24,7 @@ import { StorageWindowPage } from "./StorageWindowPage.js";
 import { ToolsPanel } from "../panels/ToolsPanel.js";
 import { UsagePanel } from "../panels/UsagePanel.js";
 import { WebAccessCard } from "../panels/WebAccessCard.js";
+import { PlatformCard } from "../panels/PlatformCard.js";
 import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
@@ -143,6 +144,7 @@ export function SettingsView({
       ) : page === "devices" ? (
         <>
           <DevicesPage snapshot={snapshot} client={client} />
+          <PlatformCard client={client} />
           <WebAccessCard client={client} />
         </>
       ) : page === "storage" ? (

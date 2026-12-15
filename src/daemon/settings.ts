@@ -64,6 +64,18 @@ export interface Settings {
    * device that is being controlled.
    */
   readonly computerGrants: Readonly<Record<string, number>>;
+  /**
+   * Desktop notifications when a turn finishes, a job ends, or the owner is
+   * being waited on. On by default; synced like every setting (rule 9), so
+   * off on the phone is off on the PC. Only a literal `false` turns it off.
+   */
+  readonly notifications: boolean;
+  /**
+   * Start Roan when the owner logs in to a desktop. Off by default; synced
+   * like every setting, and each desktop applies it to itself (the OS entry
+   * is per machine, the switch is not). A phone has no login to start at.
+   */
+  readonly autostart: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -79,6 +91,8 @@ const DEFAULTS: Settings = {
   deviceOnly: false,
   theme: "system",
   computerGrants: {},
+  notifications: true,
+  autostart: false,
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -130,6 +144,8 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       deviceOnly: parsed["deviceOnly"] === true,
       theme: isThemeSetting(parsed["theme"]) ? parsed["theme"] : DEFAULTS.theme,
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
+      notifications: parsed["notifications"] !== false,
+      autostart: parsed["autostart"] === true,
     };
   } catch {
     return DEFAULTS;

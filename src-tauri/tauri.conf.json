@@ -53,6 +53,21 @@
       "endpoints": [
         "https://github.com/roanh47/Roan/releases/latest/download/latest.json"
       ]
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "roan"
+        ]
+      },
+      "mobile": [
+        {
+          "scheme": [
+            "roan"
+          ],
+          "appLink": false
+        }
+      ]
     }
   }
 }

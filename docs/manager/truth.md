@@ -28,6 +28,14 @@ Rules of this list:
 - Local gate on `muse-build` after round 1 (2026-12-15): typecheck, build,
   1,690 unit, 141 source, 6 integration (1 skipped), 183 web, web build,
   ownership check. Baseline before the round: 1,625 unit, 177 web.
+- Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
+  notifications (S03), OS deep links (S19/S20), start-at-login (S04),
+  control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
+  191 web, web build, CLI/SDK typecheck, ownership check, daemon smoke
+  (401 unauthenticated, open with token, token absent from log). No cargo
+  toolchain on the build machine: the Rust shell changes are uncompiled,
+  and native notification/deep-link/autostart delivery is unverified on
+  real Windows/macOS/Linux/Android.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
@@ -93,15 +101,15 @@ Rules of this list:
 | S01 | desktop installers | UNPROVEN | `release.yml` jobs; v0.1.9 assets | never launched on real Windows/macOS |
 | S06 | in-app update check/download | UNPROVEN | `web/src/panels/UpdateCard.tsx:40`; `src/packaging/*.test.ts` | latest == current, no live path walked |
 | S13 | Android service owns the daemon | PROVEN | `src-tauri/android/RoanService.kt`, `src-tauri/android/RoanNode.kt`; soak `local/evidence/soak-3-final-0.1.1.log` | emulator only |
-| S14 | turn-done notification | UNPROVEN | `src-tauri/android/RoanService.kt:70` | no test; old screenshot only |
+| S14 | turn-done notification | UNPROVEN | Android log tail `src-tauri/android/RoanService.kt:70`; desktop `notify` frame `src/daemon/notify.ts`, shell command `src-tauri/src/platform.rs` | native delivery never seen on a real desktop or phone |
 | S17 | Android insets/bars | PROVEN | `MainActivity.kt`; `local/evidence/android-*.png` | emulator only; real phone open |
 | S18 | share-sheet intake | UNPROVEN | `MainActivity.kt`; `src/daemon/main.ts` take_shared | no emulator/device proof |
-| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/App.tsx` | app wiring untested; no OS scheme (S20) |
+| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts` (URL + raw OS path); routing `web/src/useDeepLink.ts` | no device proof that a clicked link lands in the app |
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts:44`; `advertise.test.ts` covers 100.64.0.x only | 100.65–100.127 untested; phone proof needed |
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
 | S34 | accessibility | UNPROVEN | aria/role usage; reduced-motion | no a11y test/device pass |
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
-| S44 | job-end notice | PROVEN | `src/daemon/main.ts:1506`; parser `web/src/chain.test.ts` | OS notification still missing |
+| S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | UNPROVEN | `web/src/App.tsx` JobsPanel; `src/daemon/main.ts:3142` | panel/frames untested |
 | S46 | cron schedules fire turns | UNPROVEN | `src/daemon/cron-scheduler.test.ts`; `web/src/App.tsx` SchedulesPanel | no daemon e2e |
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
@@ -133,7 +141,7 @@ Rules of this list:
 | C17 | TTS | `src/voice/tts.ts`; no live caller (only other `src/voice/` modules import it) | wire a read-aloud button or delete |
 | C18 | dictation / capture | `web/src/components/Composer.tsx:467` (mic disabled); `src/stt/registry.ts` | wire mic→STT (device permission proof) or delete |
 | C19 | voice loop | `src/voice/loop.ts:51`; no caller | out of scope; delete or freeze |
-| S04 | desktop autostart/supervisor | `src/daemon/autostart.ts`; no importer | wire into desktop shell or delete |
+| S04 | desktop autostart/supervisor | login item built round 2: synced `autostart` setting, `src/daemon/login-item.ts` (XDG .desktop / LaunchAgent / Run key), applied at boot, on toggle, and when the setting lands; shell passes `ROAN_APP_EXE`. `autostart.ts` (ensure/stop daemon) still has no importer — the shell spawns the sidecar itself | real login on Windows/macOS/Linux; decide ensureDaemon's fate |
 | S05 | updater feed (`latest.json`) | `src-tauri/tauri.conf.json:50`; release publishes no feed | publish the feed + signature per release, or drop the endpoint |
 | S42 | diff view | same as T69 | — |
 | S43 | dead panels/components | `BackgroundPanel.tsx`, `SettingsPanel.tsx` (panels), `CostBadge.tsx`, `StatusBar.tsx`, `SessionRow.tsx`, `InviteCard.tsx`, `PeerList.tsx`, `MobileSyncCard.tsx`, `ReleaseBadge.tsx`, `UpdateBanner.tsx`, `EmptyState.tsx`, `Onboarding.tsx` | delete or mount |
@@ -192,16 +200,16 @@ Rules of this list:
 | A19 | hooks trust gate | same as T64 | — |
 | A20 | hooks screen | none | build screen |
 | A31 | in-chat "Roan is controlling this device" bar | none | build (rule 8) |
-| A34 | per-device control-socket credential | `src/daemon/control.ts` token check absent | build |
+| A34 | per-device control-socket credential | built round 2: `secrets/control-token` (0600, never synced/logged), required on /ws (401 unauthenticated, 403 foreign origin), delivered by shell/Android/loopback page injection, CLI/SDK read the file; `src/daemon/control-auth.test.ts` | shell/Android delivery unverified on real devices; tailnet browser control now needs the token pasted once |
 | A38 | connector tokens in `secrets/` | `src/connectors/secrets.ts:2` | move to chain env (rule 7/9) |
 | S02 | desktop daemon survives window close | `src-tauri/src/lib.rs:61-68` kills it | decide + implement supervisor |
-| S03 | desktop OS notification when a turn finishes | none | build |
+| S03 | desktop OS notification when a turn finishes | built round 2: daemon `notify` frame (turn/job/approval/question), synced `notifications` setting, web Notification API + Tauri shell-out (`notify-send`/`osascript`/PowerShell toast); tests `src/daemon/notify.test.ts`, `web/src/notifications.test.ts` | native delivery on real Windows/macOS/Linux desktops |
 | S07 | in-app update install/apply | download only `web/src/panels/UpdateCard.tsx:83` | build platform installers |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
 | S10 | installable CLI | no `bin` in `package.json` | later |
 | S12 | libnode for x86_64/armv7 | arm64 only: `.github/workflows/release.yml` runs `scripts/android-daemon.sh arm64-v8a`, so other ABIs carry no Node runtime | decide device support |
 | S15/S16 | push/quiet hours | none | later |
-| S20 | OS deep-link scheme | no plugin/manifest filter | build scheme registration |
+| S20 | OS deep-link scheme | built round 2 without a new crate: `plugins.deep-link` schemes in `src-tauri/tauri.conf.json`, argv capture + `take_deep_link` + macOS `RunEvent::Opened` in `src-tauri/src/`, Android VIEW/BROWSABLE filter in `scripts/android-daemon.sh` + inbox in `MainActivity.kt` | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; no single-instance, so a link clicked while running starts a second copy on Windows/Linux |
 | S26 | TUI | none | deliberate? terminal-first excluded |
 | S32 | configurable keybindings | fixed keys | later |
 | S37 | crash reporting | none | later |

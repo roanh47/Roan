@@ -89,8 +89,18 @@ function snapshot(job: JobState): Job {
 export class ProcessRegistry {
   private readonly jobs = new Map<number, JobState>();
   private nextId = 0;
+  private jobEndListener: ((job: Job) => void) | null = null;
 
   constructor(private readonly spawnJob: SpawnJob = defaultSpawn) {}
+
+  /**
+   * Told the moment a job ends on its own (exited or failed), so the owner
+   * can be notified then instead of at the next turn. A job the owner or the
+   * agent stopped on purpose is not news and does not fire this.
+   */
+  onJobEnd(listener: (job: Job) => void): void {
+    this.jobEndListener = listener;
+  }
 
   start(command: string, cwd: string): Job {
     const line = command.trim();
@@ -117,13 +127,16 @@ export class ProcessRegistry {
     child.stdout?.on("data", collect);
     child.stderr?.on("data", collect);
     child.onClose((code) => {
-      if (job.status === "running") job.status = code === 0 ? "exited" : "failed";
+      const wasRunning = job.status === "running";
+      if (wasRunning) job.status = code === 0 ? "exited" : "failed";
       job.exitCode = code;
+      if (wasRunning) this.jobEndListener?.(snapshot(job));
     });
     child.onError((error) => {
       if (job.status !== "running") return;
       job.status = "failed";
       collect(`\ncould not start: ${error.message}`);
+      this.jobEndListener?.(snapshot(job));
     });
     this.jobs.set(job.id, job);
     return snapshot(job);

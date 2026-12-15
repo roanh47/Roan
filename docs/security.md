@@ -43,8 +43,38 @@ plainly: the key is in every device's `chain.db` and in the chain's history, it
 is not encrypted at rest (the file is plain JSON at `0600`), and anyone who can
 read a `chain.db` or the chain's export can read the key. Treat a chain copy as
 being as sensitive as the provider key itself. `providers.json` saves keys the
-same way. `secrets/` keeps only the node id and the peer token, which never
-travel.
+same way. `secrets/` keeps only the node id, the peer token and the control
+credential, which never travel.
+
+### The control credential
+
+The control socket is the whole app — read the chain, send messages,
+approve tools, change settings — and loopback never proved the caller
+was the app: any local process could speak it, and so could any website
+the owner visited, because a page can open a WebSocket to 127.0.0.1. The
+daemon therefore requires a per-device secret: 32 random bytes, hex, in
+`secrets/control-token` (0600, generated on first start, never synced,
+logged or put in the chain; `src/daemon/control-credential.ts`). Clients
+present it as a WebSocket subprotocol, a bearer header, or a `?control=`
+query; unauthenticated upgrades are refused 401 before any frame is read,
+and a browser Origin that is not the app (the shell's tauri origin, a
+loopback or tailnet page) is refused 403 even with the token.
+
+How the first-party UI gets it: the desktop shell ensures the file before
+spawning the daemon and hands the value to its own webview; the Android
+activity reads the file and does the same; a browser on the device gets
+it injected into the page the daemon serves, on loopback requests only;
+the CLI and SDK read the file. A tailnet browser is served the page
+without it and must be given the token once (`?control=…`, stripped from
+the address, kept for the tab session). That is a deliberate change:
+tailnet peers no longer have implicit control of a device. `/log` is
+likewise loopback-or-credential now.
+
+Honest limits: a process running as the owner can read the file or fetch
+the loopback page, so this does not defend against the owner's own
+account being compromised. It defends against other OS users, sandboxed
+apps that can reach loopback but not the home, malicious websites, and
+tailnet peers.
 
 ## 2. What a leak would look like
 

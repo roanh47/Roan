@@ -21,7 +21,7 @@ import { SideCard } from "./components/SideCard.js";
 import { OnboardingScreen } from "./screens/OnboardingScreen.js";
 import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
-import { NODE, SOCKET_URL } from "./host.js";
+import { CONTROL_TOKEN, NODE, SOCKET_URL, watchControlToken } from "./host.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 import { pendingApprovalsBySession, planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
@@ -29,6 +29,7 @@ import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
 import { useNowTick } from "./useNowTick.js";
 import { useJobsNotice } from "./useJobsNotice.js";
+import { useNotifications } from "./useNotifications.js";
 import { useShareInbox } from "./useShareInbox.js";
 import { useDeepLink } from "./useDeepLink.js";
 import { useShellTheme } from "./useShellTheme.js";
@@ -38,7 +39,7 @@ import { useGlobalKeys } from "./useGlobalKeys.js";
 export default function App({ client: injected }: { client?: ChainClient } = {}): ReactElement {
   // The app owns one client; a test may hand in its own with a fake socket.
   const client = useMemo(
-    () => injected ?? new ChainClient({ url: SOCKET_URL, node: NODE }),
+    () => injected ?? new ChainClient({ url: SOCKET_URL, node: NODE, controlToken: CONTROL_TOKEN }),
     [injected],
   );
   const snapshot = useSyncExternalStore(client.subscribe, client.getSnapshot);
@@ -123,6 +124,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const [focusSignal, setFocusSignal] = useState(0);
 
   useShareInbox(client, setShared);
+
+  // The shell may deliver the control credential after the bundle started.
+  useEffect(() => watchControlToken((token) => client.setControlToken(token)), [client]);
 
   const sessionText = useMemo(
     () => sessionTextBySession(snapshot.events, snapshot.sessions),
@@ -284,6 +288,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const sideAnswer = useMemo(() => sideAnswerFor(snapshot.events, side), [side, snapshot.events]);
 
   useJobsNotice(snapshot.jobsFinished, setNotice);
+  useNotifications(snapshot.notify, (session) => {
+    client.selectSession(session);
+    setView("chat");
+  });
 
   // How long the running turn has been silent. Reported, not judged: a
   // reasoning model may think for minutes, so the number is shown and the
@@ -312,6 +320,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     },
     onJoinCode: setJoinCode,
     onNotice: setNotice,
+    pullParkedLink: async () => {
+      const answer = await client.request<{ link?: string }>("take_deep_link");
+      return typeof answer.link === "string" ? answer.link : "";
+    },
   });
 
   useShellTheme(snapshot.theme);

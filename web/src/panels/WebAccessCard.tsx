@@ -5,7 +5,9 @@ import type { ChainClient } from "../chain.js";
  * The switch for reaching this device's Roan from outside the app.
  *
  * Open, a browser on a device or on another device in the tailnet can load
- * the UI on the daemon's port. Closed, only the device itself can. Like every
+ * the UI on the daemon's port — but speaking to the daemon still needs that
+ * device's control credential, which only its own app and browser hold.
+ * Closed, only the device itself can even load the page. Like every
  * setting it is synced: it holds on all your devices.
  */
 export function WebAccessCard({ client }: { client: ChainClient }): ReactElement {
@@ -46,7 +48,7 @@ export function WebAccessCard({ client }: { client: ChainClient }): ReactElement
         {deviceOnly === null
           ? "Checking…"
           : open
-            ? "Open: a browser on a device, or on another device in your tailnet, can open Roan on port 6769."
+            ? "Open: a browser on another device in your tailnet can load Roan's page on port 6769, but it cannot control the device without that device's credential."
             : "Closed: each device only opens Roan for itself. Browsers on other devices are refused."}
       </p>
       <button

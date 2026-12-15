@@ -11,6 +11,7 @@ import { advertiseHost } from "./advertise.js";
 import { PORT, type DaemonContext } from "./context.js";
 import { tailscaleHosts } from "./discovery.js";
 import { loadSettings } from "./settings.js";
+import { applyAutostartSetting } from "./login-item.js";
 import { peerBind } from "./state.js";
 
 /**
@@ -191,6 +192,9 @@ export function createEnvSync(ctx: DaemonContext): EnvSync {
         // the key it carries have to work from now on — not after a restart.
         ctx.settings = await loadSettings(ctx.paths);
         ctx.log("env: settings reloaded from the chain");
+        // A switch changed on another device holds here too (rule 9): the
+        // login entry follows it without waiting for a restart.
+        void applyAutostartSetting(ctx.settings, ctx.log);
       }
     }
     await announceNode().catch((error: unknown) => ctx.log("node: " + String(error)));

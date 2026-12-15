@@ -4,7 +4,15 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { EventStore } from "../chain/store.js";
 import { encodeFrame, PROTOCOL_VERSION, type TransportFrame } from "../protocol/index.js";
 import type { ChainResponse, ControlRequest, DaemonState } from "./control-protocol.js";
-import { createWebHandler, defaultWebDist, isLoopbackAddress, isTailnetAddress } from "./control-http.js";
+import type { NotifyFrame } from "./notify.js";
+import {
+  createWebHandler,
+  defaultWebDist,
+  isAllowedControlOrigin,
+  isLoopbackAddress,
+  isTailnetAddress,
+} from "./control-http.js";
+import { CONTROL_SUBPROTOCOL, controlTokenMatches, presentedControlToken } from "./control-credential.js";
 
 /** One WebSocket protocol on the shared port. Same shape `ws` hands to `upgrade`. */
 export type UpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
@@ -17,6 +25,12 @@ export type RemoveOutcome =
 export interface ControlServerOptions {
   readonly port: number;
   readonly host?: string;
+  /**
+   * The per-device control credential every /ws client must present (see
+   * control-credential.ts). Required, with no unauthenticated mode: a
+   * server that can be started without it will be, somewhere.
+   */
+  readonly controlToken: string;
   /**
    * Where the built UI lives. Defaults to `ROAN_WEB_DIST`, then `web/dist`
    * next to the package root. A missing directory is not an error: the socket
@@ -114,6 +128,7 @@ export interface ControlServer {
  */
 export type ControlPush =
   | TransportFrame
+  | NotifyFrame
   | { readonly t: "stream"; readonly session: string | null; readonly kind: "assistant" | "reasoning"; readonly text: string }
   | { readonly t: "queue"; readonly session: string; readonly items: readonly string[] }
   | {
@@ -150,13 +165,12 @@ function isHealthCheck(url: string | undefined): boolean {
 }
 
 /**
- * A peer authenticates with the chain token, in the `Authorization` header or a
- * `?token=` parameter. The control socket takes neither, so a request that
- * carries one is a peer that dialed the wrong path.
+ * A peer authenticates with the chain token in a token query parameter. The
+ * control socket's own credential travels differently (subprotocol, bearer
+ * header, control query), so a request carrying the peer parameter is a
+ * peer that dialed the wrong path.
  */
 function presentsChainToken(req: IncomingMessage): boolean {
-  const header = req.headers["authorization"];
-  if (typeof header === "string" && /^bearer\s/i.test(header)) return true;
   try {
     return new URL(req.url ?? "/", "http://localhost").searchParams.has("token");
   } catch {
@@ -177,7 +191,17 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
   const clients = new Set<WebSocket>();
 
   const dist = options.webDist ?? process.env["ROAN_WEB_DIST"] ?? defaultWebDist();
-  const web = createWebHandler({ dist, ...(options.logText === undefined ? {} : { log: options.logText }) });
+  const web = createWebHandler({
+    dist,
+    ...(options.logText === undefined ? {} : { log: options.logText }),
+    // The page carries the credential only to this device's own browser.
+    // A tailnet browser loads the UI without it and presents the token it
+    // was given; the shell hands its webview the value directly.
+    injectControlToken: (req) => (isLoopbackAddress(req.socket.remoteAddress) ? options.controlToken : null),
+    logAllowed: (req) =>
+      isLoopbackAddress(req.socket.remoteAddress) ||
+      controlTokenMatches(presentedControlToken(req), options.controlToken),
+  });
   const server = createServer((req, res) => {
     const allowWeb = options.allowWeb;
     if (allowWeb !== undefined && !isHealthCheck(req.url) && !allowWeb(req.socket.remoteAddress)) {
@@ -189,7 +213,12 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
     if (options.onPage?.(req, res) === true) return;
     web(req, res);
   });
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    // The app offers ["roan-control", <token>]; selecting the named
+    // protocol is what lets a browser complete the handshake at all.
+    handleProtocols: (protocols) => (protocols.has(CONTROL_SUBPROTOCOL) ? CONTROL_SUBPROTOCOL : false),
+  });
 
   const log = (message: string): void => options.log?.(message);
 
@@ -232,6 +261,23 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         403,
         "Forbidden",
         "the control socket is loopback only; set ROAN_ALLOW_REMOTE_CONTROL=1 on the daemon to allow remote control\n",
+      );
+      return;
+    }
+
+    if (!isAllowedControlOrigin(req.headers["origin"])) {
+      log("control: refused a browser origin that is not the app on " + pathname);
+      refuseUpgrade(socket, 403, "Forbidden", "this origin may not open the Roan control socket\n");
+      return;
+    }
+    if (!controlTokenMatches(presentedControlToken(req), options.controlToken)) {
+      // No value in the log, ever: the refusal is the whole story.
+      log("control: refused an unauthenticated client on " + pathname);
+      refuseUpgrade(
+        socket,
+        401,
+        "Unauthorized",
+        "the control socket needs this device's credential (secrets/control-token)\n",
       );
       return;
     }

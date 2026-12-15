@@ -8,6 +8,7 @@ import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
 import { isThemeSetting, loadSettings } from "./settings.js";
+import { applyAutostartSetting } from "./login-item.js";
 import type { SettingsPatch } from "./settings-write.js";
 import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
 import { probe } from "./discovery.js";
@@ -1074,6 +1075,19 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         }
         return;
       }
+      if (kind === "take_deep_link") {
+        // The Android activity parks a roan:// link in a one-slot inbox
+        // next to the home, like shared text; one read clears it.
+        const inbox = join(dirname(paths.home), "deep-link-inbox.txt");
+        try {
+          const link = await readFileAsync(inbox, "utf8");
+          await rm(inbox, { force: true });
+          reply({ ok: true, link: link.trim().slice(0, 20_000) });
+        } catch {
+          reply({ ok: true, link: "" });
+        }
+        return;
+      }
       if (kind === "export") {
         const current = ctx.session;
         if (current === null) {
@@ -1823,6 +1837,32 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         await saveShared({ deviceOnly: data["deviceOnly"] });
         log(`access: ${ctx.settings.deviceOnly ? "each device only" : "each device and the tailnet"}`);
         reply({ ok: true, deviceOnly: ctx.settings.deviceOnly });
+        return;
+      }
+      if (kind === "platform_settings") {
+        // The desktop switches: notifications and start-at-login. Synced
+        // like every setting; each device applies them to itself. Without a
+        // value it is a question; with one it is saved and published.
+        const patch: { notifications?: boolean; autostart?: boolean } = {};
+        for (const key of ["notifications", "autostart"] as const) {
+          if (data[key] === undefined) continue;
+          if (typeof data[key] !== "boolean") {
+            reply({ ok: false, error: `${key} must be true or false` });
+            return;
+          }
+          patch[key] = data[key];
+        }
+        if (Object.keys(patch).length > 0) {
+          await saveShared(patch);
+          // This desktop applies the switch to itself at once; the others
+          // apply it when the setting lands from the chain, and at boot.
+          if (patch.autostart !== undefined) await applyAutostartSetting(ctx.settings, log);
+        }
+        reply({
+          ok: true,
+          notifications: ctx.settings.notifications,
+          autostart: ctx.settings.autostart,
+        });
         return;
       }
       if (kind === "skill_approve" || kind === "skill_reject") {
