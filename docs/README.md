@@ -19,6 +19,7 @@ is not listed here does not belong here.
 | `daemon.md` | the daemon: port, environment variables, lifecycle |
 | `storage.md` | where state lives (`~/.Roan`, workspace, chain.db) |
 | `security.md` | permissions, approvals, secrets, sudo |
+| [`decisions.md`](decisions.md) | owner-decision briefs: current state, options, recommendation, what stays blocked (nothing in it is decided or implemented) |
 | `providers.md` | models, providers, keys |
 | `api.md` | the HTTP/WS surface |
 | `a2a.md` | why there is no agent-to-agent protocol, and what covers the need |

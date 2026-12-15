@@ -153,6 +153,20 @@ Rules of this list:
   live model/providers, real school network. Residual risks: legacy
   shared-token migration window, simultaneous invite redemption race,
   revocation cannot unshare history already held.
+- Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
+  [`docs/decisions.md`](../decisions.md) collects the eleven open owner
+  decisions — conflict semantics (S50), elevated execution (T27/A27),
+  plugin isolation (T66), share links (C05/S56), session tabs (C03),
+  default-ask fresh-home posture (T22/A06), daemon-survives-window-close
+  (S02), code signing (S08), libnode ABIs (S12), CLI bin shipping (S10),
+  and memory auto-apply vs approval — each with current state grounded
+  in code/ledger, options with cost/risk, a recommendation, what
+  implementing it would touch, and what stays blocked. No owner choice
+  was implemented and no row above changes verdict; the briefs are the
+  pointer, this list stays the status. Memory current behaviour was
+  checked in code: distilled facts queue for approval (round 7), while
+  in-turn memory-tool writes and owner-typed facts apply immediately.
+  Linked from `docs/README.md`. Not pushed.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
@@ -763,7 +777,11 @@ Options for the owner, in increasing order of machinery:
    appending. Breaks offline turns on the phone — against the design.
 
 Recommendation recorded for the owner: option 3 if branch plumbing is
-cheap, else option 1. Not implemented; needs the owner's call.
+cheap, else option 1. Not implemented; needs the owner's call. Round 8
+batch A wrote the full brief as [`docs/decisions.md`](../decisions.md)
+§1 and revises the recommendation there to option 1 (deterministic merge
+order), because branch sessions alone do not settle the non-session
+folds; still not implemented, still the owner's call.
 
 ### Round 3 batch C on `muse-r3-c` (2026-12-15, not yet merged)
 
