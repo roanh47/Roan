@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { mathText, parseMath } from "./math.js";
 import { parseFlowchart } from "./mermaid.js";
 import { parseSequence } from "./mermaid-sequence.js";
+import { parseClassDiagram, parseDiagram, parseStateDiagram } from "./mermaid-state-class.js";
 import { parseBlocks, parseInline } from "./markdown.js";
 
 describe("math subset (C09)", () => {
@@ -88,10 +89,11 @@ describe("mermaid flowchart subset (C10)", () => {
 
   test("unsupported kinds and directives refuse whole, never half-draw", () => {
     expect(parseFlowchart("sequenceDiagram\nA->>B: hi")).toBeNull();
-    expect(parseSequence("sequenceDiagram\nalt ok\nA->>B: hi\nend")).toBeNull();
     expect(parseSequence("flowchart TD\nA --> B")).toBeNull();
     expect(parseFlowchart("flowchart TD\nsubgraph one\nA --> B\nend")).toBeNull();
-    expect(parseFlowchart("flowchart TD\nA --> B\nstyle A fill:#f00")).toBeNull();
+    expect(parseFlowchart('flowchart TD\nA --> B\nclick A "https://example.invalid"')).toBeNull();
+    // Styling is cosmetic: ignored, structure still drawn.
+    expect(parseFlowchart("flowchart TD\nclassDef hot fill:#f00\nA:::hot --> B\nstyle B fill:#0f0\nclass A hot")).not.toBeNull();
     expect(parseFlowchart("not a diagram")).toBeNull();
     expect(parseFlowchart("flowchart TD")).toBeNull();
   });
@@ -127,3 +129,141 @@ describe("sequence subset (C10)", () => {
     ]);
   });
 });
+
+describe("mermaid flowchart expansion (C10)", () => {
+  test("bare header, frontmatter, init directive, semicolons and inline comments", () => {
+    const chart = parseFlowchart(
+      "---\ntitle: Flow\n---\n%%{init: {'theme': 'dark'}}%%\nflowchart\nA --> B; B --> C %% done",
+    );
+    expect(chart?.nodes.map((node) => node.id)).toEqual(["A", "B", "C"]);
+    expect(chart?.direction).toBe("down");
+  });
+
+  test("the full common shape set parses with its shapes", () => {
+    const chart = parseFlowchart(
+      [
+        "flowchart LR",
+        "A([Start]) --> B[[Sub]] --> C[(DB)] --> D{{Hex}}",
+        "D --> E[/Para/] --> F[/Trap\\] --> G>Flag] --> H(((End)))",
+      ].join("\n"),
+    );
+    expect(chart?.nodes.map((node) => node.shape)).toEqual([
+      "stadium", "subroutine", "cylinder", "hexagon",
+      "parallelogram", "trapezoid", "asymmetric", "circle",
+    ]);
+  });
+
+  test("text-label edges, bidirectional, plain and group edges", () => {
+    const chart = parseFlowchart(
+      ["flowchart TD", "A -- yes --> B", "B <--> C", "D & E --> F", "F --- G", "G -. maybe .-> H"].join("\n"),
+    );
+    expect(chart?.edges).toContainEqual(
+      expect.objectContaining({ from: "A", to: "B", label: "yes" }),
+    );
+    expect(chart?.edges.find((edge) => edge.from === "B")?.both).toBe(true);
+    expect(chart?.edges.filter((edge) => edge.to === "F")).toHaveLength(2);
+    expect(chart?.edges.find((edge) => edge.to === "G")?.arrow).toBe(false);
+    expect(chart?.edges.find((edge) => edge.to === "H")).toEqual(
+      expect.objectContaining({ label: "maybe", dashed: true }),
+    );
+  });
+
+  test("quoted labels keep delimiters; markup and entities become words", () => {
+    const chart = parseFlowchart(
+      'flowchart TD\nA["foo [bar] (baz)"] --> B[<b>Bold</b> &amp; <i>calm</i>]\nB -->|a #35; b| C',
+    );
+    expect(chart?.nodes[0]?.label).toBe("foo [bar] (baz)");
+    expect(chart?.nodes[1]?.label).toBe("Bold & calm");
+    expect(chart?.edges[1]?.label).toBe("a # b");
+  });
+
+  test("hostile and oversized input refuses or stays inert text", () => {
+    const chart = parseFlowchart("flowchart TD\nA[<script>alert(1)</script>] --> B");
+    expect(chart?.nodes[0]?.label).toBe("alert(1)");
+    expect(chart?.nodes[0]?.label).not.toContain("<");
+    const huge = parseFlowchart(`flowchart TD\nA[${"x".repeat(5000)}] --> B`);
+    expect((huge?.nodes[0]?.label.length ?? 0)).toBeLessThanOrEqual(200);
+    expect(parseFlowchart(`flowchart TD\n${"A --> B\n".repeat(20000)}`)).toBeNull();
+    expect(parseFlowchart("flowchart TD\nA --> ")).toBeNull();
+    expect(parseFlowchart("")).toBeNull();
+  });
+});
+
+describe("sequence expansion (C10)", () => {
+  test("alt/else/end blocks draw as labelled dividers and must balance", () => {
+    const diagram = parseSequence(
+      ["sequenceDiagram", "alt ok", "A->>B: hi", "else no", "A->>B: bye", "end"].join("\n"),
+    );
+    expect(diagram?.steps.map((step) => [step.kind, step.label])).toEqual([
+      ["block", "alt: ok"],
+      ["message", "hi"],
+      ["block", "else: no"],
+      ["message", "bye"],
+      ["block", "end"],
+    ]);
+    expect(parseSequence("sequenceDiagram\nalt ok\nA->>B: hi")).toBeNull();
+    expect(parseSequence("sequenceDiagram\nA->>B: hi\nend")).toBeNull();
+    expect(parseSequence("sequenceDiagram\nelse no\nA->>B: hi")).toBeNull();
+  });
+
+  test("activation marks, create/destroy and bidirectional arrows", () => {
+    const diagram = parseSequence(
+      ["sequenceDiagram", "create participant B", "A->>+B: hi", "B-->>-A: yo", "A<<->>B: both", "destroy B"].join("\n"),
+    );
+    expect(diagram?.actors.map((actor) => actor.id)).toEqual(["B", "A"]);
+    expect(diagram?.steps.map((step) => step.label)).toEqual(["hi", "yo", "both"]);
+    expect(diagram?.steps[1]?.dashed).toBe(true);
+  });
+});
+
+describe("state and class diagrams (C10)", () => {
+  test("state transitions, start/end, labels and choice", () => {
+    const chart = parseStateDiagram(
+      [
+        "stateDiagram-v2",
+        "[*] --> Idle",
+        'state "Waiting for work" as Idle',
+        "Idle --> Running: start",
+        "Running --> Done",
+        "Done --> [*]",
+      ].join("\n"),
+    );
+    expect(chart?.nodes.map((node) => node.label)).toContain("Waiting for work");
+    expect(chart?.nodes.filter((node) => node.shape === "circle")).toHaveLength(2);
+    expect(chart?.edges).toContainEqual(
+      expect.objectContaining({ from: "Idle", to: "Running", label: "start" }),
+    );
+    expect(parseStateDiagram("stateDiagram-v2\nstate Outer {\nInner --> [*]\n}")).toBeNull();
+    expect(parseDiagram("stateDiagram-v2\n[*] --> A")).not.toBeNull();
+  });
+
+  test("class relations lay out parent-first with labels and cardinalities", () => {
+    const chart = parseClassDiagram(
+      [
+        "classDiagram",
+        "class Animal {",
+        "  +String name",
+        "  +speak()",
+        "}",
+        "Animal <|-- Dog",
+        'Dog "1" --> "*" Toy : owns',
+        "class Box~T~",
+        "Box~T~ *-- Toy",
+      ].join("\n"),
+    );
+    expect(chart?.nodes.map((node) => node.label)).toContain("Box<T>");
+    // Inheritance edge runs child -> parent so the parent layers first.
+    expect(chart?.edges).toContainEqual(
+      expect.objectContaining({ from: "Dog", to: "Animal" }),
+    );
+    expect(chart?.edges).toContainEqual(
+      expect.objectContaining({ from: "Dog", to: "Toy", label: "owns" }),
+    );
+    expect(chart?.nodes.find((node) => node.id === "Animal")?.layer).toBeLessThan(
+      chart?.nodes.find((node) => node.id === "Dog")?.layer ?? 99,
+    );
+    expect(parseClassDiagram("classDiagram\nnamespace Shapes {\nclass Circle\n}")).toBeNull();
+    expect(parseClassDiagram("classDiagram\nclass Unclosed {")).toBeNull();
+  });
+});
+

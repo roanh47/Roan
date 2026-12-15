@@ -110,7 +110,9 @@ plan-mode toggle, and send.
   file before send. A PDF attaches as its extracted text (plain and
   FlateDecode content streams; a scanned or encrypted PDF is refused by
   name, since it holds no readable text), and a Jupyter notebook attaches
-  as its rendered cells and outputs. A binary, an oversized file or a
+  as its rendered cells and plain-text outputs (rich HTML/script outputs
+  are dropped, never rendered; an oversized notebook truncates with a
+  marker instead of refusing). A binary, an oversized file or a
   photo this device cannot decode is refused with the reason on screen,
   never silently. `read_file` reads PDFs and notebooks the same way. Workspace files still attach as `@path` mentions (`@node:path`
   for another node's file), expanded by the daemon.
@@ -161,7 +163,9 @@ Windows/Linux.
 ## What is not here
 
 Session tabs (one conversation at a time, by design), a versioned
-artifacts/canvas surface (an HTML/SVG block previews in place, sandboxed,
+artifacts/canvas surface (an HTML/SVG block previews in place, sandboxed
+and inline-only — no network loads from a preview),
 but there is no canvas with versions or editing), and read-only share
-links. Math/LaTeX, mermaid flowcharts and configurable keybindings are
+links. Math/LaTeX, mermaid diagrams (flowchart, sequence, state, class) and
+configurable keybindings are
 built. The full open list is `docs/manager/truth.md`.

@@ -1,82 +1,14 @@
 import type { ReactElement } from "react";
-import { mathText, parseMath, type MathNode } from "../math.js";
-import { parseFlowchart, type FlowNode } from "../mermaid.js";
+import type { FlowNode } from "../mermaid.js";
+import { parseDiagram } from "../mermaid-state-class.js";
+
+export { MathSpan } from "./MathSpan.js";
 
 /**
- * Math and mermaid rendering for chat answers (ledger C09/C10). Both are
- * hand-rolled subsets with no dependency: math becomes styled text nodes,
- * a flowchart becomes SVG. Unsupported input never disappears — the caller
- * keeps the source visible.
+ * Mermaid rendering for chat answers (ledger C10): flowchart, state and
+ * class diagrams become SVG. Unsupported input never disappears — the
+ * caller keeps the source visible.
  */
-
-function MathTree({ node }: { node: MathNode }): ReactElement {
-  switch (node.kind) {
-    case "text":
-      return <span>{node.text}</span>;
-    case "row":
-      return (
-        <>
-          {node.children.map((child, index) => (
-            <MathTree node={child} key={index} />
-          ))}
-        </>
-      );
-    case "sup":
-      return (
-        <span>
-          <MathTree node={node.base} />
-          <sup>
-            <MathTree node={node.script} />
-          </sup>
-        </span>
-      );
-    case "sub":
-      return (
-        <span>
-          <MathTree node={node.base} />
-          <sub>
-            <MathTree node={node.script} />
-          </sub>
-        </span>
-      );
-    case "frac":
-      return (
-        <span className="md__frac">
-          <span className="md__frac-top">
-            <MathTree node={node.top} />
-          </span>
-          <span className="md__frac-bottom">
-            <MathTree node={node.bottom} />
-          </span>
-        </span>
-      );
-    case "sqrt":
-      return (
-        <span className="md__sqrt">
-          √<span className="md__sqrt-body">
-            <MathTree node={node.body} />
-          </span>
-        </span>
-      );
-  }
-}
-
-export function MathSpan({ source, display }: { source: string; display?: boolean }): ReactElement {
-  const tree = parseMath(source);
-  const label = mathText(tree);
-  if (display === true) {
-    return (
-      <div className="md__math md__math--display" role="math" aria-label={label} title={source}>
-        <MathTree node={tree} />
-      </div>
-    );
-  }
-  return (
-    <span className="md__math" role="math" aria-label={label} title={source}>
-      <MathTree node={tree} />
-    </span>
-  );
-}
 
 const NODE_W = 150;
 const NODE_H = 44;
@@ -105,12 +37,56 @@ function nodeCenter(
   };
 }
 
+function NodeShape({ node, cx, cy }: { node: FlowNode; cx: number; cy: number }): ReactElement {
+  const x = cx - NODE_W / 2;
+  const y = cy - NODE_H / 2;
+  const points = (pairs: readonly (readonly [number, number])[]): string =>
+    pairs.map(([px, py]) => `${String(px)},${String(py)}`).join(" ");
+  switch (node.shape) {
+    case "diamond":
+      return <polygon points={points([[cx, y], [x + NODE_W, cy], [cx, y + NODE_H], [x, cy]])} className="md__diagram-node" />;
+    case "circle":
+      return <ellipse cx={cx} cy={cy} rx={NODE_W / 2} ry={NODE_H / 2} className="md__diagram-node" />;
+    case "hexagon":
+      return <polygon points={points([[x + 18, y], [x + NODE_W - 18, y], [x + NODE_W, cy], [x + NODE_W - 18, y + NODE_H], [x + 18, y + NODE_H], [x, cy]])} className="md__diagram-node" />;
+    case "parallelogram":
+      return <polygon points={points([[x + 16, y], [x + NODE_W, y], [x + NODE_W - 16, y + NODE_H], [x, y + NODE_H]])} className="md__diagram-node" />;
+    case "trapezoid":
+      return <polygon points={points([[x + 16, y], [x + NODE_W - 16, y], [x + NODE_W, y + NODE_H], [x, y + NODE_H]])} className="md__diagram-node" />;
+    case "asymmetric":
+      return <polygon points={points([[x, y], [x + NODE_W - 14, y], [x + NODE_W, cy], [x + NODE_W - 14, y + NODE_H], [x, y + NODE_H], [x + 14, cy]])} className="md__diagram-node" />;
+    case "subroutine":
+      return (
+        <g>
+          <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={8} className="md__diagram-node" />
+          <line x1={x + 10} y1={y} x2={x + 10} y2={y + NODE_H} className="md__diagram-edge" />
+          <line x1={x + NODE_W - 10} y1={y} x2={x + NODE_W - 10} y2={y + NODE_H} className="md__diagram-edge" />
+        </g>
+      );
+    case "cylinder":
+      return (
+        <g>
+          <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={NODE_H / 2} className="md__diagram-node" />
+          <ellipse cx={cx} cy={y + 7} rx={NODE_W / 2 - 12} ry={7} className="md__diagram-node" />
+        </g>
+      );
+    default:
+      return (
+        <rect
+          x={x} y={y} width={NODE_W} height={NODE_H}
+          rx={node.shape === "round" || node.shape === "stadium" ? NODE_H / 2 : 8}
+          className="md__diagram-node"
+        />
+      );
+  }
+}
+
 /**
- * A mermaid flowchart as SVG, or null when the source is outside the
- * supported subset (the caller then shows the source as code).
+ * A mermaid flowchart, state or class diagram as SVG, or null when the
+ * source is outside the supported subset (the caller shows the source).
  */
 export function MermaidDiagram({ source }: { source: string }): ReactElement | null {
-  const chart = parseFlowchart(source);
+  const chart = parseDiagram(source);
   if (chart === null) return null;
   const down = chart.direction === "down";
   const width = down
@@ -143,6 +119,26 @@ export function MermaidDiagram({ source }: { source: string }): ReactElement | n
           const y1 = down ? a.y + NODE_H / 2 : a.y;
           const x2 = down ? b.x : b.x - NODE_W / 2;
           const y2 = down ? b.y - NODE_H / 2 : b.y;
+          const label =
+            edge.label.length > 32 ? `${edge.label.slice(0, 31)}…` : edge.label;
+          if (edge.from === edge.to) {
+            return (
+              <g key={index}>
+                <path
+                  d={`M ${String(a.x + NODE_W / 2 - 12)} ${String(a.y - NODE_H / 2)} c 34 -26 34 26 12 ${String(NODE_H / 2 + 12)}`}
+                  fill="none"
+                  className="md__diagram-edge"
+                  strokeDasharray={edge.dashed ? "5 4" : undefined}
+                  markerEnd={edge.arrow ? "url(#roan-arrow)" : undefined}
+                />
+                {label.length > 0 ? (
+                  <text x={a.x + NODE_W / 2 + 30} y={a.y - NODE_H / 2 - 8} className="md__diagram-edgelabel" textAnchor="middle">
+                    {label}
+                  </text>
+                ) : null}
+              </g>
+            );
+          }
           return (
             <g key={index}>
               <line
@@ -152,11 +148,12 @@ export function MermaidDiagram({ source }: { source: string }): ReactElement | n
                 y2={y2}
                 className="md__diagram-edge"
                 strokeDasharray={edge.dashed ? "5 4" : undefined}
+                markerStart={edge.both === true ? "url(#roan-arrow)" : undefined}
                 markerEnd={edge.arrow ? "url(#roan-arrow)" : undefined}
               />
-              {edge.label.length > 0 ? (
+              {label.length > 0 ? (
                 <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className="md__diagram-edgelabel" textAnchor="middle">
-                  {edge.label}
+                  {label}
                 </text>
               ) : null}
             </g>
@@ -164,20 +161,9 @@ export function MermaidDiagram({ source }: { source: string }): ReactElement | n
         })}
         {chart.nodes.map((node) => {
           const center = centerOf(node);
-          const x = center.x - NODE_W / 2;
-          const y = center.y - NODE_H / 2;
           return (
             <g key={node.id}>
-              {node.shape === "diamond" ? (
-                <polygon
-                  points={`${String(center.x)},${String(y)} ${String(x + NODE_W)},${String(center.y)} ${String(center.x)},${String(y + NODE_H)} ${String(x)},${String(center.y)}`}
-                  className="md__diagram-node"
-                />
-              ) : node.shape === "circle" ? (
-                <ellipse cx={center.x} cy={center.y} rx={NODE_W / 2} ry={NODE_H / 2} className="md__diagram-node" />
-              ) : (
-                <rect x={x} y={y} width={NODE_W} height={NODE_H} rx={node.shape === "round" ? NODE_H / 2 : 8} className="md__diagram-node" />
-              )}
+              <NodeShape node={node} cx={center.x} cy={center.y} />
               <text x={center.x} y={center.y} className="md__diagram-label" textAnchor="middle" dominantBaseline="central">
                 {node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label}
               </text>

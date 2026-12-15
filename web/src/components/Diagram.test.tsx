@@ -40,9 +40,24 @@ describe("Markdown math and diagrams (C09/C10)", () => {
   });
 
   test("an unsupported diagram kind shows its source, labelled", () => {
-    const html = render("```mermaid\nclassDiagram\nA <|-- B\n```");
+    const html = render("```mermaid\npie title Pets\n\"Dogs\" : 3\n```");
     expect(html).not.toContain("<svg");
     expect(html).toContain("not drawn yet");
-    expect(html).toContain("classDiagram");
+    expect(html).toContain("pie title Pets");
+  });
+
+  test("state and class diagrams render as labelled SVG", () => {
+    const state = render("```mermaid\nstateDiagram-v2\n[*] --> Idle\nIdle --> [*]\n```");
+    expect(state).toContain("<svg");
+    expect(state).toContain("Idle");
+    const klass = render("```mermaid\nclassDiagram\nAnimal <|-- Dog\n```");
+    expect(klass).toContain("<svg");
+    expect(klass).toContain('aria-label="Diagram: Animal, Dog"');
+  });
+
+  test("hostile labels render as escaped text, never markup", () => {
+    const html = render("```mermaid\nflowchart TD\nA[<img src=x onerror=alert(1)>] --> B\n```");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("onerror");
   });
 });

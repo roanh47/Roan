@@ -114,10 +114,16 @@ export async function intakeFiles(
       textChars += content.length;
       continue;
     }
-    // A rough byte ceiling first, so a huge file is refused unread.
-    if (file.size > MAX_TEXT_ATTACHMENT_CHARS * 4) {
+    // A rough byte ceiling first, so a huge file is refused unread. A
+    // notebook gets the PDF-sized ceiling: its base64 outputs are most
+    // of the file and none of the rendered text, so the text caps below
+    // are the ones that should decide.
+    const notebook = file.name.toLowerCase().endsWith(".ipynb");
+    if (file.size > (notebook ? MAX_PDF_BYTES : MAX_TEXT_ATTACHMENT_CHARS * 4)) {
       refused.push(
-        `"${file.name}" is too large to attach (over ${String(Math.round(MAX_TEXT_ATTACHMENT_CHARS / 1000))}k characters of text).`,
+        notebook
+          ? `"${file.name}" is too large to attach (over 16 MB).`
+          : `"${file.name}" is too large to attach (over ${String(Math.round(MAX_TEXT_ATTACHMENT_CHARS / 1000))}k characters of text).`,
       );
       continue;
     }
@@ -128,17 +134,33 @@ export async function intakeFiles(
       refused.push(`"${file.name}" could not be read.`);
       continue;
     }
-    if (file.name.toLowerCase().endsWith(".ipynb")) {
-      content = renderNotebook(content) ?? content;
+    let derived = false;
+    if (notebook) {
+      const rendered = renderNotebook(content);
+      if (rendered !== null) {
+        content = rendered;
+        derived = true;
+      }
     }
     if (content.length === 0) {
       refused.push(`"${file.name}" is empty, so there was nothing to attach.`);
     } else if (looksBinary(content)) {
       refused.push(`"${file.name}" looks like a binary file, not text, so it was not attached.`);
-    } else if (content.length > MAX_TEXT_ATTACHMENT_CHARS) {
+    } else if (content.length > MAX_TEXT_ATTACHMENT_CHARS && !derived) {
       refused.push(
         `"${file.name}" is too large to attach (${String(Math.round(content.length / 1000))}k characters; the limit is ${String(Math.round(MAX_TEXT_ATTACHMENT_CHARS / 1000))}k).`,
       );
+    } else if (derived && content.length > Math.min(MAX_TEXT_ATTACHMENT_CHARS, MAX_TEXT_ATTACHMENTS_TOTAL_CHARS - textChars)) {
+      // A notebook's rendered text truncates like a PDF's extracted text
+      // instead of refusing the whole file for its last cells.
+      const room = Math.min(MAX_TEXT_ATTACHMENT_CHARS, MAX_TEXT_ATTACHMENTS_TOTAL_CHARS - textChars);
+      if (room <= 0) {
+        refused.push(`"${file.name}" was not attached: the attached text together passes the limit.`);
+      } else {
+        const kept = `${content.slice(0, room)}\n\n[Notebook truncated at ${String(room)} characters]`;
+        nextTexts.push({ name: file.name, content: kept });
+        textChars += kept.length;
+      }
     } else if (textChars + content.length > MAX_TEXT_ATTACHMENTS_TOTAL_CHARS) {
       refused.push(
         `"${file.name}" was not attached: the attached text together passes ${String(Math.round(MAX_TEXT_ATTACHMENTS_TOTAL_CHARS / 1000))}k characters.`,

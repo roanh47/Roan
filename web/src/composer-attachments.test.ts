@@ -34,3 +34,50 @@ describe("intakeFiles pdf and notebook", () => {
     expect(intake.texts[0]?.content).not.toContain("nbformat");
   });
 });
+describe("intakeFiles notebook edge cases", () => {
+  it("a notebook heavy with base64 outputs attaches by its rendered text", async () => {
+    const notebook = JSON.stringify({
+      cells: [
+        {
+          cell_type: "code",
+          source: "plot()",
+          outputs: [
+            { output_type: "display_data", data: { "image/png": "A".repeat(400_000), "text/plain": "<Figure>" } },
+          ],
+        },
+      ],
+    });
+    const intake = await intakeFiles([new File([notebook], "fig.ipynb", { type: "" })], empty);
+    expect(intake.refused).toEqual([]);
+    expect(intake.texts[0]?.content).toContain("plot()");
+    expect(intake.texts[0]?.content).not.toContain("AAAA");
+  });
+
+  it("an oversized rendered notebook truncates with a marker instead of refusing", async () => {
+    const notebook = JSON.stringify({
+      cells: Array.from({ length: 400 }, (_, i) => ({
+        cell_type: "markdown",
+        source: `cell ${String(i)} ${"x".repeat(300)}`,
+      })),
+    });
+    const intake = await intakeFiles([new File([notebook], "big.ipynb", { type: "" })], empty);
+    expect(intake.refused).toEqual([]);
+    expect(intake.texts[0]?.content).toContain("Notebook truncated");
+    expect((intake.texts[0]?.content.length ?? 0)).toBeLessThan(65_000);
+  });
+
+  it("hostile notebook outputs attach inert", async () => {
+    const notebook = JSON.stringify({
+      cells: [
+        {
+          cell_type: "code",
+          source: "x",
+          outputs: [{ output_type: "display_data", data: { "text/html": "<script>alert(1)</script>" } }],
+        },
+      ],
+    });
+    const intake = await intakeFiles([new File([notebook], "evil.ipynb", { type: "" })], empty);
+    expect(intake.texts[0]?.content).not.toContain("alert(1)");
+  });
+});
+

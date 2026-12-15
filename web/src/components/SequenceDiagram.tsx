@@ -60,6 +60,16 @@ export function SequenceDiagramView({ source }: { source: string }): ReactElemen
           const y = PAD + ACTOR_H + 18 + index * STEP_H;
           const x1 = centerX.get(step.from) ?? PAD;
           const x2 = centerX.get(step.to) ?? PAD;
+          if (step.kind === "block") {
+            return (
+              <g key={index}>
+                <line x1={PAD} y1={y} x2={width - PAD} y2={y} className="md__diagram-edge" strokeDasharray="2 4" />
+                <text x={PAD + 4} y={y - 5} className="md__diagram-edgelabel">
+                  {step.label.length > 56 ? `${step.label.slice(0, 55)}…` : step.label}
+                </text>
+              </g>
+            );
+          }
           if (step.kind === "note") {
             const left = Math.min(x1, x2) - ACTOR_W / 2 + 8;
             const noteWidth = Math.abs(x2 - x1) + ACTOR_W - 16;

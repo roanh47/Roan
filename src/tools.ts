@@ -88,7 +88,20 @@ export const readFile: Tool = {
   async run(args, ctx) {
     const target = resolveInside(ctx.cwd, args["path"]);
     let content: string;
-    if (target.toLowerCase().endsWith(".pdf")) {
+    // A PDF or notebook is read whole before it is rendered, so its size
+    // is refused up front instead of after the memory is spent. Ordinary
+    // text keeps the old behaviour: read, then truncate the answer.
+    const lower = target.toLowerCase();
+    if (lower.endsWith(".pdf") || lower.endsWith(".ipynb")) {
+      const { size } = await fs.stat(target);
+      const cap = lower.endsWith(".pdf") ? 32 * 1024 * 1024 : 16 * 1024 * 1024;
+      if (size > cap) {
+        throw new Error(
+          `"${path.basename(target)}" is too large to read (${String(Math.round(size / 1048576))} MB; the limit is ${String(cap / 1048576)} MB)`,
+        );
+      }
+    }
+    if (lower.endsWith(".pdf")) {
       content = await extractPdfText(new Uint8Array(await fs.readFile(target)));
       if (content.length === 0) {
         throw new Error(
@@ -97,7 +110,7 @@ export const readFile: Tool = {
       }
     } else {
       content = await fs.readFile(target, "utf8");
-      if (target.toLowerCase().endsWith(".ipynb")) content = renderNotebook(content) ?? content;
+      if (lower.endsWith(".ipynb")) content = renderNotebook(content) ?? content;
     }
     return content.length > 40_000 ? content.slice(0, 40_000) + "\n…(truncated)" : content;
   },
