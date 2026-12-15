@@ -8,7 +8,7 @@ import { EventStore } from "../chain/store.js";
 import { allTools } from "../tools.js";
 import { parsePolicy } from "../tools/policy.js";
 import { createAuditLog, type AuditLog } from "../safety/audit-log.js";
-import { serveDelegation, type RelayOptions } from "./relay.js";
+import { callNode, serveDelegation, type RelayOptions } from "./relay.js";
 
 /**
  * A relayed call is re-checked on the machine that executes it, through the
@@ -136,6 +136,51 @@ describe("relayed calls are re-checked on the executor", () => {
       assert.match(result.output, /not delegable/);
     } finally {
       await h.cleanup();
+    }
+  });
+});
+
+describe("two nodes over one chain", () => {
+  it("callNode on A is served by B and the answer returns through the chain", async () => {
+    const dirA = await fs.mkdtemp(path.join(os.tmpdir(), "roan-relay-a-"));
+    const dirB = await fs.mkdtemp(path.join(os.tmpdir(), "roan-relay-b-"));
+    const store = EventStore.open(":memory:");
+    try {
+      await fs.writeFile(path.join(dirB, "only-on-b.txt"), "from b\n", "utf8");
+      const optionsA: RelayOptions = {
+        store,
+        chain: "chain-1",
+        node: "node-a",
+        tools: allTools(),
+        cwd: dirA,
+        timeoutMs: 5_000,
+      };
+      const optionsB: RelayOptions = { ...optionsA, node: "node-b", cwd: dirB };
+      // B's replication loop, in miniature: serve every new chain event.
+      let served = 0;
+      const pump = setInterval(() => {
+        const events = store.read("chain-1", served + 1, 100);
+        for (const event of events) {
+          served = Math.max(served, event.seq);
+          void serveDelegation(optionsB, event);
+        }
+      }, 25);
+      try {
+        const output = await callNode(optionsA, "node-b", "read_file", { path: "only-on-b.txt" });
+        assert.match(output, /from b/);
+        // A file that only exists on A is not readable through B: the path
+        // belongs to the machine that executes.
+        await fs.writeFile(path.join(dirA, "only-on-a.txt"), "from a\n", "utf8");
+        await assert.rejects(callNode(optionsA, "node-b", "read_file", { path: "only-on-a.txt" }));
+      } finally {
+        clearInterval(pump);
+      }
+      await assert.rejects(callNode(optionsA, "node-a", "read_file", { path: "x" }), /this machine/);
+      await assert.rejects(callNode(optionsA, "node-b", "delete_path", { path: "x" }), /cannot be run/);
+    } finally {
+      store.close();
+      await fs.rm(dirA, { recursive: true, force: true });
+      await fs.rm(dirB, { recursive: true, force: true });
     }
   });
 });
