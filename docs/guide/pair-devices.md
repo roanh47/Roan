@@ -14,15 +14,15 @@ On the laptop (the device where you created the chain):
 
 1. Open **⚙ Settings → Sync**. The screen's line is "Every device runs
    its own Roan; the chain keeps them equal."
-2. Tap **Invite a device**. The code appears with a **Copy** button.
-   (**Hide the invite** closes it again.)
+2. Tap **Create an invite** (or **Invite a device** if one is already
+   outstanding). A QR square and the code appear, with a countdown and a
+   **Copy** button.
 
-Treat the code like a password. Whoever has it can join your chain and
-read the whole history, including your model key. It does not expire and
-cannot be revoked or made single-use today, so do not post it anywhere,
-and do not send it through a channel you would not send a password
-through. Showing it to your own phone's screen and typing or pasting it
-yourself is the intended path; there is no QR code to scan.
+Treat the code like a password while it lives: whoever redeems it can join
+your chain and read the whole history, including your model key. It works
+once, expires after 15 minutes, and **Revoke this invite** kills it before
+use — but still do not post it anywhere or send it through a channel you
+would not send a password through.
 
 ## Join on the new device
 

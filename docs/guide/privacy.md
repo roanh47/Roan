@@ -54,9 +54,11 @@ either.
 
 ## The invite code, and losing a device
 
-The invite code is a bearer credential: whoever has it can join and read
-the chain. It has no expiry, no single-use, and no revocation today, and
-leaving a chain on a device does not revoke it. Practical consequences:
+The invite code is a one-time bearer secret: whoever redeems it first can
+join and read the chain. It expires after 15 minutes and can be revoked
+before use in **Settings → Sync**, where a device can also be revoked for
+good — it stops syncing and its old credentials stop working. Practical
+consequences:
 
 - Never post the code, and share it only with your own devices.
 - If a device is lost or stolen, assume its copy of the chain — history
