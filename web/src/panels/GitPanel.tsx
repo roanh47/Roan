@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactElement } from "react";
 
+import { Diff } from "../components/Diff.js";
 import { cssVar, fonts, radii, space } from "../theme.js";
 
 /** Per-file line counts, mirroring `FileStat` without importing the core. */
@@ -32,6 +33,10 @@ interface Props {
   draft?: string;
   /** Disables Commit while a commit is already running. */
   busy?: boolean;
+  /** Unified diff of staged then unstaged changes; empty when there is none. */
+  diff?: string;
+  /** Why the daemon could not produce a diff, when it could not. */
+  diffError?: string | null;
 }
 
 const row: CSSProperties = {
@@ -114,7 +119,7 @@ function blocker(files: readonly GitChangedFile[], text: string, busy: boolean):
  * the callbacks come from the orchestrator, so the same panel works against a
  * local repository and one reached through a tool on another machine.
  */
-export function GitPanel({ files, onCommit, status = null, draft = "", busy = false }: Props): ReactElement {
+export function GitPanel({ files, onCommit, status = null, draft = "", busy = false, diff = "", diffError = null }: Props): ReactElement {
   const [text, setText] = useState(draft);
   const blockedBy = blocker(files, text, busy);
 
@@ -157,6 +162,15 @@ export function GitPanel({ files, onCommit, status = null, draft = "", busy = fa
           </li>
         ))}
       </ul>
+
+      {diff.length > 0 ? <Diff diff={diff} title="Staged and unstaged diff" /> : null}
+      {diff.length === 0 && files.length > 0 ? (
+        <p className="panel__hint">
+          {diffError !== null && diffError.length > 0
+            ? `No diff shown: ${diffError}`
+            : "No diff for these changes — untracked files have none until they are added."}
+        </p>
+      ) : null}
 
       <form
         className="panel__form"

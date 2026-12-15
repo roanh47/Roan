@@ -95,7 +95,7 @@ export interface Turns {
   openNewSession: (title?: string, ephemeral?: boolean) => string | null;
   toolsForTurn: (hooks?: HookConfig | null, hookEnv?: Record<string, string>) => readonly Tool[];
   /** The owner's answer to an approval request, or null when it expired. */
-  answerApproval: (req: string, allow: boolean) => { tool: string; learn: boolean } | null;
+  answerApproval: (req: string, allow: boolean) => { tool: string; learn: boolean; session: string | null } | null;
   /** The owner's answer to a waiting question; false when it is no longer waiting. */
   answerOwner: (id: string, answer: string) => boolean;
   /** A skill or memory change makes every held system prompt stale. */
@@ -176,12 +176,14 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
    * Permission a tool asks for before it runs. The request becomes a chain
    * event — the app shows it with Approve/Deny — and the answer arrives as a
    * `tool_approve` frame. An allow is learned (the next call does not ask), a
-   * deny answers this call only, a timeout refuses honestly.
+   * deny answers this call only, a timeout refuses honestly. The event is
+   * tagged with the conversation that asked, so the card renders only there
+   * (other conversations get a waiting badge, not someone else's question).
    */
   const APPROVAL_TIMEOUT_MS = 180_000;
   const pendingApprovals = new Map<
     string,
-    { tool: string; learn: boolean; timer: NodeJS.Timeout; resolve: (decision: ApprovalAnswer) => void }
+    { tool: string; learn: boolean; session: string | null; timer: NodeJS.Timeout; resolve: (decision: ApprovalAnswer) => void }
   >();
   /**
    * A `reason` means the question is about this one call (a dangerous shell
@@ -193,6 +195,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     reason?: string,
     preview?: string,
     signal?: AbortSignal,
+    session?: string,
   ): Promise<ApprovalAnswer> => {
     if (ctx.session === null) return Promise.resolve("deny");
     const current = ctx.session;
@@ -201,7 +204,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       id: uuid(),
       node: current.identity.nodeId,
       type: "approval_request",
-      data: { req, tool, args, ...(reason !== undefined ? { reason, once: true } : {}), ...(preview !== undefined ? { preview } : {}) },
+      data: { req, tool, args, ...(session !== undefined && session.length > 0 ? { session } : {}), ...(reason !== undefined ? { reason, once: true } : {}), ...(preview !== undefined ? { preview } : {}) },
     });
     ctx.control?.broadcast({ t: "append", event: request });
     return new Promise((resolve) => {
@@ -217,18 +220,21 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       };
       const timer = setTimeout(() => settle("timeout"), APPROVAL_TIMEOUT_MS);
       timer.unref?.();
-      pendingApprovals.set(req, { tool, learn: reason === undefined, timer, resolve: settle });
+      pendingApprovals.set(req, { tool, learn: reason === undefined, session: session !== undefined && session.length > 0 ? session : null, timer, resolve: settle });
       if (signal !== undefined) {
         if (signal.aborted) settle("deny");
         else signal.addEventListener("abort", () => settle("deny"), { once: true });
       }
     });
   };
-  const answerApproval = (req: string, allow: boolean): { tool: string; learn: boolean } | null => {
+  const answerApproval = (
+    req: string,
+    allow: boolean,
+  ): { tool: string; learn: boolean; session: string | null } | null => {
     const pending = pendingApprovals.get(req);
     if (pending === undefined) return null;
     pending.resolve(allow ? "allow" : "deny");
-    return { tool: pending.tool, learn: pending.learn };
+    return { tool: pending.tool, learn: pending.learn, session: pending.session };
   };
 
   /** The `before_tool` / `after_tool` hooks of one turn, with its env. */
@@ -358,7 +364,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       const policy = policyFor(tool.name);
       return guardTool(tool, {
         ask,
-        askPermission,
+        // The question belongs to the conversation whose turn is asking;
+        // hookEnv carries that id for every tool of the turn, Mini included.
+        askPermission: (name, args, reason, preview, signal) =>
+          askPermission(name, args, reason, preview, signal, hookEnv["ROAN_SESSION"]),
         ...around,
         audit,
         limiter,

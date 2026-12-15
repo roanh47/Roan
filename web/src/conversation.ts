@@ -80,7 +80,19 @@ export function visibleEvents(
   // Messages from before sessions existed belong to the oldest one, not to
   // everything: otherwise every new conversation shows the whole chain.
   const firstSession = sessions[0]?.id;
-  const scoped = new Set(["message", "assistant", "reasoning", "error", "checkpoint", "workspace"]);
+  // Approval cards are conversation-scoped too: a question asked in one chat
+  // must not render (or be answerable) in another. Untagged legacy requests
+  // belong to the oldest session, like untagged messages.
+  const scoped = new Set([
+    "message",
+    "assistant",
+    "reasoning",
+    "error",
+    "checkpoint",
+    "workspace",
+    "approval_request",
+    "tool_approval",
+  ]);
   // A branch shows the past it inherited: its parent's events up to the
   // branch point, and that parent's own inherited past before them.
   const inherited = new Map<string, number>();
@@ -138,4 +150,50 @@ export function sideAnswerFor(
   if (assistant === undefined) return { text: "", done: false };
   const text = (assistant.data as { text?: unknown }).text;
   return { text: typeof text === "string" ? text : "", done: true };
+}
+
+/**
+ * Approvals still waiting, per conversation. The card itself only renders in
+ * its own session (see `visibleEvents`), so the rail needs this fold to mark
+ * the other conversations instead of losing the question. An answer that
+ * names its request closes that one; a legacy answer without a request id
+ * closes every open card of its tool, mirroring the transcript. Untagged
+ * legacy requests belong to the oldest session.
+ */
+export function pendingApprovalsBySession(
+  events: readonly ChainEvent[],
+  sessions: readonly SessionSummary[],
+): Map<string, number> {
+  const firstSession = sessions[0]?.id;
+  const open = new Map<string, { session: string; tool: string }>();
+  for (const event of events) {
+    const data = event.data as {
+      req?: unknown;
+      tool?: unknown;
+      session?: unknown;
+      decision?: unknown;
+    } | null;
+    if (event.type === "approval_request") {
+      const req = typeof data?.req === "string" ? data.req : event.id;
+      const session = typeof data?.session === "string" ? data.session : firstSession;
+      if (session === undefined) continue;
+      open.set(req, { session, tool: typeof data?.tool === "string" ? data.tool : "" });
+    } else if (event.type === "tool_approval") {
+      if (data?.decision !== "allow" && data?.decision !== "once" && data?.decision !== "deny") {
+        continue;
+      }
+      if (typeof data.req === "string") {
+        open.delete(data.req);
+      } else if (typeof data.tool === "string") {
+        for (const [req, entry] of open) {
+          if (entry.tool === data.tool) open.delete(req);
+        }
+      }
+    }
+  }
+  const counts = new Map<string, number>();
+  for (const entry of open.values()) {
+    counts.set(entry.session, (counts.get(entry.session) ?? 0) + 1);
+  }
+  return counts;
 }

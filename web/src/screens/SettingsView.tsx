@@ -8,6 +8,8 @@ import { CommandsPanel } from "../panels/CommandsPanel.js";
 import { ComputerUsePanel } from "../panels/ComputerUsePanel.js";
 import { ConnectionsPanel } from "../panels/ConnectionsPanel.js";
 import { GitPage } from "./GitPage.js";
+import { HooksPanel } from "../panels/HooksPanel.js";
+import { PluginsPanel } from "../panels/PluginsPanel.js";
 import { GoalsPanel } from "../panels/GoalsPanel.js";
 import { ImportPage } from "./ImportPage.js";
 import { JobsPanel } from "../panels/JobsPanel.js";
@@ -107,6 +109,10 @@ export function SettingsView({
         <CapabilitiesPanel client={client} />
       ) : page === "tools" ? (
         <ToolsPanel client={client} />
+      ) : page === "hooks" ? (
+        <HooksPanel client={client} />
+      ) : page === "plugins" ? (
+        <PluginsPanel client={client} />
       ) : page === "workspace" ? (
         <WorkspacePanel client={client} />
       ) : page === "schedules" ? (

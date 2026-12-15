@@ -117,6 +117,8 @@ test("A01/A03 approval is asked, learned, and suppresses the next ask", async ()
     );
     const req = (request.data as { req?: string }).req;
     assert.ok(req !== undefined && req.length > 0);
+    // The card belongs to the conversation that asked, and only there.
+    assert.equal((request.data as { session?: string }).session, "s-approval");
     const reply = await daemon.request<{ ok?: boolean; learned?: boolean }>("tool_approve", {
       approval: req,
       allow: true,
@@ -126,6 +128,7 @@ test("A01/A03 approval is asked, learned, and suppresses the next ask", async ()
     assert.equal(lastText(daemon.events(), "assistant"), "Read it once.");
     const learned = daemon.events().find((event) => event.type === "tool_approval");
     assert.equal((learned?.data as { decision?: string }).decision, "allow");
+    assert.equal((learned?.data as { session?: string }).session, "s-approval");
 
     daemon.say("read it again", "s-approval");
     await daemon.waitIdle();

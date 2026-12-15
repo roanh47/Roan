@@ -21,6 +21,8 @@ export type SettingsPage =
   | "schedules"
   | "checkpoints"
   | "tools"
+  | "hooks"
+  | "plugins"
   | "devices"
   | "storage"
   | "about";
@@ -34,6 +36,8 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["commands", "Commands", "your own slash commands"],
   ["agent", "Agent", "tools, skills and MCP servers"],
   ["tools", "Tools & rules", "on or off, ask first, MCP servers"],
+  ["hooks", "Hooks", "shell commands at turn moments; trust per device"],
+  ["plugins", "Plugins", "what loaded on this device, and what failed"],
   ["workspace", "Workspace", "files shared across devices"],
   ["git", "Git", "the workspace repository: changes, and a commit"],
   ["appearance", "Appearance", "dark, light, or follow the system"],

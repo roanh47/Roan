@@ -275,6 +275,46 @@ evidence until this branch merges and is re-audited:
   peers, real browser CDP, desktop notifications/deep links/autostart,
   TTS/dictation, deferred tool schemas, Diff component mounting.
 
+### Round 2 batch A on `muse-r2-a` (2026-12-15, not yet merged)
+
+- Hooks screen (A20, T64 screen half): Settings → Hooks shows the synced
+  `hooks.json` commands, hash and per-device trust state from
+  `hooks_status`, warns that trusting runs them as shell commands on this
+  device, and needs a confirming second tap before `hooks_trust`;
+  `hooks_untrust` stops them here. `web/src/panels/HooksPanel.tsx` +
+  DOM tests against the frame shapes.
+- Plugins screen (T65): Settings → Plugins lists `plugins_list` reports —
+  id, kind, built-in vs home folder, loaded/failed with the loader error —
+  and states plugins run in-process. `web/src/panels/PluginsPanel.tsx` +
+  DOM tests. Plugin host isolation (T66) is unchanged.
+- Diff view (T69/S42): `git_status` now also replies with the staged then
+  unstaged unified diff (`gitWorkspaceDiff`, read-only, capped; a diff
+  failure is reported as `diffError` without losing the file list), and
+  the Git page mounts `web/src/components/Diff.tsx` under the changed
+  files. Untracked files have no diff and the panel says so. Daemon tests
+  in `src/tools/git.test.ts`; web tests in GitPanel/GitPage.
+- Dead web code deleted (S43 remainder, M28, M30): every file unreachable
+  from `web/src/main.tsx` (import graph incl. dynamic imports; only the
+  Tauri plugin imports are dynamic) — ErrorBanner, LoadingSkeleton,
+  ModelPicker, Onboarding, ProviderPicker, SessionRow (+test),
+  SettingsPanel (components and panels), Sidebar, Toast, ToolCard,
+  ToolTimeline, TurnStatus, BackgroundPanel (+test, background.ts),
+  ChatScreen, SettingsScreen, i18n.ts, socket.ts, state.ts, and
+  layout.css (never imported; the old Sidebar three-pane grid, while
+  styles.css owns the live layout). Each duplicates a live surface
+  (Rail, Transcript, ConnectionBanner, OnboardingScreen, ModelSheet,
+  ProvidersPanel, Jobs/Schedules panels, App/Conversation, chain.ts).
+  `docs/app/gui.md` still describes several of them; it was already
+  listed stale in 1.5.
+- Approval session tagging: `approval_request` and its `tool_approval`
+  answer now carry the asking conversation's `session` (daemon
+  `turns.ts`/`requests.ts`; walking test asserts both). The web scopes
+  both event types to that conversation in `visibleEvents` — untagged
+  legacy requests belong to the oldest session — and the rail badges
+  conversations with approvals waiting (`pendingApprovalsBySession`),
+  so a card neither leaks into another chat nor gets lost. Web tests:
+  conversation fold + App DOM (badge shown, card only after switching).
+
 ### 1.7 Decision needed: conflict semantics (S50)
 
 When two nodes append at the same seq while partitioned, today both events
