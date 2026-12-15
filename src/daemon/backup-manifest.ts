@@ -84,7 +84,16 @@ export function parseManifest(raw: string, where: string): BackupManifest {
     const bytes = entry["bytes"];
     const sha256 = entry["sha256"];
     // A manifest may only name plain files beside itself — never a path out.
-    if (typeof name !== "string" || name.length === 0 || name !== basename(name)) {
+    // basename alone lets "." and ".." through (they are their own basename),
+    // and a backslash is a separator on Windows even when parsed on POSIX.
+    if (
+      typeof name !== "string" ||
+      name.length === 0 ||
+      name === "." ||
+      name === ".." ||
+      name.includes("\\") ||
+      name !== basename(name)
+    ) {
       throw new Error(`backup manifest ${where}: files[${String(index)}].name must be a plain file name`);
     }
     if (typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) {
