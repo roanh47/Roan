@@ -156,6 +156,20 @@ Rules of this list:
   NaN/absurd step budget. Proof: `src/providers/stream-chaos.test.ts`,
   `src/agent-chaos.test.ts`. Live-provider terminator behaviour
   unverified; the terminators required are each API's documented ones.
+- Round 6 batch B, clock skew + relay + disk-full: turn-lock activity
+  more than one TTL in the future expires instead of wedging every turn
+  as busy until the wall clock catches up (skew inside one TTL stays
+  live); presence records are capped at 256 with stalest eviction so a
+  sender-name flood cannot grow the map; stopping a turn ends the relay
+  wait for a peer that disconnected mid-turn; only the addressed node's
+  result counts as answered (a spoofed result cannot block execution),
+  the answered lookup is a containing search instead of a 100,000-event
+  scan that missed answers and re-ran replayed requests past it, and
+  serving failures (full disk, closed store) are contained and logged.
+  A file-size-limit child proves a batch that fills the disk rolls back
+  whole with the chain readable and integrity-clean. Proof:
+  `src/turn/lock-chaos.test.ts`, `src/daemon/relay-chaos.test.ts`,
+  `src/chain/store-chaos.test.ts`.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

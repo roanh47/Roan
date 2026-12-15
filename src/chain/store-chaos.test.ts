@@ -222,3 +222,48 @@ test("writeFileAtomicSync round-trips a large payload whole", (t) => {
   writeFileAtomicSync(target, payload);
   assert.equal(readFileSync(target, "utf8"), payload);
 });
+
+test("a disk that fills mid-batch keeps the chain whole and readable", (t) => {
+  if (process.platform === "win32") {
+    t.skip("ulimit is a POSIX shell feature");
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "roan-chaos-db-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dbPath = join(dir, "chain.db");
+  const script = join(dir, "fill.mjs");
+  const storeModule = new URL("./store.js", import.meta.url).pathname;
+  // Batches of ten 20k events under a small file-size limit: a batch that
+  // hits the limit must roll back whole, never land half of itself.
+  writeFileSync(
+    script,
+    `import { EventStore } from ${JSON.stringify(storeModule)};\n` +
+      `const store = EventStore.open(${JSON.stringify(dbPath)});\n` +
+      `let batches = 0;\n` +
+      `try {\n` +
+      `  for (let b = 0; b < 200; b++) {\n` +
+      `    const events = Array.from({length: 10}, (_, i) => ({id: "b"+b+"-"+i, node: "n", type: "message", data: {blob: "x".repeat(20000)}}));\n` +
+      `    store.appendBatch("c", events);\n` +
+      `    batches++;\n` +
+      `  }\n` +
+      `  console.log("filled:" + batches);\n` +
+      `} catch (error) {\n` +
+      `  console.log("failed:" + batches + ":" + error.message.slice(0, 80));\n` +
+      `}\n` +
+      `try { store.close(); } catch {}\n`,
+  );
+  const out = execFileSync("bash", ["-c", `ulimit -f 512; exec node ${JSON.stringify(script)}`], {
+    encoding: "utf8",
+  });
+  assert.match(out, /failed:/, out);
+  const store = EventStore.open(dbPath);
+  try {
+    assert.deepEqual(store.integrity(), [], "the database file is not corrupt");
+    const head = store.head("c");
+    assert.ok(head > 0, "earlier batches survived");
+    assert.equal(head % 10, 0, `head ${String(head)} is a whole number of batches`);
+    assert.equal(store.read("c", 1, head).length, head, "everything durable reads back");
+  } finally {
+    store.close();
+  }
+});
