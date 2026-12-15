@@ -82,6 +82,12 @@ export function secretMatchesHash(secret: string, hashHex: string): boolean {
 /** Folds invite events into one record per invite id, oldest first. */
 export function foldInvites(events: readonly Event[]): Map<string, InviteRecord> {
   const invites = new Map<string, InviteRecord>();
+  // A revoke/redeem that folds before its create (a replayed or reordered
+  // prefix, a hostile peer) is a tombstone, not a no-op: without it the
+  // later create would resurrect an invite that was already spent or
+  // killed. The first terminal statement for an id stands, whenever the
+  // create itself lands.
+  const tombstones = new Map<string, { status: "revoked" | "redeemed"; redeemedBy: string | null }>();
   for (const event of events) {
     const data = asRecord(event.data);
     if (data === null) continue;
@@ -94,22 +100,25 @@ export function foldInvites(events: readonly Event[]): Map<string, InviteRecord>
       // A second create for the same id is not a resurrection: ids are
       // random, so a repeat is a replay, and the first statement stands.
       if (invites.has(id)) continue;
+      const tombstone = tombstones.get(id);
       invites.set(id, {
         id,
         secretHash,
         expiresAt,
         createdBy: text(data, "by") ?? event.node,
-        status: "pending",
-        redeemedBy: null,
+        status: tombstone?.status ?? "pending",
+        redeemedBy: tombstone?.redeemedBy ?? null,
       });
     } else if (event.type === "invite_revoke" || event.type === "invite_redeem") {
+      const status = event.type === "invite_revoke" ? "revoked" : "redeemed";
+      const redeemedBy = event.type === "invite_redeem" ? (text(data, "node") ?? event.node) : null;
       const current = invites.get(id);
-      if (current === undefined || current.status !== "pending") continue;
-      invites.set(id, {
-        ...current,
-        status: event.type === "invite_revoke" ? "revoked" : "redeemed",
-        redeemedBy: event.type === "invite_redeem" ? (text(data, "node") ?? event.node) : null,
-      });
+      if (current === undefined) {
+        if (!tombstones.has(id)) tombstones.set(id, { status, redeemedBy });
+        continue;
+      }
+      if (current.status !== "pending") continue;
+      invites.set(id, { ...current, status, redeemedBy });
     }
   }
   return invites;
