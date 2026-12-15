@@ -149,12 +149,15 @@ it("two nodes with equal heads stay equal and then carry live events", async () 
 });
 
 it(
-  "a colliding seq is reported as a conflict and not merged silently",
+  "S50 (owner decision pending): a colliding seq freezes both sessions instead of rebasing",
   {
     skip:
-      "Current behaviour rebases both events and still reports a conflict, so the two stores end in different "
-      + "order. Whether a hard conflict freezes or merges deterministically is a 0.1.1 design decision; this "
-      + "test encodes the old freeze semantics and must be rewritten with that decision.",
+      "SKIPPED ON PURPOSE — conflict semantics are the owner's open decision (S50, docs/manager/truth.md "
+      + "section 1.7: deterministic merge vs freeze-and-ask vs branch sessions vs single-writer lease). "
+      + "Current behaviour rebases both events and reports the conflict, so the two stores hold the same "
+      + "events in mirrored order. This test encodes the old freeze semantics (both sessions stop at "
+      + "'conflicted', neither branch moves) and must be rewritten or deleted when the owner picks; "
+      + "do not unskip it as a bug fix.",
   },
   async () => {
   // Both sides share the same history up to and including seq 3, then each

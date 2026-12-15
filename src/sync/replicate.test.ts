@@ -464,3 +464,175 @@ describe("replication", () => {
     peer.close();
   });
 });
+
+describe("replication robustness (round 3 batch D)", () => {
+  it("a shuffled batch with duplicates lands once, in seq order", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const transport = new FakeTransport("peer");
+    const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
+    session.start();
+    const batch = [event(4, "b"), event(2, "b"), event(5, "b"), event(1, "b"), event(3, "b"), event(2, "b"), event(5, "b")];
+    transport.deliver({ t: "events", events: batch });
+    // And the same batch again, as a reconnect resend would deliver it.
+    transport.deliver({ t: "events", events: batch });
+    assert.deepEqual(local.all().map((e) => e.id), ["b-1", "b-2", "b-3", "b-4", "b-5"]);
+    assert.equal(session.buffered, 0);
+    assert.equal(session.status, "live");
+    session.close();
+  });
+
+  it("the same buffered id under two seqs waits only once", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const transport = new FakeTransport("peer");
+    const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
+    session.start();
+    transport.deliver({ t: "append", event: event(3, "b", "same-id") });
+    transport.deliver({ t: "append", event: event(4, "b", "same-id") });
+    assert.equal(session.buffered, 1);
+    transport.deliver({ t: "append", event: event(1, "b") });
+    transport.deliver({ t: "append", event: event(2, "b") });
+    assert.deepEqual(local.all().map((e) => e.id), ["b-1", "b-2", "same-id"]);
+    session.close();
+  });
+
+  it("corrupted events are refused as bad frames, never applied", () => {
+    const corrupted: unknown[] = [
+      { ...event(1, "b"), ts: 1.5 },
+      { ...event(1, "b"), ts: -1 },
+      { ...event(1, "b"), node: "" },
+      { ...event(1, "b"), type: "" },
+      { ...event(1, "b"), seq: 0 },
+      { ...event(1, "b"), seq: 2 ** 60 },
+      { ...event(1, "b"), id: "" },
+    ];
+    for (const bad of corrupted) {
+      const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+      const transport = new FakeTransport("peer");
+      const errors: string[] = [];
+      const session = new ReplicationSession({
+        store: local,
+        transport,
+        logger: quietLogger,
+        onError: (error) => errors.push(error.code),
+      });
+      session.start();
+      transport.deliver(JSON.stringify({ t: "append", event: bad }));
+      assert.deepEqual(errors, ["bad-frame"], JSON.stringify(bad));
+      assert.equal(session.status, "failed");
+      assert.equal(local.head(), 0);
+    }
+  });
+
+  it("an events frame past the cap is refused whole", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const transport = new FakeTransport("peer");
+    const errors: string[] = [];
+    const session = new ReplicationSession({
+      store: local,
+      transport,
+      logger: quietLogger,
+      onError: (error) => errors.push(error.code),
+    });
+    session.start();
+    const events = Array.from({ length: 1001 }, (_, i) => event(i + 1, "b"));
+    transport.deliver({ t: "events", events });
+    assert.deepEqual(errors, ["bad-frame"]);
+    assert.equal(local.head(), 0);
+  });
+
+  it("a store refusal fails the session instead of throwing through the socket", () => {
+    const backing = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const store = {
+      ...backing,
+      append: (): never => {
+        throw new Error("unknown event type: bogus");
+      },
+    };
+    const transport = new FakeTransport("peer");
+    const errors: string[] = [];
+    const session = new ReplicationSession({
+      store,
+      transport,
+      logger: quietLogger,
+      onError: (error) => errors.push(`${error.code}: ${error.message}`),
+    });
+    session.start();
+    // Before the fix this throw escaped handleRaw into the ws message handler.
+    transport.deliver({ t: "append", event: event(1, "b") });
+    assert.equal(session.status, "failed");
+    assert.match(errors[0] ?? "", /invalid-event: .*unknown event type: bogus/);
+    assert.equal(backing.head(), 0);
+  });
+
+  it("a flood of far-future events fails the session and drops the buffer", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const transport = new FakeTransport("peer");
+    const errors: string[] = [];
+    const session = new ReplicationSession({
+      store: local,
+      transport,
+      logger: quietLogger,
+      onError: (error) => errors.push(error.code),
+    });
+    session.start();
+    // Seq 1 never arrives; everything else waits. The buffer is bounded by
+    // count and by distance, so this ends in a failed session, not in memory
+    // growing for as long as the peer keeps sending.
+    for (let seq = 2; seq <= 10_001 && session.status !== "failed"; seq++) {
+      transport.deliver({ t: "append", event: event(seq, "b") });
+    }
+    assert.equal(session.status, "failed");
+    assert.deepEqual(errors, ["invalid-event"]);
+    assert.equal(session.buffered, 0, "the buffer is dropped with the session");
+    assert.equal(local.head(), 0);
+  });
+
+  it("a peer dropping mid-sync loses nothing: the next link catches up from the hello", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const remote = createMemoryStore({ chain: "conversation", nodeId: "b" });
+    seed(remote, 6, "b");
+
+    // First link: only the first three events arrive, then the peer drops
+    // with seq 5 buffered behind the missing 4.
+    const first = new FakeTransport("peer");
+    const dropped = new ReplicationSession({ store: local, transport: first, logger: quietLogger });
+    dropped.start();
+    first.deliver({ t: "events", events: [event(1, "b"), event(2, "b"), event(3, "b"), event(5, "b")] });
+    assert.equal(local.head(), 3);
+    assert.equal(dropped.buffered, 1);
+    first.drop("peer gone");
+    assert.equal(dropped.status, "closed");
+    assert.equal(dropped.buffered, 0);
+
+    // While it was gone both sides wrote; the reconnect hello carries the
+    // heads and the missing stretch (including the once-buffered 5) arrives.
+    local.append(event(4, "a", "a-4"));
+    const [ta, tb] = link();
+    const session = replicate({ store: local, transport: ta, logger: quietLogger });
+    const peer = replicate({ store: remote, transport: tb, logger: quietLogger });
+    assert.equal(session.status, "live");
+    assert.equal(peer.status, "live");
+    // Both branches survive on both sides (order is the mirror contract).
+    assert.deepEqual(setOf(local), setOf(remote));
+    assert.equal(local.head(), 7);
+    assert.equal(remote.head(), 7);
+    session.close();
+    peer.close();
+  });
+
+  it("a send that throws on a closing socket never reaches the append caller", () => {
+    const local = createMemoryStore({ chain: "conversation", nodeId: "a" });
+    const transport = new FakeTransport("peer");
+    const session = new ReplicationSession({ store: local, transport, logger: quietLogger });
+    session.start();
+    transport.deliver({ t: "hello", v: 1, chain: "conversation", node: "b", haveSeq: 0 });
+    transport.send = (): never => {
+      throw new Error("socket is closing");
+    };
+    // The event is durable locally; the dead link is a log line, not a throw
+    // the writer would read as "not written".
+    assert.equal(local.append(event(1, "a")).status, "appended");
+    assert.equal(local.head(), 1);
+    session.close();
+  });
+});

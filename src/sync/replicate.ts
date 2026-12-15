@@ -15,6 +15,8 @@ const SEND_BATCH = 200;
 const ECHO_MEMORY = 2048;
 /** Upper bound on events waiting for a missing seq. */
 const MAX_PENDING = 10_000;
+/** Events per incoming frame; our own sender batches 200, the transport caps at 1000. */
+const MAX_EVENTS_PER_FRAME = 1_000;
 
 export type ReplicationStatus = "idle" | "live" | "conflicted" | "failed" | "closed";
 
@@ -57,17 +59,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isEvent(value: unknown): value is Event {
   if (!isRecord(value)) return false;
   const seq = value["seq"];
+  const ts = value["ts"];
   return (
     value["v"] === 1 &&
     typeof value["chain"] === "string" &&
+    value["chain"].length > 0 &&
     typeof seq === "number" &&
-    Number.isInteger(seq) &&
+    Number.isSafeInteger(seq) &&
     seq >= 1 &&
     typeof value["id"] === "string" &&
     value["id"].length > 0 &&
     typeof value["node"] === "string" &&
-    typeof value["ts"] === "number" &&
-    typeof value["type"] === "string"
+    value["node"].length > 0 &&
+    // The store refuses a fractional or negative ts; refuse it here, at the
+    // frame, instead of letting the append throw through the socket handler.
+    typeof ts === "number" &&
+    Number.isSafeInteger(ts) &&
+    ts >= 0 &&
+    typeof value["type"] === "string" &&
+    value["type"].length > 0
   );
 }
 
@@ -86,10 +96,10 @@ function parseFrame(raw: string): Parsed {
     const node = value["node"];
     const haveSeq = value["haveSeq"];
     if (value["v"] !== 1) return { kind: "bad", reason: "hello with unknown version" };
-    if (typeof chain !== "string" || typeof node !== "string") {
+    if (typeof chain !== "string" || chain.length === 0 || typeof node !== "string" || node.length === 0) {
       return { kind: "bad", reason: "hello without chain or node" };
     }
-    if (typeof haveSeq !== "number" || !Number.isInteger(haveSeq) || haveSeq < 0) {
+    if (typeof haveSeq !== "number" || !Number.isSafeInteger(haveSeq) || haveSeq < 0) {
       return { kind: "bad", reason: "hello with invalid haveSeq" };
     }
     return { kind: "frame", frame: { t: "hello", v: 1, chain, node, haveSeq } };
@@ -98,6 +108,9 @@ function parseFrame(raw: string): Parsed {
   if (t === "events") {
     const events = value["events"];
     if (!Array.isArray(events)) return { kind: "bad", reason: "events without a list" };
+    if (events.length > MAX_EVENTS_PER_FRAME) {
+      return { kind: "bad", reason: `events frame carries ${events.length} events; the cap is ${MAX_EVENTS_PER_FRAME}` };
+    }
     const parsed: Event[] = [];
     for (const rawEvent of events) {
       const item: unknown = rawEvent;
@@ -147,6 +160,8 @@ export class ReplicationSession {
   private lastSentSeq = 0;
   /** Events waiting for a missing seq, grouped: two writers may share one seq. */
   private readonly pending = new Map<number, Event[]>();
+  /** Ids in `pending`, so one event cannot wait twice under two seqs. */
+  private readonly pendingIds = new Set<string>();
   /** Ids we received from this peer; prevents sending them back. */
   private readonly remoteIds = new Set<string>();
   private readonly requested = new Set<string>();
@@ -159,6 +174,8 @@ export class ReplicationSession {
    * both branches survive everywhere instead of the link freezing.
    */
   private mergeMode = false;
+  /** The local chain is pushed whole once per session when a branch is found. */
+  private branchPushed = false;
   private readonly unsubscribe: () => void;
   private closed = false;
 
@@ -178,9 +195,12 @@ export class ReplicationSession {
 
   /** Number of events waiting for a missing seq. */
   get buffered(): number {
-    let count = 0;
-    for (const group of this.pending.values()) count += group.length;
-    return count;
+    return this.pendingIds.size;
+  }
+
+  private clearPending(): void {
+    this.pending.clear();
+    this.pendingIds.clear();
   }
 
   /** Sends the first hello. Idempotent; calling it again is a new request. */
@@ -193,7 +213,7 @@ export class ReplicationSession {
     if (this.closed) return;
     this.closed = true;
     this.unsubscribe();
-    this.pending.clear();
+    this.clearPending();
     if (this.statusValue !== "conflicted") this.statusValue = "closed";
     this.opts.transport.close(reason);
   }
@@ -203,6 +223,19 @@ export class ReplicationSession {
   private handleRaw(raw: string): void {
     if (this.statusValue === "conflicted" || this.statusValue === "failed" || this.closed) return;
 
+    try {
+      this.handleFrame(raw);
+    } catch (error) {
+      // A store refusal (unknown event type, a row it cannot write) is this
+      // peer's corrupted event, not a reason to take the daemon down with an
+      // uncaught throw out of the socket handler. The session fails, the
+      // link closes, and a reconnect starts from the hello again.
+      const reason = error instanceof Error ? error.message : String(error);
+      this.fail(new SyncError("invalid-event", `event from ${this.opts.transport.label} could not be stored: ${reason}`));
+    }
+  }
+
+  private handleFrame(raw: string): void {
     const parsed = parseFrame(raw);
     if (parsed.kind === "bad") {
       this.fail(new SyncError("bad-frame", `invalid frame from ${this.opts.transport.label}: ${parsed.reason}`));
@@ -327,8 +360,7 @@ export class ReplicationSession {
         );
         return false;
       }
-      this.buffer(event);
-      return true;
+      return this.buffer(event);
     }
     if (event.seq === head + 1) {
       const ok = this.appendRemote(event);
@@ -374,20 +406,31 @@ export class ReplicationSession {
     return true;
   }
 
-  private buffer(event: Event): void {
+  private buffer(event: Event): boolean {
+    if (this.pendingIds.has(event.id)) return true;
+    if (this.pendingIds.size >= MAX_PENDING) {
+      // The seq-distance check alone does not bound this: a peer can name
+      // one missing seq and then send siblings for it without end.
+      this.fail(
+        new SyncError(
+          "invalid-event",
+          `peer sent more than ${MAX_PENDING} events waiting on a missing seq; that is not normal lag`,
+        ),
+      );
+      return false;
+    }
     const group = this.pending.get(event.seq) ?? [];
-    if (group.some((queued) => queued.id === event.id)) return;
     group.push(event);
-    // Siblings are kept in the one order every node computes, so the placement
-    // does not depend on which of them happened to arrive first.
-    group.sort(compareBranches);
+    this.pendingIds.add(event.id);
+    // Siblings are placed in the one order every node computes; that sort
+    // happens once, in flushPending, not on every arrival.
     this.pending.set(event.seq, group);
     if (group.length === 1) {
       this.opts.logger.debug("event buffered until the gap closes", {
         seq: event.seq,
         head: this.opts.store.head(),
       });
-      return;
+      return true;
     }
     // A second event for the same seq is not a gap but a branch: two writers
     // picked one place. Both are kept; `flushPending` puts the first at that
@@ -398,6 +441,7 @@ export class ReplicationSession {
       this.reportDivergence(event.seq, first.id, second.id, second.node);
     }
     this.flushPending();
+    return this.statusValue !== "failed";
   }
 
   private appendRemote(event: Event): boolean {
@@ -423,6 +467,8 @@ export class ReplicationSession {
       const group = this.pending.get(next);
       if (group === undefined) return;
       this.pending.delete(next);
+      for (const queued of group) this.pendingIds.delete(queued.id);
+      group.sort(compareBranches);
       const first = group[0];
       if (first === undefined) continue;
       if (!this.appendRemote(first)) return;
@@ -438,6 +484,26 @@ export class ReplicationSession {
 
   // --- outgoing ---------------------------------------------------------
 
+  /**
+   * A socket that is closing throws on send. That throw must never reach the
+   * store-append caller (the event is already durable; the caller would read
+   * the throw as "not written"), so it ends here as a log line. The peer
+   * catches up from its next hello.
+   */
+  private safeSend(frame: Frame): boolean {
+    try {
+      this.opts.transport.send(frame);
+      return true;
+    } catch (error) {
+      this.opts.logger.warn("frame not sent: the link to the peer is not writable", {
+        peer: this.opts.transport.label,
+        t: frame.t,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
+  }
+
   private sendHello(reason: string): void {
     const frame: Frame = {
       t: "hello",
@@ -446,7 +512,7 @@ export class ReplicationSession {
       node: this.opts.store.nodeId,
       haveSeq: this.opts.store.head(),
     };
-    this.opts.transport.send(frame);
+    this.safeSend(frame);
     this.opts.logger.debug("hello sent", {
       reason,
       haveSeq: frame.haveSeq,
@@ -460,7 +526,7 @@ export class ReplicationSession {
     if (events.length === 0) return;
     for (let i = 0; i < events.length; i += SEND_BATCH) {
       const batch: Frame = { t: "events", events: events.slice(i, i + SEND_BATCH) };
-      this.opts.transport.send(batch);
+      if (!this.safeSend(batch)) return;
     }
     this.opts.logger.debug("events sent", {
       from,
@@ -479,7 +545,7 @@ export class ReplicationSession {
 
     if (this.mergeMode) {
       // The peer's seq space is its own; it rebases whatever we send.
-      this.opts.transport.send({ t: "append", event });
+      this.safeSend({ t: "append", event });
       return;
     }
 
@@ -488,7 +554,7 @@ export class ReplicationSession {
       // the same place and we only now notice. A catch-up would silently skip
       // ours, so this event goes out as it is and the peer rebases it.
       this.enterMergeMode(event);
-      this.opts.transport.send({ t: "append", event });
+      this.safeSend({ t: "append", event });
       return;
     }
 
@@ -505,7 +571,7 @@ export class ReplicationSession {
     }
 
     this.lastSentSeq = event.seq;
-    this.opts.transport.send({ t: "append", event });
+    this.safeSend({ t: "append", event });
   }
 
   /**
@@ -545,6 +611,7 @@ export class ReplicationSession {
     };
     if (this.conflictList.some((entry) => entry.remoteId === remoteId && entry.localId === localId)) return;
     this.conflictList.push(report);
+    this.pushLocalBranch();
     this.opts.logger.warn(
       `branch at seq ${seq}: local id ${localId}, remote id ${remoteId}; the remote branch rebases behind ours`,
       { ...report },
@@ -552,12 +619,27 @@ export class ReplicationSession {
     this.opts.onConflict?.(report);
   }
 
+  /**
+   * A branch written while this link was down is invisible to the hello
+   * exchange: the peer is ahead, so we only ask, and our own events at seqs
+   * the peer already claims are never offered. The first divergence is the
+   * proof the peer is missing some of ours, so the local chain goes out
+   * whole, once; the peer dedupes by id and rebases what it lacks. Its own
+   * first divergence pushes its chain back the same way, and every event in
+   * that answer is a duplicate here, so the exchange terminates.
+   */
+  private pushLocalBranch(): void {
+    if (this.branchPushed || this.closed) return;
+    this.branchPushed = true;
+    this.sendSince(0);
+  }
+
   private fail(error: SyncError): void {
     if (this.statusValue === "failed" || this.statusValue === "conflicted") return;
     this.statusValue = "failed";
     this.opts.logger.error(error.message, { code: error.code, peer: this.opts.transport.label });
     this.opts.onError?.(error);
-    this.pending.clear();
+    this.clearPending();
     this.closed = true;
     this.unsubscribe();
     this.opts.transport.close(error.code);
@@ -567,7 +649,7 @@ export class ReplicationSession {
     if (this.closed) return;
     this.closed = true;
     this.unsubscribe();
-    this.pending.clear();
+    this.clearPending();
     this.statusValue = "closed";
     this.opts.logger.info("connection with peer closed", {
       reason: reason ?? "unknown",

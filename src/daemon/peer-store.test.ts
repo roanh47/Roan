@@ -168,3 +168,24 @@ test("a rebased branch from one peer is relayed to the other without an echo", (
   toC.close("done");
   store.close();
 });
+
+test("a corrupted peer event fails the session, it does not throw out of the socket handler", () => {
+  const store = EventStore.open(":memory:");
+  const node = new ChainNodeStore(store, "node-a", CHAIN);
+  const transport = new FakeTransport("inbound:node-b");
+  const errors: string[] = [];
+  const session = new ReplicationSession({
+    store: node,
+    transport,
+    logger: quietLogger,
+    onError: (error) => errors.push(error.code),
+  });
+  session.start();
+  // "bogus" is a well-formed frame with a type the chain store refuses. The
+  // store throws; replication must turn that into a failed session.
+  transport.deliver({ t: "append", event: { ...fromPeer(1, "b-1", "node-b"), type: "bogus" } });
+  assert.equal(session.status, "failed");
+  assert.deepEqual(errors, ["invalid-event"]);
+  assert.equal(node.head(), 0);
+  store.close();
+});

@@ -449,3 +449,24 @@ Six code audits (conversation, models, tools, safety, platform, documentation)
 ran on 2026-12-02 against `main` at `9a6469e`, each row re-checked against the
 tree, not against the previous docs. The manager merged the results here.
 A row without a code or device proof is not PROVEN, whatever a document says.
+
+### Round 3 batch D on `muse-r3-d` (2026-12-15, not yet merged)
+
+Robustness, performance and accessibility. Conflict semantics (S50) were
+deliberately not touched: the skipped integration test now names the
+owner decision (§1.7) in its title and skip reason.
+
+- Chain sync edge cases (`src/sync/replicate.ts`, `src/transport/parse.ts`):
+  corrupted events (fractional/negative `ts`, empty node/type, unsafe
+  `seq`, `events` frame over 1000) are refused as bad frames; a store
+  refusal (unknown event type) fails the session instead of throwing
+  through the socket handler into the daemon; the pending buffer is
+  bounded by count as well as distance and one id cannot wait twice; a
+  send throwing on a closing socket no longer reaches the append caller.
+  Bug fixed: a branch event written while a link was down never reached
+  the peer after reconnect (the hello exchange only asks the side that is
+  ahead) — the first divergence now pushes the local chain whole once per
+  session and the peer dedupes by id. Proof: new cases in
+  `src/sync/replicate.test.ts` (shuffled+duplicate batch, disconnect
+  mid-sync then reconnect, corrupted variants, far-future flood) and
+  `src/daemon/peer-store.test.ts` (real store refusal).
