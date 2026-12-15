@@ -563,6 +563,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       // Self-improvement: the agent may propose a skill, only the owner saves it.
       createSkillProposeTool({
         newId: () => uuid().slice(0, 8),
+        source: () => hookEnv["ROAN_SESSION"],
         append: (proposal) => {
           if (ctx.session === null) return;
           const current = ctx.session;

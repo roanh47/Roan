@@ -19,6 +19,8 @@ export interface ProposeToolOptions {
   readonly append: (event: SkillProposalAppend) => void;
   /** A short unique suffix, so two proposals for one name are two questions. */
   readonly newId: () => string;
+  /** Session this turn belongs to, recorded as proposal provenance. */
+  readonly source?: () => string | undefined;
 }
 
 export function createSkillProposeTool(options: ProposeToolOptions): Tool {
@@ -53,7 +55,7 @@ export function createSkillProposeTool(options: ProposeToolOptions): Tool {
           : "";
       if (description.length === 0) throw new Error("description is empty: say in one line when to use the skill");
       const draft: SkillDraft = { name, description, body };
-      options.append(proposalEvent(draft, `${proposalId(name)}:${options.newId()}`));
+      options.append(proposalEvent(draft, `${proposalId(name)}:${options.newId()}`, options.source?.()));
       return `proposed skill "${name}"; it is saved only if the owner approves it in the app`;
     },
   };
