@@ -47,7 +47,10 @@ doctor reads as pass/fail checks with a copy-diagnostics button, and the
 app checks for an update once at start-up (banner plus a Settings badge;
 the manual check stays in About). Answers render math (`$…$`, `$$…$$`, a
 safe TeX subset) and mermaid flowcharts (drawn as SVG; other diagram kinds
-show their source, labelled). Native delivery
+show their source, labelled). A conversation starts with a slice of its
+first message as its title; when a background helper model is set, that
+model names it properly after the first turn (a rename of your own always
+wins, and without a helper model nothing extra is billed). Native delivery
 of notifications/deep links/autostart and real-device behaviour are still
 unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the
