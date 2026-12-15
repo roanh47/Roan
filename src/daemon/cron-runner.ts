@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readSessions } from "../chain/sessions.js";
-import { dueJobs, loadCron, unparseableSchedule } from "../cron/jobs.js";
+import { anchorRelative, disableJob, dueJobs, jobSchedule, loadCron, saveCron, unparseableSchedule } from "../cron/jobs.js";
+import { isOneShot } from "../cron/schedule.js";
 import type { DaemonContext } from "./context.js";
 
 /** What scheduled turns need from the turn module. */
@@ -49,8 +50,13 @@ export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner
   const tickCron = async (): Promise<void> => {
     if (ctx.session === null) return;
     const current = ctx.session;
-    const jobs = await loadCron(ctx.paths.home);
-    if (jobs.length === 0) return;
+    const loaded = await loadCron(ctx.paths.home);
+    if (loaded.length === 0) return;
+    // A hand-edited `in 2h` is anchored to an absolute `once …` the first
+    // time a scheduler sees it, and the anchored file is what travels:
+    // no restart or second device can push the moment later.
+    const { jobs, changed } = anchorRelative(loaded, Date.now());
+    if (changed) await saveCron(ctx.paths.home, jobs).catch(() => undefined);
     // A `schedule` that does not parse is skipped, never rounded to a
     // near-enough rhythm: one line says which job and why, once.
     for (const job of unparseableSchedule(jobs)) {
@@ -75,6 +81,16 @@ export function createCronRunner(ctx: DaemonContext, deps: CronDeps): CronRunner
       if (target === null || target === undefined) continue;
       ctx.log(`cron: running "${job.title}"`);
       await deps.runMessage(job.prompt, target);
+      // A one-shot switches itself off after firing, in the file the
+      // panel shows. The claim above is the cross-device guard; this is
+      // the visible state. Re-read first so a job added while this one
+      // ran is not clobbered by the list from before the turn.
+      const schedule = jobSchedule(job);
+      if (schedule !== null && isOneShot(schedule)) {
+        const currentJobs = await loadCron(ctx.paths.home);
+        await saveCron(ctx.paths.home, disableJob(currentJobs, job.id)).catch(() => undefined);
+        ctx.log(`cron: "${job.title}" was a one-shot and is now off`);
+      }
     }
   };
 

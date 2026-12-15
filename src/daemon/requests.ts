@@ -3,7 +3,7 @@ import { EventStore } from "../chain/store.js";
 import type { ChainResponse } from "./control-protocol.js";
 import { decodeJoinCode } from "./control-protocol.js";
 import { PORT, type DaemonContext } from "./context.js";
-import { cronJobsProblem, loadCron } from "../cron/jobs.js";
+import { anchorRelative, cronJobsProblem, loadCron, saveCron, type CronJob } from "../cron/jobs.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
@@ -432,8 +432,13 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           reply({ ok: false, error: problem });
           return;
         }
-        const jobs = data["jobs"] as unknown[];
-        await writeFileAsync(join(paths.home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
+        // An `in 2h` typed in the app means two hours from this save:
+        // anchor it to the absolute `once …` moment before it is stored,
+        // so the file that travels never carries a relative delay another
+        // device would anchor again. The reply carries the stored list,
+        // so the panel shows the moment it will actually fire.
+        const { jobs } = anchorRelative(data["jobs"] as CronJob[], Date.now());
+        await saveCron(paths.home, jobs);
         if (ctx.session !== null) {
           const current = ctx.session;
           void publishEnv({
@@ -443,7 +448,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
             home: paths.home,
           }).catch(() => undefined);
         }
-        reply({ ok: true });
+        reply({ ok: true, jobs });
         return;
       }
       if (kind === "regenerate") {

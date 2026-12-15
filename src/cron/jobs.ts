@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
-import { nextRunAt, parseSchedule, type Schedule } from "./schedule.js";
+import { formatOnce, nextRunAt, parseSchedule, type Schedule } from "./schedule.js";
 
 /**
  * Scheduled turns.
@@ -12,9 +12,17 @@ import { nextRunAt, parseSchedule, type Schedule } from "./schedule.js";
  * cloud: the desktop keeps the schedule.
  *
  * Two rhythm spellings are accepted. `schedule` is the current one and speaks
- * the same language as the panel in the app (`every 30m`, `every 2h`,
- * `daily 07:30`); `every` is the older bare interval (`30m`, `2h`, `1d`) and
- * still works so a file written before `schedule` existed keeps firing.
+ * the same language as the panel in the app (`every 30m`, `daily 07:30`,
+ * `weekdays 07:30`, `weekly mon 07:30`, `once 2026-12-20 07:30`, `in 2h`);
+ * `every` is the older bare interval (`30m`, `2h`, `1d`) and still works so
+ * a file written before `schedule` existed keeps firing. Wall-clock forms
+ * are local to the device that fires them; see schedule.ts.
+ *
+ * A one-shot (`once`, or `in` once anchored) fires a single time and then
+ * disables itself: the runner flips `enabled` to false in this file after
+ * firing, and the claim event in the chain keeps a second device whose
+ * copy of the file still says enabled from firing it again. To run it
+ * again, give it a new moment.
  */
 export interface CronJob {
   readonly id: string;
@@ -25,7 +33,7 @@ export interface CronJob {
    * `schedule` is present, so a migrated job has exactly one meaning.
    */
   readonly every?: string;
-  /** `every 30m`, `every 2h`, `daily 07:30` — see `parseSchedule`. */
+  /** `every 30m`, `daily 07:30`, `weekly mon 07:30`, `once …`, `in 2h` — see `parseSchedule`. */
   readonly schedule?: string;
   readonly enabled?: boolean;
 }
@@ -109,12 +117,51 @@ export async function loadCron(home: string): Promise<CronJob[]> {
   }
 }
 
+/** Writes the job list back to `cron.json`, the file that travels. */
+export async function saveCron(home: string, jobs: readonly CronJob[]): Promise<void> {
+  await fs.writeFile(join(home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
+}
+
+/**
+ * Anchors every relative one-shot (`in 2h`) to the absolute `once …` moment
+ * it means from `now`, rounded up to the next whole minute (the stored
+ * form has minute granularity, and rounding down would fire early).
+ *
+ * This runs when a job is saved in the app and on the scheduler's first
+ * tick over a hand-edited file, so the stored spec is always absolute: a
+ * restart, a toggle, or a second device adopting the file can never
+ * re-anchor the delay to a later moment. Jobs already spelled `once` are
+ * returned untouched, which is what makes re-saving the whole list safe.
+ */
+export function anchorRelative(
+  jobs: readonly CronJob[],
+  now: number,
+): { jobs: CronJob[]; changed: boolean } {
+  let changed = false;
+  const anchored = jobs.map((job) => {
+    const schedule = jobSchedule(job);
+    if (schedule === null || schedule.kind !== "in") return job;
+    changed = true;
+    const at = Math.ceil((now + schedule.minutes * 60_000) / 60_000) * 60_000;
+    return { ...job, schedule: formatOnce(at) };
+  });
+  return { jobs: anchored, changed };
+}
+
+/** The same list with one job switched off; the one-shot self-disable. */
+export function disableJob(jobs: readonly CronJob[], id: string): CronJob[] {
+  return jobs.map((job) => (job.id === id ? { ...job, enabled: false } : job));
+}
+
 /**
  * Which jobs are due, given when each last ran.
  *
- * A job that never ran is due: a newly added job should do its work now rather
- * than wait a day for its first daily slot. After that the schedule governs.
- * A job whose rhythm cannot be read never runs — the caller reports it.
+ * A repeating job that never ran is due: a newly added job should do its
+ * work now rather than wait a day for its first daily slot. After that the
+ * schedule governs. A one-shot is the exception — it waits for its moment
+ * (then catches up if the moment passed while everything was off) and
+ * fires exactly once. A job whose rhythm cannot be read never runs — the
+ * caller reports it.
  */
 export function dueJobs(
   jobs: readonly CronJob[],
@@ -125,27 +172,46 @@ export function dueJobs(
   for (const job of jobs) {
     if (job.enabled === false) continue;
     const previous = lastRun.get(job.id);
-    if (previous === undefined) {
-      // Only jobs with a readable rhythm count as due; an unreadable one would
-      // otherwise fire once per tick forever.
-      if (typeof job.schedule === "string") {
-        if (parseSchedule(job.schedule) !== null) due.push(job);
-      } else if (typeof job.every === "string" && parseInterval(job.every) !== null) {
-        due.push(job);
-      }
-      continue;
-    }
     if (typeof job.schedule === "string") {
       const schedule = parseSchedule(job.schedule);
       if (schedule === null) continue;
-      // The first firing strictly after the last run is the moment this job
-      // became due; `daily` handles the wall clock and DST for us.
-      if (now >= nextRunAt(schedule, previous)) due.push(job);
+      if (schedule.kind === "once") {
+        // Due at its moment, and as a catch-up when the moment passed
+        // while every device was off. A claim at or after the moment
+        // means it already fired — the file's `enabled` flag may lag on
+        // another device, the chain claim does not — so it never refires.
+        // A claim from before the moment (the id was reused for a new
+        // one-shot) does not spend it.
+        if (now >= schedule.at && (previous === undefined || previous < schedule.at)) {
+          due.push(job);
+        }
+        continue;
+      }
+      if (schedule.kind === "in") {
+        // Unanchored: the caller anchors first (`anchorRelative`), so a
+        // relative spec reaching here has no moment to be due at yet.
+        continue;
+      }
+      if (previous === undefined) {
+        // A newly added repeating job does its work now rather than
+        // waiting for its first slot; the schedule governs from then on.
+        due.push(job);
+        continue;
+      }
+      // The first firing strictly after the last run is the moment this
+      // job became due; the wall-clock forms handle DST for us.
+      const next = nextRunAt(schedule, previous);
+      if (next !== null && now >= next) due.push(job);
       continue;
     }
-    const interval = parseInterval(job.every ?? "");
-    if (interval === null) continue;
-    if (now - previous >= interval) due.push(job);
+    if (typeof job.every === "string" && parseInterval(job.every) !== null) {
+      if (previous === undefined) {
+        due.push(job);
+        continue;
+      }
+      const interval = parseInterval(job.every);
+      if (interval !== null && now - previous >= interval) due.push(job);
+    }
   }
   return due;
 }

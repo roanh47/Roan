@@ -342,7 +342,16 @@ announces the node), `startWorkspaceLoop` (5 s, scan → `workspace` and `blob`
 events for changed files, applies events that arrive), and `startCron` (30 s,
 `dueJobs` from `cron.json`, each job runs as a turn in a conversation named
 after it; a firing is claimed with a `cron_job` chain event before the turn runs,
-so two awake devices fold the same last-run view and do not both fire).
+so two awake devices fold the same last-run view and do not both fire). The
+schedule language (`src/cron/schedule.ts`) is `every 30m`, `daily 07:30`,
+`weekdays 07:30`, `weekends 09:00`, `weekly mon 07:30`, `once 2026-12-20 07:30`
+and `in 2h`. Wall-clock forms are local to the device that fires them — the
+chain carries the spec, not a timezone — and are built from local calendar
+fields, so DST days still fire at the wall-clock time asked for. `in …` is
+anchored to an absolute `once …` at save time (or on the first tick over a
+hand-edited file), and a one-shot disables itself in `cron.json` after
+firing; the claim event keeps a device with a stale copy of the file from
+firing it again.
 
 ## 6. Not built yet
 

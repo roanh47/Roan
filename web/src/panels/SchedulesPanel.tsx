@@ -5,7 +5,7 @@ interface CronJob {
   id: string;
   title: string;
   prompt: string;
-  /** Current spelling: `every 30m`, `daily 07:30`. */
+  /** Current spelling: `every 30m`, `daily 07:30`, `weekly mon 07:30`, `once …`. */
   schedule?: string;
   /** Legacy bare interval (`30m`) from before `schedule` existed. */
   every?: string;
@@ -59,7 +59,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
   }, []);
 
   async function save(next: CronJob[]): Promise<void> {
-    const answer = await client.request<{ ok?: boolean; error?: string }>("cron_save", { jobs: next });
+    const answer = await client.request<{ ok?: boolean; error?: string; jobs?: CronJob[] }>("cron_save", { jobs: next });
     if (answer.ok !== true) {
       // The daemon refused (an unreadable schedule, say): keep showing the
       // list it actually holds, not the one it just rejected.
@@ -67,7 +67,9 @@ export function SchedulesPanel({ client }: Props): ReactElement {
       return;
     }
     setStatus("saved");
-    setJobs(next);
+    // The daemon anchors an `in 2h` to the absolute moment it will fire
+    // and answers with the stored list; show that, not what was typed.
+    setJobs(answer.jobs ?? next);
   }
 
   async function add(): Promise<void> {
@@ -135,7 +137,18 @@ export function SchedulesPanel({ client }: Props): ReactElement {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
-        <input className="panel__input" placeholder="every 30m, every 2h, daily 07:30" value={every} onChange={(e) => setEvery(e.target.value)} />
+        <input
+          className="panel__input"
+          placeholder="every 30m · daily 07:30 · weekdays 07:30 · weekly mon 07:30 · once 2026-12-20 07:30 · in 2h"
+          aria-label="Schedule"
+          value={every}
+          onChange={(e) => setEvery(e.target.value)}
+        />
+        <p className="panel__sub">
+          Times are local to the device that runs the job. A one-shot (<code>once …</code> or{" "}
+          <code>in 2h</code>) runs a single time, then switches itself off — give it a new time to
+          run it again.
+        </p>
         <button type="button" className="panel__primary" onClick={() => void add()}>
           Add schedule
         </button>

@@ -43,6 +43,10 @@ Rules of this list:
   toolchain on the build machine: the Rust shell changes are uncompiled,
   and native notification/deep-link/autostart delivery is unverified on
   real Windows/macOS/Linux/Android.
+- Round 4 batch C on `r4-c` (2026-12-15, daemon parity): cron weekly/weekday/
+  one-shot forms, project instruction files, Anthropic prompt caching,
+  manual /compact + context meter, cross-provider fallback. Gate counts are
+  recorded with the batch's final commit; not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
@@ -118,7 +122,7 @@ Rules of this list:
 | S38 | logs screen | UNPROVEN | `/log` `src/daemon/control-http.ts`; `web/src/App.tsx:883` | native shells fetch wrong origin; no test |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | UNPROVEN | `web/src/App.tsx` JobsPanel; `src/daemon/main.ts:3142` | panel/frames untested |
-| S46 | cron schedules fire turns | UNPROVEN | `src/daemon/cron-scheduler.test.ts`; `web/src/App.tsx` SchedulesPanel | no daemon e2e |
+| S46 | cron schedules fire turns | UNPROVEN | `src/cron/schedule.ts` (every/daily/weekdays/weekends/weekly/once/in, local-time + DST semantics), `src/cron/jobs.ts` (anchoring, one-shot self-disable), `src/daemon/cron-runner.test.ts`, `web/src/panels/SchedulesPanel.tsx` | runner + panel tested; no full-daemon e2e with a real turn |
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
 | S52 | mobile storage window | UNPROVEN | `src/daemon/storage-window.test.ts`; `web/src/App.tsx` | frame/screen untested; needs phone grant |
 | S57 | device proof gate | UNPROVEN | `docs/manager/README.md`; `local/evidence/` | phone, Windows/macOS drivers, signed installers |

@@ -20,7 +20,8 @@ Roan is its own harness. Its inspiration is Hermes Agent.
 
 The branch turns the design into a working node: the daemon (chain, peers,
 discovery, one turn at a time), the desktop and Android shells, plan mode,
-auto-memory, goals, effort levels, usage per turn, schedules, steer, export,
+auto-memory, goals, effort levels, usage per turn, schedules (daily, weekdays,
+weekly and one-shot, in local time), steer, export,
 slash commands, the tool guard (risky shell lines always ask, tool hooks),
 the workspace panel, the CLI and the SDK — each wired through the
 daemon or the app, each with tests.
