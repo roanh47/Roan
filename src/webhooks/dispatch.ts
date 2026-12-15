@@ -275,7 +275,7 @@ export function handleIncoming(
 /** One short, printable label; anything longer or control-heavy is dropped. */
 function cleanLabel(value: string | undefined): string | undefined {
   if (typeof value !== "string") return undefined;
-  const text = value.replace(/[\r\n\u2028\u2029]+/gu, " ").trim();
+  const text = value.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/gu, " ").trim();
   if (text === "" || text.length > 120) return undefined;
   return text;
 }

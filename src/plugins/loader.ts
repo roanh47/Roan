@@ -1,4 +1,4 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -200,6 +200,20 @@ export async function loadHomePlugins(home: string): Promise<PluginReport[]> {
     }
     const id =
       typeof manifest.id === "string" && manifest.id.trim().length > 0 ? manifest.id.trim() : entry;
+    // The id is the owner key for the shadow checks, so it must be the
+    // folder's own name: a plugin may not claim another plugin's id and
+    // replace its tools as if it were that plugin.
+    if (id !== entry) {
+      reports.push({
+        id: entry,
+        kind: typeof manifest.kind === "string" ? manifest.kind : "general",
+        source: "home",
+        ok: false,
+        capabilities: [],
+        error: `plugin "${entry}" declares id "${id}"; the id must match its folder name`,
+      });
+      continue;
+    }
     const kind = typeof manifest.kind === "string" ? manifest.kind : "general";
     const moduleName =
       typeof manifest.entry === "string" && manifest.entry.trim().length > 0
@@ -209,7 +223,14 @@ export async function loadHomePlugins(home: string): Promise<PluginReport[]> {
     try {
       capabilities = declaredCapabilities(manifest, id);
       const modulePath = confinedEntry(dir, moduleName, id);
-      const module = (await import(pathToFileURL(modulePath).href)) as {
+      // Lexical confinement cannot see a symlink: the real path of the
+      // entry (and of the folder) must still be inside the folder.
+      const realDir = await realpath(dir);
+      const realModule = await realpath(modulePath);
+      if (realModule !== realDir && !realModule.startsWith(realDir + sep)) {
+        throw new Error(`plugin "${id}" entry "${moduleName}" escapes its folder through a symlink`);
+      }
+      const module = (await import(pathToFileURL(realModule).href)) as {
         default?: RoanPlugin;
         register?: RoanPlugin["register"];
       };

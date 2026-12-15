@@ -74,6 +74,10 @@ Rules of this list:
   `/instance/link`, `/webhook`, 64 peer connections, env snapshot
   entry/total caps, MCP 4 MiB answers + no redirect + no token over
   plaintext http off loopback, bounded hook output and pairing map.
+  Relay sender/result binding to `event.node`, comprehensive
+  private-host SSRF spelling for `web_fetch` (`src/protocol/hosts.ts`),
+  plugin id=folder + realpath entry confinement, webhook prompt
+  fence hardening.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).

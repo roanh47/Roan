@@ -378,6 +378,25 @@ sign-in token never sent over plaintext http off loopback, hook
 output kept as a bounded tail, and the pairing failure map swept so
 attacker-chosen source addresses cannot grow it without bound.
 
+**Sender binding and SSRF spelling (round 5 re-audit).** A relayed
+delegation is only served when the event's actual sender (`event.node`)
+is the claimed `from`, and `callNode` only accepts a result appended
+by the addressed node itself — a peer may not attribute work or
+answers to another node. `web_fetch` refuses private spellings
+comprehensively (`src/protocol/hosts.ts`): loopback, RFC1918, the
+tailnet 100.64.0.0/10 range, link-local/metadata, CGNAT,
+documentation/multicast, IPv6 loopback/ULA/link-local and
+IPv4-mapped forms, `*.localhost`/`*.local`/`*.internal`, and URLs
+with embedded credentials. It is a spelling check: a public name
+that resolves to a private address (DNS rebinding) is not caught.
+The outbound webhook URL is owner-configured, not model-chosen, so
+private https targets there remain the owner's choice. A home
+plugin's manifest id must match its folder (it is the shadow-check
+owner key) and its entry's real path must stay inside the folder,
+symlinks included. Webhook payloads are fenced with a backtick run
+longer than any in the payload, and source/event labels strip all
+control characters.
+
 **Written and tested, but no caller that a turn reaches:**
 
 | Piece | File | Called by |
