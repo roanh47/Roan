@@ -56,28 +56,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const MAX_FIELD_CHARS = 512;
+const MAX_TS = 253_402_300_799_999;
+const EVENT_TYPE_TOKEN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+function isBoundedText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_FIELD_CHARS;
+}
+
 function isEvent(value: unknown): value is Event {
   if (!isRecord(value)) return false;
   const seq = value["seq"];
   const ts = value["ts"];
+  const type = value["type"];
   return (
     value["v"] === 1 &&
-    typeof value["chain"] === "string" &&
-    value["chain"].length > 0 &&
+    isBoundedText(value["chain"]) &&
     typeof seq === "number" &&
     Number.isSafeInteger(seq) &&
     seq >= 1 &&
-    typeof value["id"] === "string" &&
-    value["id"].length > 0 &&
-    typeof value["node"] === "string" &&
-    value["node"].length > 0 &&
-    // The store refuses a fractional or negative ts; refuse it here, at the
-    // frame, instead of letting the append throw through the socket handler.
+    isBoundedText(value["id"]) &&
+    // A missing sender is a malformed event, never an anonymous append.
+    isBoundedText(value["node"]) &&
+    // The store refuses a fractional, negative or absurd ts; refuse it
+    // here, at the frame, instead of letting the append throw through
+    // the socket handler. Skew inside the range is the folds' problem.
     typeof ts === "number" &&
     Number.isSafeInteger(ts) &&
     ts >= 0 &&
-    typeof value["type"] === "string" &&
-    value["type"].length > 0
+    ts <= MAX_TS &&
+    // Unknown type tokens pass and are preserved by the store; a type
+    // that is not even a token is corruption.
+    typeof type === "string" &&
+    EVENT_TYPE_TOKEN.test(type) &&
+    Object.hasOwn(value, "data")
   );
 }
 
@@ -96,7 +108,7 @@ function parseFrame(raw: string): Parsed {
     const node = value["node"];
     const haveSeq = value["haveSeq"];
     if (value["v"] !== 1) return { kind: "bad", reason: "hello with unknown version" };
-    if (typeof chain !== "string" || chain.length === 0 || typeof node !== "string" || node.length === 0) {
+    if (!isBoundedText(chain) || !isBoundedText(node)) {
       return { kind: "bad", reason: "hello without chain or node" };
     }
     if (typeof haveSeq !== "number" || !Number.isSafeInteger(haveSeq) || haveSeq < 0) {

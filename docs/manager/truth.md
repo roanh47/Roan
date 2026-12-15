@@ -112,6 +112,20 @@ Rules of this list:
   and an app window that stops draining past 32 MiB buffered is closed
   for a re-greet instead of buffering unboundedly or silently dropping
   appends. Proof: `src/daemon/control-chaos.test.ts`. Not pushed.
+- Round 6 batch B, chain boundary: an unknown event-type token from a
+  newer device is preserved verbatim by the store, the protocol validator
+  and both frame parsers (folds ignore what they do not know) instead of
+  failing sync on every reconnect for ever; non-token types, missing or
+  oversized sender/id/chain fields (>512 chars), absurd timestamps and
+  event data over 15,000,000 serialised chars (sized to always fit one
+  peer frame) are refused by name, circular/BigInt data is a `StoreError`,
+  a throwing append/applied listener is contained after commit, image
+  attachments refuse smuggled mime types and non-base64 data, and the
+  atomic file write loops on partial writes so a full disk cannot rename
+  a truncated temp over the intact target. Proof:
+  `src/chain/store-chaos.test.ts` (incl. a file-size-limit child proving
+  the old file survives), `tests/store.test.ts`,
+  `src/daemon/peer-store.test.ts`.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
