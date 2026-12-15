@@ -183,7 +183,7 @@ Rules of this list:
   suite; 78 files/427 tests still pass, including a shuffled run,
   which exposed and fixed one order-dependent literal in
   `transcript.test.ts`). Suite walls in that session, before → after:
-  unit 61 s → 39 s (1,878), source 124 s → 32 s (230), web 172 s →
+  unit 61 s → 39 s (1,759), source 124 s → 32 s (230), web 172 s →
   16 s (427). No test was skipped or weakened. Rules recorded in
   `docs/ops/testing.md`.
 - Round 9 batch F, dev scripts exercised (2026-12-15): `smoke.sh` was
@@ -213,7 +213,7 @@ Rules of this list:
   `CONTRIBUTING.md` existed; created from AGENTS.md/README/manager
   reality and linked from README. Every command in it was run in the
   `r9-f` worktree: both `npm ci` installs, typecheck, build, unit
-  (1,878), source (230), integration (14 + 1 skipped S50), web test
+  (1,759), source (230), integration (14 + 1 skipped S50), web test
   (427) and build, ownership, check:docs/deps/release, scan:secrets,
   perf:budget (15/15), status, single-file forms for all three
   suites, dev/smoke/proof scripts, and changelog generation to a
