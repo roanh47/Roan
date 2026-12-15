@@ -161,19 +161,32 @@ function groupSteps(rows: Row[]): Row[] {
 
 /** Only the last answer of a conversation carries the actions. */
 function markLastAnswer(rows: Row[]): Row[] {
-  let last = -1;
-  for (let i = 0; i < rows.length; i++) {
+  for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i];
-    if (row !== undefined && row.kind === "assistant") last = i;
+    if (row !== undefined && row.kind === "assistant") {
+      row.actions = true;
+      break;
+    }
   }
-  return rows.map((row, index) =>
-    row.kind === "assistant" ? { ...row, actions: index === last } : row,
-  );
+  return rows;
 }
 
 export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
   const rows: Row[] = [];
   const open: OpenTool[] = [];
+  // Approval cards by request and by tool, so an answer resolves its card
+  // in O(1). Scanning every row per answer made a long, approval-heavy
+  // chain quadratic (measured ~205 ms for 2_000 approval pairs).
+  const approvalsByReq = new Map<string, Extract<Row, { kind: "approval" }>[]>();
+  const approvalsByTool = new Map<string, Extract<Row, { kind: "approval" }>[]>();
+  const indexApproval = (row: Extract<Row, { kind: "approval" }>): void => {
+    const byReq = approvalsByReq.get(row.req) ?? [];
+    byReq.push(row);
+    approvalsByReq.set(row.req, byReq);
+    const byTool = approvalsByTool.get(row.tool) ?? [];
+    byTool.push(row);
+    approvalsByTool.set(row.tool, byTool);
+  };
 
   // A tool call and its answer are one step to a reader, so an open call waits
   // for its result and they are drawn as one line.
@@ -290,7 +303,11 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
         // A reason marks a one-off question about a dangerous call.
         const reason = typeof data?.reason === "string" && data.reason.length > 0 ? data.reason : null;
         const preview = typeof data?.preview === "string" && data.preview.length > 0 ? data.preview : null;
-        rows.push({ kind: "approval", key: event.id, req, tool, reason, preview, resolved: null });
+        const row: Extract<Row, { kind: "approval" }> = {
+          kind: "approval", key: event.id, req, tool, reason, preview, resolved: null,
+        };
+        rows.push(row);
+        indexApproval(row);
         break;
       }
       case "tool_approval": {
@@ -306,11 +323,12 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
               ? "deny"
               : null;
         if (tool !== null && decision !== null) {
-          for (const row of rows) {
-            if (row.kind !== "approval" || row.resolved !== null) continue;
-            // An answer that names its request closes that card only; an older
-            // event without one closes every open card of the tool.
-            if (answered !== null ? row.req === answered : row.tool === tool) row.resolved = decision;
+          // An answer that names its request closes that card only; an older
+          // event without one closes every open card of the tool.
+          const targets =
+            answered !== null ? (approvalsByReq.get(answered) ?? []) : (approvalsByTool.get(tool) ?? []);
+          for (const row of targets) {
+            if (row.resolved === null) row.resolved = decision;
           }
         }
         break;
@@ -338,6 +356,10 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
   return markLastAnswer(groupSteps(rows));
 }
 
+/** Rows drawn at once; earlier ones wait behind "Show earlier messages". */
+export const TRANSCRIPT_WINDOW = 200;
+const TRANSCRIPT_STEP = 400;
+
 export function Transcript({
   events,
   pending,
@@ -351,6 +373,18 @@ export function Transcript({
 }: TranscriptProps): ReactElement {
   const rows = useMemo(() => buildRows(events, node), [events, node]);
   const turn = useMemo(() => openTurn(events), [events]);
+  // A 10_000-event session is ~9_000 rows of DOM and markdown; drawing all
+  // of it on every append is the jank. Only the tail is drawn, earlier
+  // rows expand on request, and an unresolved approval is never hidden
+  // behind the window — it is pinned above it until answered.
+  const [windowSize, setWindowSize] = useState(TRANSCRIPT_WINDOW);
+  const hiddenCount = Math.max(0, rows.length - windowSize);
+  const tail = hiddenCount === 0 ? rows : rows.slice(hiddenCount);
+  const pinnedApprovals =
+    hiddenCount === 0
+      ? []
+      : rows.slice(0, hiddenCount).filter((row) => row.kind === "approval" && row.resolved === null);
+  const shownRows = pinnedApprovals.length === 0 ? tail : [...pinnedApprovals, ...tail];
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -387,8 +421,21 @@ export function Transcript({
           </div>
         ) : null}
 
+        {empty ? null : hiddenCount > 0 ? (
+          <button
+            type="button"
+            className="transcript__earlier"
+            onClick={() => {
+              stick.current = false;
+              setWindowSize((size) => size + TRANSCRIPT_STEP);
+            }}
+          >
+            Show earlier messages ({String(hiddenCount)} hidden)
+          </button>
+        ) : null}
+
         {empty ? null : (
-          rows.map((row) => (
+          shownRows.map((row) => (
             <RowView
               key={row.key}
               row={row}

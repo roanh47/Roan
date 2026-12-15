@@ -2687,3 +2687,15 @@ pre {
   color: var(--faint);
   font-size: 16px;
 }
+
+/* The transcript window: earlier rows wait behind one honest button. */
+.transcript__earlier {
+  align-self: center;
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}

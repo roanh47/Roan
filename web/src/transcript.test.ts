@@ -173,3 +173,66 @@ describe("turn usage", () => {
     expect(html).toContain("1,234 input tokens");
   });
 });
+
+describe("transcript windowing", () => {
+  function manyMessages(count: number): ChainEvent[] {
+    return Array.from({ length: count }, (_, i) => ({
+      id: `m-${i}`,
+      seq: i + 1,
+      ts: i,
+      node: "pc",
+      type: "message" as const,
+      data: { text: `message ${i}` },
+      v: 1 as const,
+      chain: "c",
+    }));
+  }
+
+  test("a long session draws only the tail, with the hidden count named", () => {
+    const html = renderToStaticMarkup(
+      createElement(Transcript, { events: manyMessages(500), pending: [], node: "pc" }),
+    );
+    expect(html).toContain("Show earlier messages (300 hidden)");
+    expect(html).toContain("message 499");
+    expect(html).not.toContain("message 0<");
+    expect(html.match(/bubble--out/g)?.length).toBe(200);
+  });
+
+  test("an unresolved approval is never hidden behind the window", () => {
+    const events: ChainEvent[] = [
+      {
+        id: "ap-1", seq: 1, ts: 0, node: "pc", type: "approval_request",
+        data: { req: "r1", tool: "run_shell" }, v: 1, chain: "c",
+      },
+      ...manyMessages(500).map((event) => ({ ...event, seq: event.seq + 1 })),
+    ];
+    const html = renderToStaticMarkup(
+      createElement(Transcript, { events, pending: [], node: "pc", onApprove: () => undefined }),
+    );
+    expect(html).toContain("Roan asks to use run_shell");
+    expect(html).toContain("Approve");
+  });
+
+  test("approval answers resolve by request, legacy answers by tool", () => {
+    const rows = buildRows(
+      [
+        ev("approval_request", { req: "r1", tool: "run_shell" }),
+        ev("approval_request", { req: "r2", tool: "run_shell" }),
+        ev("tool_approval", { req: "r1", tool: "run_shell", decision: "deny" }),
+      ],
+      "pc",
+    );
+    const cards = rows.filter((row) => row.kind === "approval");
+    expect(cards.map((row) => (row.kind === "approval" ? row.resolved : null))).toEqual(["deny", null]);
+    const legacy = buildRows(
+      [
+        ev("approval_request", { req: "r1", tool: "run_shell" }),
+        ev("approval_request", { req: "r2", tool: "read_file" }),
+        ev("tool_approval", { tool: "run_shell", decision: "allow" }),
+      ],
+      "pc",
+    );
+    const legacyCards = legacy.filter((row) => row.kind === "approval");
+    expect(legacyCards.map((row) => (row.kind === "approval" ? row.resolved : null))).toEqual(["allow", null]);
+  });
+});

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { openTurn, parseFrame, turnPhase, turnQuietMs } from "./chain.js";
+import { ChainClient, openTurn, parseFrame, turnPhase, turnQuietMs } from "./chain.js";
+import type { SocketLike } from "./chain.js";
 import type { ChainEvent, OpenTurn } from "./chain.js";
 
 let seq = 0;
@@ -142,5 +143,58 @@ describe("jobs_finished frames", () => {
 
   test("a frame with a broken job row is refused", () => {
     expect(parseFrame(JSON.stringify({ t: "jobs_finished", jobs: [{ id: "3" }] }))).toBeNull();
+  });
+});
+
+describe("absorbing a greeting batch", () => {
+  class FakeSocket implements SocketLike {
+    readyState = 1;
+    sent: string[] = [];
+    onopen: SocketLike["onopen"] = null;
+    onclose: SocketLike["onclose"] = null;
+    onerror: SocketLike["onerror"] = null;
+    onmessage: SocketLike["onmessage"] = null;
+    send(data: string): void {
+      this.sent.push(data);
+    }
+    close(): void {
+      this.readyState = 3;
+    }
+    deliver(frame: unknown): void {
+      this.onmessage?.({ data: JSON.stringify(frame) });
+    }
+  }
+
+  function batchEvent(seq: number): ChainEvent {
+    return { id: `b-${seq}`, seq, ts: seq, node: "pc", type: "message", data: { text: `m${seq}` }, v: 1, chain: "c" };
+  }
+
+  test("shuffled, duplicated and overlapping batches land once, in seq order", () => {
+    let socket: FakeSocket | null = null;
+    const client = new ChainClient({
+      url: "ws://127.0.0.1/ws",
+      node: "pc",
+      chain: "c",
+      reconnect: false,
+      socketFactory: () => {
+        socket = new FakeSocket();
+        return socket;
+      },
+    });
+    client.connect();
+    socket?.onopen?.({});
+    // Out of order inside the batch, with a duplicate.
+    socket?.deliver({ t: "events", events: [batchEvent(3), batchEvent(1), batchEvent(2), batchEvent(2)] });
+    expect(client.getSnapshot().events.map((e) => e.seq)).toEqual([1, 2, 3]);
+    // A reconnect greeting overlaps what is already held and extends it.
+    socket?.deliver({ t: "events", events: [batchEvent(2), batchEvent(3), batchEvent(5), batchEvent(4)] });
+    expect(client.getSnapshot().events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5]);
+    expect(client.getSnapshot().lastSeq).toBe(5);
+    // A single out-of-order append inserts; a duplicate is ignored.
+    socket?.deliver({ t: "append", event: batchEvent(7) });
+    socket?.deliver({ t: "append", event: batchEvent(6) });
+    socket?.deliver({ t: "append", event: batchEvent(6) });
+    expect(client.getSnapshot().events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    client.disconnect();
   });
 });

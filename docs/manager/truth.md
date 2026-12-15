@@ -479,3 +479,12 @@ owner decision (§1.7) in its title and skip reason.
   there, and `state()` reads the chain once (cached by chain+head)
   instead of six capped scans. Proof: `tests/store.test.ts` (10_500-event
   read), `src/daemon/control-hello.test.ts` (10_500-event greeting).
+- Web performance on a synthetic 10_000-event session (measured before/
+  after, same machine): client absorb of a 10k greeting batch 779 ms →
+  20 ms (batch merge instead of per-event array copy), 1_000 live appends
+  onto 10k 491 ms → 65 ms (tail fast path), transcript fold of 2_000
+  approval pairs 205 ms → 2.2 ms (approval index instead of row scan),
+  full 11k fold 107 ms → 51 ms. The transcript now draws the last 200
+  rows with a "Show earlier messages" expansion; an unresolved approval
+  is pinned above the window so it can never be hidden. Proof:
+  `web/src/chain.test.ts`, `web/src/transcript.test.ts`.

@@ -1275,11 +1275,7 @@ export class ChainClient {
 
     if (frame.t === "events") {
       if (frame.events.length === 0) return;
-      let next = this.events;
-      for (const event of frame.events) {
-        next = this.absorb(next, event);
-      }
-      this.commit(next);
+      this.commit(this.absorbMany(this.events, frame.events));
       return;
     }
 
@@ -1294,8 +1290,63 @@ export class ChainClient {
     if (this.snapshot.chain !== null && event.chain !== this.snapshot.chain) return events;
 
     this.seen.add(event.id);
-    this.pending = this.pending.filter((item) => item.id !== event.id);
+    this.dropPending(new Set([event.id]));
+    // The live case is an append at the tail; only a genuinely out-of-order
+    // event pays for the binary-search insert.
+    const last = events[events.length - 1];
+    if (last === undefined || event.seq > last.seq || (event.seq === last.seq && event.id > last.id)) {
+      return [...events, event];
+    }
     return insertSorted(events, event);
+  }
+
+  /**
+   * A whole batch at once: dedupe, sort the newcomers, merge once.
+   * Absorbing a 10_000-event greeting one event at a time copied the
+   * growing array per event (measured ~780 ms); the merge is linear.
+   */
+  private absorbMany(
+    events: readonly ChainEvent[],
+    incoming: readonly ChainEvent[],
+  ): readonly ChainEvent[] {
+    const fresh: ChainEvent[] = [];
+    for (const event of incoming) {
+      if (this.seen.has(event.id)) continue;
+      if (this.snapshot.chain !== null && event.chain !== this.snapshot.chain) continue;
+      this.seen.add(event.id);
+      fresh.push(event);
+    }
+    if (fresh.length === 0) return events;
+    this.dropPending(new Set(fresh.map((event) => event.id)));
+    fresh.sort((a, b) => a.seq - b.seq || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const last = events[events.length - 1];
+    const first = fresh[0];
+    if (last === undefined || first === undefined) return fresh;
+    if (first.seq > last.seq || (first.seq === last.seq && first.id > last.id)) {
+      return [...events, ...fresh];
+    }
+    const merged: ChainEvent[] = [];
+    let i = 0;
+    let j = 0;
+    while (i < events.length && j < fresh.length) {
+      const a = events[i];
+      const b = fresh[j];
+      if (a === undefined || b === undefined) break;
+      if (a.seq < b.seq || (a.seq === b.seq && a.id < b.id)) {
+        merged.push(a);
+        i += 1;
+      } else {
+        merged.push(b);
+        j += 1;
+      }
+    }
+    return [...merged, ...events.slice(i), ...fresh.slice(j)];
+  }
+
+  private dropPending(ids: ReadonlySet<string>): void {
+    if (this.pending.length === 0) return;
+    if (!this.pending.some((item) => ids.has(item.id))) return;
+    this.pending = this.pending.filter((item) => !ids.has(item.id));
   }
 
   private commit(events: readonly ChainEvent[]): void {
