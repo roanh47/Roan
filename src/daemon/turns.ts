@@ -20,6 +20,7 @@ import { ChainTodoList } from "../chain/todo-list.js";
 import { openSession } from "./session-open.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
 import { resolveMessage } from "../chain/commands.js";
+import { expandFileMentions } from "./file-mentions.js";
 import { createSkillProposeTool } from "../skills/propose-tool.js";
 import { searchStoreMemories } from "../knowledge/search.js";
 import { createMemorySearchTool, createTodoTool } from "../tools/recall-tools.js";
@@ -626,8 +627,18 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     }
     // A slash command the chain defines becomes its prompt here: `text` in
     // the event is what the model reads, `typed` is what the owner wrote.
-    const resolved = resolveMessage(text, current.store.read(current.identity.chainId, 1, 100_000));
-    const prompt = resolved.prompt;
+    const eventsBefore = current.store.read(current.identity.chainId, 1, 100_000);
+    const resolved = resolveMessage(text, eventsBefore);
+    // An `@file` mention carries the file with it: expanded here, where the
+    // turn runs and the workspace is, with `typed` keeping the owner's line.
+    const mentioned = await expandFileMentions(resolved.prompt, {
+      roots: [paths.syncedWorkspace, paths.workspace],
+      node: current.identity.nodeId,
+      nodes: readNodes(eventsBefore),
+      allowOutside: ctx.settings.access.fullDisk,
+    });
+    const prompt = mentioned.prompt;
+    const typed = resolved.typed ?? (prompt !== text ? text : undefined);
     const stored = current.store.append(current.identity.chainId, {
       // The app's own event id, when it sent one: its pending bubble clears
       // the moment this echo arrives, instead of a second copy appearing.
@@ -636,7 +647,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       type: "message",
       data: {
         text: prompt,
-        ...(resolved.typed !== undefined ? { typed: resolved.typed } : {}),
+        ...(typed !== undefined ? { typed } : {}),
         session: sessionId,
         ...(image !== undefined ? { image } : {}),
         ...(sideOf === undefined ? {} : { sideOf }),
