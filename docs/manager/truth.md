@@ -60,6 +60,27 @@ Rules of this list:
   speed); not pushed. Real devices, Tailscale peers, native shells,
   live model, real screen reader and real browser rendering remain
   unverified.
+- UI + packaging round on `muse-build` (2026-12-15): iMessage-shaped
+  conversation (grouped bubbles, timestamps, typing indicator,
+  device-only tapbacks — no chain reaction event yet, labelled as
+  such), Catppuccin-only themes (Latte/Frappé/Macchiato/Mocha × 14
+  accents, default Mocha + pink, synced picker with live preview, old
+  settings migrate, AA contrast computed per flavour×accent), and
+  seven release artifacts: Windows MSI only (no NSIS exe, asserted in
+  workflows + check-release), macOS DMG `.app` with LetsMove-style
+  self-install on first launch from DMG/Downloads/translocation
+  (Applications symlink positioned off-window; the bundler always adds
+  it), Linux AppImage + deb + rpm + Arch pacman/AUR PKGBUILD tarball
+  (Tauri CLI 2.13), Android APK. `latest.json` carries MSI, macOS
+  `.app.tar.gz`, AppImage, deb and rpm entries; Arch/Android update by
+  downloading the new package, which the in-app check picks by detected
+  install format. Gate: typecheck, build, 1,849 unit, 230 source,
+  14 integration (1 skipped: conflict semantics), 529 web, web build,
+  ownership (820 files), check:docs/deps/release, scan:secrets,
+  perf:budget (15/15) — all green. Unverified: real-device rendering,
+  native macOS self-move (no cargo/macOS here; decision logic unit
+  tests in `src-tauri/src/macos_install.rs` not run), first CI run of
+  the deb/rpm/pacman bundles and signed updater entries.
 - Round 5 batch B on `r5-b` (2026-12-15, onboarding for laptop+phone, no
   server): setup guide (model → second device → first message) derived
   from synced state with a synced dismissal, gated create/join with join

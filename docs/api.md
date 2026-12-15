@@ -116,9 +116,9 @@ every broadcast and every `sendState()`.
 | `permissionMode` | `"ask" \| "accept-edits" \| "open"?` | The synced permission preset |
 | `keybindings` | `Record<string, string>?` | Synced keybinding overrides (action → chord) |
 | `sync` | `{ targetHead, upToDate, test?, grants?, peers? }?` | Join progress, sync self-test, device grants, per-link peer detail |
-| `theme` | `"dark" \| "light" \| "system"?` | The synced appearance setting |
+| `theme` | `"latte" \| "frappe" \| "macchiato" \| "mocha"?` | The synced Catppuccin flavour (old dark/light/system values migrate) |
 | `fontSize` | `"small" \| "normal" \| "large" \| "xlarge"?` | The synced text-size setting |
-| `accent` | `"green" \| "blue" \| "purple" \| "orange" \| "rose"?` | The synced accent-colour setting |
+| `accent` | Catppuccin accent name (`rosewater`…`lavender`)? | The synced accent-colour setting (old five migrate) |
 | `sessions` | `{ id, title, messages, ephemeral?, branchOf? }[]?` | Conversations in the order they started; deleted and finished ephemeral ones are left out; `branchOf` marks an edit/rewind branch |
 | `archivedSessions` | `{ id, title, messages }[]?` | Archived conversations, hidden from the drawer |
 | `activeSession` | `string \| null?` | The conversation a bare `append` lands in |

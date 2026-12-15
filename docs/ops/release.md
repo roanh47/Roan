@@ -23,7 +23,7 @@ says so — all eleven of them, lockfiles and `Cargo.lock` included.
 `npm run check:release` lists and compares every copy (CI and the publish
 job both run it), and `node scripts/changelog.mjs --from <last-tag> --out
 CHANGELOG.md` regenerates the changelog for the range. Bump them all in
-the same commit. v0.1.9 is published with all four installers; it predates
+the same commit. v0.1.9 is published with all seven installers; it predates
 the `latest.json` updater feed the workflow now publishes alongside them.
 
 ## Four runners, four builds
@@ -266,7 +266,7 @@ on `ubuntu-latest`:
    copies agree, Tauri config and workflow/script references are sound.
 2. **Tag matches the config version** — fails otherwise (see above).
 3. **Downloads all four artifacts** with `merge-multiple: true` into `release/`.
-4. **Keeps the four installers plus the signed updater artifacts.**
+4. **Keeps the seven installers plus the signed updater artifacts.**
    Anything else is deleted as a stray; any missing installer fails the
    job, and `scripts/make-latest-json.mjs` then builds `latest.json`
    from the `.sig` files, failing the publish when nothing was signed:
@@ -280,7 +280,7 @@ on `ubuntu-latest`:
 6. **Creates the release** with `softprops/action-gh-release@v2`: name
    `Roan v<version>`, `draft: false`, `prerelease: false`,
    `fail_on_unmatched_files: true`, files `release/*` (the pruned
-   directory: four installers, `latest.json`, signed updater artifacts).
+   directory: seven installers, `latest.json`, signed updater artifacts).
 
 The release body warns that desktop builds are unsigned and that the APK is
 signed with Roan's own key and installs with "install unknown apps" enabled.

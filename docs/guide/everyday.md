@@ -133,8 +133,12 @@ classmate setup touches most:
 - **Notifications** — "what may interrupt you", per-kind switches, and
   **Quiet hours**. ("These choices apply to all your devices, like every
   setting.")
-- **Appearance** — theme, **Text size**, **Accent colour**; "every
-  device of yours looks the same".
+- **Appearance** — Catppuccin flavour (Latte, Frappé, Macchiato, Mocha;
+  Mocha by default), **Accent colour** (all fourteen Catppuccin accents;
+  pink by default) with a live bubble preview, and **Text size**; "every
+  device of yours looks the same". The conversation itself is
+  iMessage-shaped: grouped bubbles, timestamps, typing dots, and tapback
+  reactions (on this device only for now — they do not sync yet).
 - **Memory** — "What Roan remembers between chats. Correct or remove
   anything that is wrong."
 - **Usage** — tokens and cost per day, across all devices.

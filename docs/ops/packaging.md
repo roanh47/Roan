@@ -5,7 +5,7 @@ each desktop platform, what signs it, what a person still has to do by hand, and
 what the helpers in `src/packaging/` actually do — and don't.
 
 Releases are built and published from this tree: v0.1.9 is current, with all
-four assets, produced by `.github/workflows/release.yml` on a version tag.
+seven assets, produced by `.github/workflows/release.yml` on a version tag.
 The "Not yet true" section at the end says where the gaps remain (signing,
 store listings, device proof).
 
@@ -43,13 +43,13 @@ Windows, one macOS, one Linux, one APK — named
 feed `latest.json` and the signed updater artifacts it points at
 (`.sig` files, the macOS `.app.tar.gz`). The publish job deletes any
 other stray and fails on a missing installer or an unsigned feed. The
-published v0.1.9 predates the feed and carries only the four installers.
+published v0.1.9 predates the feed and carries only the seven installers.
 
 | Platform | Artifact | Produced by |
 | --- | --- | --- |
 | Windows x64 | one `.msi` installer (WiX) | `tauri build --config src-tauri/tauri.desktop.conf.json --bundles msi` |
 | macOS arm64 | `.dmg` | `--bundles dmg --target aarch64-apple-darwin` |
-| Linux x86_64 | `.AppImage` | `--bundles appimage` |
+| Linux x86_64 | `.AppImage`, `.deb`, `.rpm`, pacman/AUR tarball | `--bundles deb,rpm,pacman,appimage` (Tauri CLI 2.13+) |
 | Android arm64 | `.apk`, release-signed | `tauri android build --apk --ci`, re-signed and cert-checked |
 
 Each platform builds on its own machine. A Tauri app links against the system
@@ -138,7 +138,7 @@ Release-time generation lives in `scripts/`, not in the daemon:
 | `make-latest-json.mjs` | builds the updater feed from the bundler's `.sig` files; fails when nothing was signed |
 | `changelog.mjs` (`npm run changelog`) | generates `CHANGELOG.md` from commit subjects in a range, verbatim |
 | `build-sidecar.mjs` | bundles the daemon into the single executable the desktop shell spawns |
-| `check-artifacts.sh` | after a release, asserts the published assets are the four installers plus `latest.json` (updater artifacts allowed, strays not) |
+| `check-artifacts.sh` | after a release, asserts the published assets are the seven installers plus `latest.json` (updater artifacts allowed, strays not) |
 
 Nothing here decides a version. The copies currently agree at 0.1.9 and
 `check:release` (in CI and in the publish job) fails when they drift,
@@ -164,7 +164,7 @@ category matches `bundle.category` (`DeveloperTool`).
 
 `.github/workflows/release.yml` runs steps 2 to 5 on tag pushes, one job per
 platform, and collects exactly one file from each. It has produced published
-releases (v0.1.9 current, four assets); artifact names come from the
+releases (v0.1.9 current, seven assets); artifact names come from the
 workflow's `APP_VERSION`, which must be bumped with the rest. A
 `release-dry.yml` twin builds the same four without publishing.
 

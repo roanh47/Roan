@@ -37,7 +37,13 @@ the tool rate-limit knob, read-aloud/dictation, the hooks and plugins screens,
 the git diff view, edit-and-branch and the conversation tree. A render
 crash lands on a recovery screen (reload, try again, copy diagnostics)
 instead of a blank app. Appearance carries a synced text size and accent
-colour next to the theme. The model picker stars favorites, remembers
+colour next to the theme. The whole app is Catppuccin only — Latte,
+Frappé, Macchiato and Mocha flavours, all fourteen accents, Mocha +
+pink by default — and the conversation is iMessage-shaped: grouped
+bubbles (yours right in the accent, Roan's left), timestamps, a typing
+indicator, tapback reactions that stay on the device until the chain
+carries them, and a rounded composer pill, with tool cards, approvals
+and diffs in the same flow. The model picker stars favorites, remembers
 recent picks (both synced), and answers to the arrow keys. Notifications
 have per-kind switches and quiet hours next to the master switch.
 Settings is searchable, deep items included, and the command palette
@@ -72,8 +78,9 @@ No screenshots here; the screens, in words. First launch is one screen with
 two choices — **create a chain** or **join one** with a code (typed or
 scanned) — then a short setup guide (pick a model, add a second device,
 send a first message). After that the app opens into the conversation: a
-drawer of chats on one side, the transcript with tool cards, approvals and
-diffs in the middle, and the composer at the bottom (slash menu, model and
+drawer of chats on one side (avatar initial, title, message count), the
+transcript as grouped iMessage-style bubbles with tool cards, approvals and
+diffs in the same flow, and the rounded composer pill at the bottom (slash menu, model and
 effort pickers, attachments, dictation). Everything else is a screen, not a
 command: Settings is searchable and holds Models & keys, Sync (devices,
 invites as QR + code, revoke), Tailscale & school networks, Appearance,
@@ -173,8 +180,8 @@ and `.Roan` is its data.
 | System | Where the app goes | You get it as |
 |---|---|---|
 | Windows | `C:\Program Files\Roan\` | `.msi` installer |
-| macOS | `/Applications/Roan.app` | `.dmg`, drag to Applications |
-| Linux | wherever you save the file; it is not installed | `.AppImage`, one file you run |
+| macOS | `/Applications/Roan.app` | `.dmg`; the app offers to move itself there on first launch |
+| Linux | AppImage: wherever you save the file; deb/rpm/pacman: `/usr` | `.AppImage` portable, `.deb`, `.rpm`, Arch pacman/AUR tarball |
 | Android | the app's own private storage | `.apk` |
 
 The app contains the window you see and the daemon that does the work. The app
@@ -287,9 +294,9 @@ runs in a foreground service; on desktop it stops when the window closes.
 | Core loop, streaming, tools | **working** — `src/agent.ts`, `src/tools.ts` |
 | The chain (events, storage, catch-up) | **working** — SQLite in `~/.Roan/state/`, replication over the peer port |
 | Remote tools between nodes | **working** — `run_on_node` as delegated `tool_call`/`tool_result` chain events, re-checked on the executor; six delegable tools |
-| Desktop app (msi/dmg/AppImage) | **working** — Tauri shell, daemon as a sidecar; all three built by CI; real Windows/macOS launches not proven yet |
+| Desktop app (msi/dmg/AppImage/deb/rpm/pacman) | **working** — Tauri shell, daemon as a sidecar; built by CI; real Windows/macOS launches not proven yet |
 | Phone app (apk) | **working** — daemon in the apk via `libnode`, foreground service; the start on a real phone is not proven yet |
-| Distribution (binaries, npm) | **partial** — v0.1.9 published with msi, dmg, AppImage and apk; the `roan` CLI bin installs from a checkout or packed tarball (`cli/README.md`), but there is no npm registry package |
+| Distribution (binaries, npm) | **partial** — releases carry MSI (Windows, no NSIS exe), dmg, AppImage, deb, rpm, Arch pacman/AUR tarball and apk, plus the signed `latest.json` updater feed; the `roan` CLI bin installs from a checkout or packed tarball (`cli/README.md`), but there is no npm registry package |
 
 What each part proves, and what is still open, is in
 [docs/manager/truth.md](docs/manager/truth.md).

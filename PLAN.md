@@ -442,3 +442,26 @@ phases exist in some form today, and what remains open is listed in
    model/provider keys and connection sign-ins travel, so they live on every
    device including the phone. Per-device credentials (identity, peer token,
    control credential) never travel.
+
+## UI + packaging round (2026-12-15)
+
+- Conversation surface is iMessage-shaped (grouped bubbles, timestamps,
+  typing indicator, device-only tapbacks until the chain carries
+  reactions, rounded composer pill, messages-list drawer) over the same
+  screens/features.
+- Theme system is Catppuccin only: Latte/Frappé/Macchiato/Mocha × all 14
+  accents, default Mocha + pink, synced Appearance picker with live
+  preview, old theme/accent settings migrate.
+- Releases: Windows MSI only (no NSIS exe); macOS dmg + `.app.tar.gz`
+  updater artifact; Linux AppImage (portable, kept for the bare updater
+  entry) + deb + rpm + Arch pacman/AUR PKGBUILD tarball (Tauri CLI
+  2.13+); Android APK. `latest.json` carries MSI, macOS, AppImage, deb
+  and rpm entries; Arch and Android update by downloading the new
+  package from the GitHub release, which the in-app check does for the
+  detected install format.
+- macOS is a DMG `.app` only (no `.pkg`). The Tauri bundler always
+  adds an Applications symlink to the DMG layout, so it is positioned
+  off-window; the real install step is LetsMove-style self-install:
+  first launch from the DMG/Downloads/translocated path offers to move
+  to `/Applications` (fallback `~/Applications`), relaunches there and
+  cleans up. Installed/dev builds never move.

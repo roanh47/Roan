@@ -2,7 +2,7 @@
 
 A release is four files, one per platform, named `Roan-<version>-<arch>.<ext>`
 (the APK carries no arch). The current published release is **v0.1.9** with
-all four assets, built by `.github/workflows/release.yml` on a version tag.
+all seven assets, built by `.github/workflows/release.yml` on a version tag.
 Packaging details are in `docs/ops/packaging.md`; the release flow is in
 `docs/ops/release.md`.
 
@@ -12,7 +12,10 @@ Packaging details are in `docs/ops/packaging.md`; the release flow is in
 | --- | --- | --- |
 | Windows x64 | `Roan-<version>-x64.msi` | Run it; `msiexec` performs the in-place upgrade. |
 | macOS arm64 | `Roan-<version>-arm64.dmg` | Open, drag `Roan.app` into Applications. Apple Silicon only. |
-| Linux x86_64 | `Roan-<version>-x86_64.AppImage` | `chmod +x` the file, then run it. |
+| Linux x86_64 | `Roan-<version>-x86_64.AppImage` | `chmod +x` the file, then run it. Portable; the bare `linux-x86_64` updater entry. |
+| Debian/Ubuntu x86_64 | `Roan-<version>-x86_64.deb` | `sudo apt install ./<file>`; updater entry `linux-x86_64-deb`. |
+| Fedora/RHEL x86_64 | `Roan-<version>-x86_64.rpm` | `sudo dnf install ./<file>`; updater entry `linux-x86_64-rpm`. |
+| Arch x86_64 | `Roan-<version>-x86_64-pacman.tar.gz` | PKGBUILD/.SRCINFO AUR source; extract + `makepkg -si` builds the native `.pkg.tar.zst`. No updater entry — the Tauri updater cannot install this format. |
 | Android arm64 | `Roan-<version>.apk` | Sideload. Needs Android 7.0 (API 24) or later and "install unknown apps" for the file manager. The daemon runtime is arm64-only, so other ABIs carry no Node. |
 
 Each artifact is the whole node, not just a window: the desktop builds carry

@@ -1,16 +1,19 @@
 # Install Roan
 
-A release is four files, one per platform, named
-`Roan-<version>-<arch>.<ext>` (the Android file carries no arch). Download
-the one for each device from the project's releases page. Each file is
+A release is seven files named `Roan-<version>-<arch>.<ext>` (the Android
+file carries no arch). Download the one for each device from the project's
+releases page. Each file is
 the whole node, not just a window: the app carries everything it needs,
 so there is no separate runtime to install first.
 
 | Platform | File | Install |
 | --- | --- | --- |
 | Windows x64 | `Roan-<version>-x64.msi` | Run it. |
-| macOS (Apple Silicon) | `Roan-<version>-arm64.dmg` | Open it, drag `Roan.app` into Applications. Intel Macs are not covered by this build. |
-| Linux x86_64 | `Roan-<version>-x86_64.AppImage` | Make it executable (`chmod +x` the file, or the executable checkbox in your file manager's properties), then run it. It is one file; nothing is installed system-wide, and it adds nothing to your application menu by itself. |
+| macOS (Apple Silicon) | `Roan-<version>-arm64.dmg` | Open it and launch `Roan.app` — on first launch it offers to move itself into Applications and relaunch from there. No dragging, no `.pkg`. Intel Macs are not covered by this build. |
+| Linux x86_64 (portable) | `Roan-<version>-x86_64.AppImage` | Make it executable (`chmod +x`), then run it. One file; nothing installed system-wide, no menu entry by itself. |
+| Debian/Ubuntu x86_64 | `Roan-<version>-x86_64.deb` | `sudo apt install ./Roan-<version>-x86_64.deb` |
+| Fedora/RHEL x86_64 | `Roan-<version>-x86_64.rpm` | `sudo dnf install ./Roan-<version>-x86_64.rpm` |
+| Arch x86_64 | `Roan-<version>-x86_64-pacman.tar.gz` | The AUR package source (`PKGBUILD` + `.SRCINFO`): extract it and run `makepkg -si`, which builds and installs the native `.pkg.tar.zst`. Once `roan-bin` is on the AUR, your AUR helper does this for you. |
 | Android (arm64) | `Roan-<version>.apk` | Sideload it: open the file and allow "install unknown apps" for your file manager when Android asks. Needs Android 7.0 or later. There is no iOS build. |
 
 Install on the laptop first and finish [first run](first-run.md) there;
@@ -32,8 +35,9 @@ sign the download is wrong:
 - **Android** — it is not a Play Store build, so Play Protect may flag it
   as an unknown developer. The APK is signed with Roan's own permanent
   release key, so later updates install in place over it.
-- **Linux** — the AppImage has no embedded signature; the integrity check
-  is the SHA-256 published with the release asset.
+- **Linux** — the packages have no distro signature; the integrity check
+  is the SHA-256 published with the release asset, and in-app updates are
+  verified against Roan's updater key.
 
 If a warning says something different from the above — a different
 publisher, a corrupted file — stop and download again rather than
@@ -60,7 +64,13 @@ Two habits worth knowing now:
 ## Updating
 
 The app checks for an update once at start-up and shows a banner when one
-exists; you can also check by hand in **Settings → About**. Updating
+exists; you can also check by hand in **Settings → About**. Windows (MSI),
+macOS, AppImage, `.deb` and `.rpm` update in-app from the signed
+`latest.json` feed on the GitHub release (deb/rpm ask for your password —
+the package manager owns `/usr`). Arch/AUR and Android cannot be updated
+by that feed: download the new pacman tarball / APK from the same release
+and install it (`makepkg -si`, or open the APK); the app tells you when
+one exists and downloads the right file for your install format. Updating
 replaces the app only — your `.Roan` data, chain, and keys are untouched.
 Keep both devices on the same version: an invite code from a different
 version is refused with "this invite code is from another version of
