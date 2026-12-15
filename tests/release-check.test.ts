@@ -118,11 +118,23 @@ describe("check-release: Tauri config and workflows", () => {
           'tags:\n      - "v*"\nRoan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg ' +
           "Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}.apk make-latest-json.mjs scripts/gone.mjs",
         dry: "workflow_dispatch:\npermissions:\n  contents: read\n",
-        ci: "npm run check:release",
+        ci: "npm run check:release check:deps scan:secrets fetch-depth: 0 npm audit npm ci perf:budget",
       },
       (script: string) => script !== "scripts/gone.mjs",
     );
     assert.deepEqual(problems, ["release.yml calls scripts/gone.mjs, which does not exist"]);
+  });
+
+  it("flags CI dropping a hardening gate", () => {
+    const problems = workflowProblems(
+      { release: "", dry: "workflow_dispatch:\npermissions:\n  contents: read\n", ci: "npm run check:release" },
+      () => true,
+    ).join("\n");
+    assert.match(problems, /dependency and license gate/);
+    assert.match(problems, /secret scan/);
+    assert.match(problems, /full-history checkout/);
+    assert.match(problems, /npm audit/);
+    assert.match(problems, /performance budgets/);
   });
 
   it("flags a dry run that publishes", () => {

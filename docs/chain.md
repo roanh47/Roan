@@ -77,7 +77,10 @@ MCP servers and env do not JSON-parse the whole chain at boot;
 `readContaining` returns candidate rows whose stored JSON contains a needle,
 which chain search verifies in JS; `hasEvent`/`idAt` answer without parsing
 the payload. `tests/perf-bench.ts` measures startup, catch-up sync and search
-on a synthetic large chain.
+on a synthetic large chain; `npm run perf:budget` runs the same bench
+against the regression budgets in that file (roughly 6-25x the
+measured 20,000-event medians, so CI catches an order-of-magnitude
+regression without flaking on a slow runner), and CI runs it.
 
 **`src/chain/schema.sql` and `src/chain/schema.ts`** — the same DDL as a file,
 readable by `sqlite3` and by reviewers, plus the typed access to it:

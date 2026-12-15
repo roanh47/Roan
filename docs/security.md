@@ -620,3 +620,60 @@ owner's call or a bigger change than a hardening pass:
 - **Same-user processes** can read `secrets/` and the loopback page;
   the control credential defends against other users, sandboxed
   apps, websites and tailnet peers, not a compromised owner account.
+
+## 13. Supply chain: what CI pins down
+
+The daemon's runtime supply chain is one package: `ws`. The web bundle
+adds React and the Tauri bridge packages; everything else in both
+lockfiles is a dev dependency. `scripts/check-deps.mjs`
+(`npm run check:deps`, plain Node, no install needed) pins that shape:
+the direct dependency sets in `package.json` and `web/package.json`
+must equal the reviewed lists in the script, so adding a dependency
+fails CI until the list is edited in the same commit — that edit is
+the review AGENTS.md asks for. It also proves each lockfile agrees
+with its manifest, every locked package carries an integrity hash and
+resolves only from registry.npmjs.org, every license is on a
+permissive allowlist (MIT/Apache-2.0/ISC/BSD/BlueOak, plus CC-BY-4.0
+for the dev-only caniuse-lite data tables — copyleft, unknown and
+missing licenses fail), and only allowlisted packages (esbuild,
+fsevents, both dev-only) may run install scripts. CI installs with
+`npm ci`, the frozen install: it refuses a lockfile that disagrees
+with the manifest instead of resolving fresh versions.
+
+Known-vulnerability data needs the registry advisory database, which
+the offline script cannot see; CI runs `npm audit` for both trees
+(see `.github/workflows/ci.yml`). The Rust shell's crates are not
+covered by either check yet — `src-tauri/Cargo.lock` is pinned by the
+release build, but no license or advisory gate runs over it.
+
+The repository itself is scanned by `scripts/scan-secrets.mjs`
+(`npm run scan:secrets`, plain Node so it runs before any install):
+every tracked file plus every added line and commit message in git
+history, for provider key shapes (OpenAI/Anthropic/GitHub/GitLab/
+Slack/Google/AWS), JWTs, private-key blocks, bearer tokens and
+assigned credentials. Findings print file, line, kind and length
+only — never any part of the value. Test fixtures that necessarily
+contain key-shaped fakes are allowlisted by exact value fingerprint
+(truncated SHA-256) in one path, so a different key-shaped string in
+the same file still fails. A real secret in history would be
+reported, not rewritten: rotation is the owner's call. First run
+(round 8): tracked tree and 508 commits clean apart from 25
+allowlisted fixture hits, all in redaction/scanner/connector tests.
+The product scanner in section 6 keeps its runtime job; this gate
+exists because that scanner is compiled TypeScript and cannot run
+before the install it would protect.
+
+CI (`.github/workflows/ci.yml`) runs the gates in that order —
+dependency/license gate and secret scan before any install (plain
+Node, fail fast; the checkout is full-history for the history scan),
+then `npm audit --package-lock-only` on both trees: runtime
+dependencies gate at moderate, the full trees including dev at high.
+Installs are `npm ci` (frozen), and the perf budgets run after the
+unit tests. No new third-party action was added for any of this —
+checkout and setup-node were already there, everything else is a
+script in `scripts/` or npm itself, so the workflow adds no supply
+chain of its own. The existing actions stay on their major-version
+tags (`@v4`); pinning them to commit SHAs is possible but the SHAs
+could not be verified from the build machine, so it was not done
+blind. `scripts/check-release.mjs` pins the gate steps by name, so a
+workflow edit that drops one fails `npm run check:release`.

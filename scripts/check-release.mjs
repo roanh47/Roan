@@ -180,6 +180,20 @@ export function workflowProblems({ release, dry, ci }, scriptExists) {
     problems.push("release-dry.yml must hold contents: read only");
   }
   if (!ci.includes("check:release")) problems.push("ci.yml does not run npm run check:release");
+  // The hardening gates are pinned here so a workflow edit cannot
+  // silently drop one: dependency/license gate, secret scan over
+  // tree and history (needs the full-history checkout), npm audit,
+  // frozen installs and the perf budgets.
+  for (const [needle, what] of [
+    ["check:deps", "the dependency and license gate (npm run check:deps)"],
+    ["scan:secrets", "the secret scan (npm run scan:secrets)"],
+    ["fetch-depth: 0", "a full-history checkout for the secret scan"],
+    ["npm audit", "npm audit"],
+    ["npm ci", "frozen installs (npm ci)"],
+    ["perf:budget", "the performance budgets (npm run perf:budget)"],
+  ]) {
+    if (!ci.includes(needle)) problems.push(`ci.yml does not run ${what}`);
+  }
   return problems;
 }
 

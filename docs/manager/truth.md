@@ -167,6 +167,52 @@ Rules of this list:
   checked in code: distilled facts queue for approval (round 7), while
   in-turn memory-tool writes and owner-typed facts apply immediately.
   Linked from `docs/README.md`. Not pushed.
+- Round 8 batch D on `r8-d` (2026-12-15, hardening + perf budgets):
+  dependency gate `scripts/check-deps.mjs` (`npm run check:deps`) pins
+  the reviewed direct sets (daemon runtime `ws` only; web runtime
+  React + Tauri bridge), lockfile/manifest agreement, integrity
+  hashes, registry-only resolution, a permissive license allowlist
+  (256 locked packages: MIT x184, Apache-2.0 x45, Apache-2.0 OR MIT
+  x13, ISC x6, MIT OR Apache-2.0 x2, BSD-2/3-Clause x2 each,
+  CC-BY-4.0 x1 dev-only caniuse-lite, BlueOak-1.0.0 x1; no copyleft,
+  unknown or missing license) and install-script allowlist (esbuild,
+  fsevents, dev-only). Proof: `tests/check-deps.test.ts`, gate green
+  on this tree. `npm audit` could not run on the build machine (the
+  registry audit endpoint is policy-blocked there, 403); CI runs it.
+  Rust crates have no license/advisory gate yet. Not pushed.
+- Round 8 batch D, secret scanning: `scripts/scan-secrets.mjs`
+  (`npm run scan:secrets`) scans the tracked tree and all git history
+  (added lines + commit messages) for provider key shapes, JWTs,
+  private-key blocks, bearer tokens and assigned credentials;
+  findings are redacted (file/line/kind/length, never the value) and
+  fixtures are allowlisted by exact value fingerprint in one path.
+  First run: 918 tracked files and 508 commits clean apart from 25
+  allowlisted fixture hits in redaction/scanner/connector tests; no
+  real secret found in tree or history, nothing rewritten. Proof:
+  `tests/scan-secrets.test.ts` (rules, placeholder/label precision,
+  exact allowlist, committed-then-removed secret caught in history).
+- Round 8 batch D, perf budgets: `tests/perf-bench.ts --check`
+  (`npm run perf:budget`) enforces 15 budgets over startup, chain
+  sync catch-up, appends/reads and search (chain, memory, web index)
+  at 20,000 events, each ~6-25x the measured median so shared CI
+  runners do not flake but an order-of-magnitude regression fails; a
+  missing metric fails rather than passing. Baselines and the two
+  no-signal medians (0.0ms) are documented in the bench header.
+  Verified green locally under load (worst margin: web index build
+  366ms of 2,000ms). CI wiring lands with the workflow commit.
+- Round 8 batch D, CI wiring: `ci.yml` runs check:deps and
+  scan:secrets (full-history checkout) before any install, then
+  `npm audit --package-lock-only` on root+web (runtime gates at
+  moderate, full trees at high), frozen `npm ci` installs, and
+  perf:budget after the unit tests; job timeout 30m. No new
+  third-party action (plain Node scripts + npm only); existing
+  actions stay on @v4 tags — SHA pinning not done because the SHAs
+  could not be verified from the build machine. check-release pins
+  the gate steps so they cannot silently drop. Unverified: the audit
+  steps themselves (registry audit endpoint policy-blocked on the
+  build machine, 403 — first real run is GitHub CI; a red audit
+  there is a finding to fix by updating, not a gate to weaken) and
+  the workflow end-to-end on GitHub. Not pushed.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
@@ -378,7 +424,7 @@ were not changed.
 | S49 | phone survives restart | UNPROVEN | `src/daemon/identity.test.ts`; soak restart rounds | log-tail-into-chain absent; real phone needed |
 | S52 | mobile storage window | UNPROVEN | `tests/walking-routes.test.ts` (S52 frame refuses honestly off Android); storage-window web test | phone grant on a real device |
 | S57 | device proof gate | UNPROVEN | `docs/manager/README.md`; `local/evidence/` | phone, Windows/macOS drivers, signed installers |
-| S58 | performance: startup, large-chain sync, search | PROVEN | `tests/perf-bench.ts` (synthetic 20,000-event chain; run `npm run build && npx tsx tests/perf-bench.ts`); batch append + typed reads + search prefilter/indexes, regression tests in `tests/store.test.ts`, `src/chain/search.test.ts`, `src/knowledge/search.test.ts`, `web/src/search.test.ts`, `src/sync/replicate.test.ts` | numbers are this-machine medians under parallel load; real-device and tailnet latency unproven |
+| S58 | performance: startup, large-chain sync, search | PROVEN | `tests/perf-bench.ts` (synthetic 20,000-event chain; run `npm run build && npx tsx tests/perf-bench.ts`); CI budgets via `npm run perf:budget` (15 budgets, ~6-25x round-8 medians: sync catch-up 0.95-1.07s/8s, startup 0.41-0.51s fresh /5s and 0.87-1.15s on-chain /10s, search 2-31ms/250-500ms; logic pinned in `tests/perf-budget.test.ts`); batch append + typed reads + search prefilter/indexes, regression tests in `tests/store.test.ts`, `src/chain/search.test.ts`, `src/knowledge/search.test.ts`, `web/src/search.test.ts`, `src/sync/replicate.test.ts` | numbers are this-machine medians under parallel load; real-device and tailnet latency unproven |
 
 ### 1.2 Module exists, nothing calls it (wire or delete)
 

@@ -133,6 +133,9 @@ npm --prefix web test                      # web suite (vitest)
 npm run ownership   # ownership map check; npm run status prints tree facts
 npm run check:docs  # frame/event/SDK doc coverage + markdown links (scripts/check-docs.mjs)
 npm run check:release # version copies + Tauri config + workflow/script audit
+npm run check:deps    # reviewed dependency sets, lockfile integrity, license allowlist
+npm run scan:secrets  # secret scan of the tracked tree and git history (redacted findings)
+npm run perf:budget   # perf bench with CI budgets (needs a build first)
 npm run changelog -- --from <tag> --out CHANGELOG.md  # regenerate the changelog
 ```
 
