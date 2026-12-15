@@ -103,7 +103,13 @@ chain as JSONL, one event per line, oldest first, reading in pages of 10 000 and
 returning `{count, head}`. `importChain(store, chain, inPath)` requires an empty
 chain, keeps file order, drops `seq` and `chain` so the store assigns both, skips
 blank lines and ids already seen in the file, and fails with `line N:` in the
-message on a malformed line.
+message on a malformed line. Import is all-or-nothing (every line is parsed
+before one `appendBatch` transaction writes), and it is version-tolerant the
+same way the store is: an unknown event type token and unknown envelope fields
+from a newer build are preserved verbatim, so a chain this device stored and
+backed up is always restorable from that backup. Backup verification
+(`src/daemon/backup-verify.ts`) ends with a probe import for the same reason:
+"verified" means restorable by this build, not merely structurally sound.
 
 **`src/chain/verify.ts`** — `verifyChain(events)` needs no database; it checks
 that seqs start at 1 and are contiguous, strictly increasing in the given order,

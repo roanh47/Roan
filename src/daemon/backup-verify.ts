@@ -3,12 +3,19 @@
  * and manifest facts against the files on disk, and the chain inside
  * structurally (contiguous seqs, one chain, no duplicate ids). See
  * backup-manifest.ts for the three accepted shapes.
+ *
+ * Verification ends with a probe import into a throwaway store, so
+ * "verified" means restorable by this build: a chain that is structurally
+ * fine but crosses a store bound (an out-of-range timestamp, an over-long
+ * id, a non-token type) fails here, where recovery can still skip to an
+ * older bundle, not halfway through a restore.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { writeFileAtomicSync } from "../chain/atomic-file.js";
+import { importChain } from "../chain/export.js";
 import { readSessions } from "../chain/sessions.js";
-import type { Event } from "../chain/store.js";
+import { EventStore, type Event } from "../chain/store.js";
 import { verifyChain } from "../chain/verify.js";
 import {
   fileEntry,
@@ -88,6 +95,7 @@ function checkAgainstManifest(
   for (const entry of manifest.files) {
     const file = join(dir, entry.name);
     if (!existsSync(file)) throw new Error(`backup is missing ${entry.name}, which its manifest lists`);
+    if (!statSync(file).isFile()) throw new Error(`backup file ${entry.name} is not a file; refusing`);
     const actual = fileEntry(file, entry.name);
     if (actual.bytes !== entry.bytes) {
       throw new Error(`backup file ${entry.name} is ${String(actual.bytes)} bytes, manifest says ${String(entry.bytes)}; refusing a truncated or padded backup`);
@@ -117,25 +125,47 @@ function checkAgainstManifest(
  * Verify a backup at `path` (bundle directory or chain file) whole, before
  * anything on disk moves. Throws with the reason on any mismatch.
  */
+/** Probe-import the chain whole; a verified backup is a restorable one. */
+function probeImport(chainPath: string, expectedCount: number): void {
+  const probe = EventStore.open(":memory:");
+  try {
+    const { imported } = importChain(probe, "verify-probe", chainPath);
+    if (imported !== expectedCount) {
+      throw new Error(`probe import kept ${String(imported)} of ${String(expectedCount)} events`);
+    }
+  } catch (error) {
+    throw new Error(
+      `backup chain ${chainPath} cannot be restored by this build: ` +
+        `${error instanceof Error ? error.message : String(error)}`,
+    );
+  } finally {
+    probe.close();
+  }
+}
+
 export function verifyBackup(path: string): VerifiedBackup {
   if (!existsSync(path)) throw new Error(`no backup file or folder at ${path}`);
   if (statSync(path).isDirectory()) {
     const manifestPath = join(path, "manifest.json");
-    if (!existsSync(manifestPath)) throw new Error(`backup folder ${path} has no manifest.json; refusing to guess its contents`);
+    if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) throw new Error(`backup folder ${path} has no manifest.json; refusing to guess its contents`);
     const manifest = parseManifest(readFileSync(manifestPath, "utf8"), manifestPath);
     const chainPath = join(path, "chain.jsonl");
-    if (!existsSync(chainPath)) throw new Error(`backup folder ${path} has no chain.jsonl`);
+    if (!existsSync(chainPath) || !statSync(chainPath).isFile()) throw new Error(`backup folder ${path} has no chain.jsonl`);
     const facts = chainFileFacts(chainPath);
     const configPath = checkAgainstManifest(manifest, path, "chain.jsonl", facts);
+    probeImport(chainPath, facts.count);
     return { kind: "bundle", path, chainPath, configPath, manifest, ...facts };
   }
+  if (!statSync(path).isFile()) throw new Error(`backup at ${path} is not a file or folder; refusing`);
   const facts = chainFileFacts(path);
   const sidecar = `${path}.manifest.json`;
   if (existsSync(sidecar)) {
     const manifest = parseManifest(readFileSync(sidecar, "utf8"), sidecar);
     checkAgainstManifest(manifest, dirname(path), basename(path), facts);
+    probeImport(path, facts.count);
     return { kind: "export", path, chainPath: path, configPath: null, manifest, ...facts };
   }
+  probeImport(path, facts.count);
   return { kind: "legacy", path, chainPath: path, configPath: null, manifest: null, ...facts };
 }
 

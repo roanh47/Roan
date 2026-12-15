@@ -56,6 +56,27 @@ function freeName(dir: string, name: string, stamp: string): string {
   return candidate;
 }
 
+/** Move parked files home, best-effort per file; returns what failed. */
+function unpark(parkedFiles: readonly { from: string; to: string }[]): string[] {
+  const problems: string[] = [];
+  for (const file of [...parkedFiles].reverse()) {
+    try {
+      if (existsSync(file.to)) renameSync(file.to, file.from);
+    } catch (error) {
+      problems.push(
+        `move ${file.to} back to ${file.from}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return problems;
+}
+
+function rollbackNote(problems: readonly string[]): string {
+  return problems.length === 0
+    ? ""
+    : `; rollback also hit problems (parked files were left where they are, nothing was deleted): ${problems.join("; ")}`;
+}
+
 export async function restoreChainBackup(
   paths: RoanPaths,
   backupPath: string,
@@ -112,11 +133,10 @@ export async function restoreChainBackup(
       parkedConfig = park(paths.configFile, paths.home, "config.json");
     }
   } catch (error) {
-    for (const file of parkedFiles.reverse()) {
-      if (existsSync(file.to)) renameSync(file.to, file.from);
-    }
+    const rollbackProblems = unpark(parkedFiles);
     throw new Error(
-      `could not park the current chain aside (${error instanceof Error ? error.message : String(error)}); nothing was restored`,
+      `could not park the current chain aside (${error instanceof Error ? error.message : String(error)}); nothing was restored` +
+        rollbackNote(rollbackProblems),
     );
   }
 
@@ -156,11 +176,32 @@ export async function restoreChainBackup(
     }
   } catch (error) {
     // 4. Roll back: the parked state goes home, the half-restored files go.
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${paths.database}${suffix}`, { force: true });
-    rmSync(paths.identityFile, { force: true });
-    if (verified.configPath !== null) rmSync(paths.configFile, { force: true });
-    for (const file of parkedFiles.reverse()) {
-      if (existsSync(file.to)) renameSync(file.to, file.from);
+    // Every step is best-effort and independent: one cleanup failure (a
+    // config path under a non-directory throws ENOTDIR even with force)
+    // must not strand the parked identity/database — that turned a failed
+    // restore into a lost device identity.
+    const problems: string[] = [];
+    const attempt = (what: string, run: () => void): void => {
+      try {
+        run();
+      } catch (rollbackError) {
+        problems.push(`${what}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`);
+      }
+    };
+    for (const suffix of ["", "-wal", "-shm"]) {
+      attempt(`remove half-restored database${suffix}`, () =>
+        rmSync(`${paths.database}${suffix}`, { force: true }),
+      );
+    }
+    attempt("remove half-restored identity", () => rmSync(paths.identityFile, { force: true }));
+    if (verified.configPath !== null) {
+      attempt("remove half-restored config", () => rmSync(paths.configFile, { force: true }));
+    }
+    problems.push(...unpark(parkedFiles));
+    if (problems.length > 0) {
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}${rollbackNote(problems)}`,
+      );
     }
     throw error;
   }

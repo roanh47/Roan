@@ -108,7 +108,13 @@ export function recoveryGuidance(paths: RoanPaths, problem: string, quarantined:
   );
 }
 
-function importRecovery(paths: RoanPaths, source: VerifiedBackup, chainId: string): EventStore {
+function importRecovery(
+  paths: RoanPaths,
+  source: VerifiedBackup,
+  chainId: string,
+  now: number,
+  quarantined: string[],
+): EventStore {
   const store = EventStore.open(paths.database);
   try {
     const result = importChain(store, chainId, source.chainPath);
@@ -119,6 +125,15 @@ function importRecovery(paths: RoanPaths, source: VerifiedBackup, chainId: strin
     return store;
   } catch (error) {
     store.close();
+    // The half-recovered database must not stay at the live path: a
+    // partial chain is contiguous and would read as healthy next boot,
+    // silently replacing the real history with a prefix of the backup.
+    // Quarantine it (the backup source is untouched) so the next boot
+    // retries recovery instead of trusting the prefix.
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const file = `${paths.database}${suffix}`;
+      if (existsSync(file)) quarantineFile(paths, file, now, quarantined);
+    }
     throw error;
   }
 }
@@ -143,7 +158,7 @@ export function openStoreWithRecovery(
     if (identity === null) throw recoveryGuidance(paths, problem, quarantined);
     const source = recoverySource(paths, identity.chainId);
     if (source === null) throw recoveryGuidance(paths, `${problem}, and no verified backup for this chain exists on this device`, quarantined);
-    const store = importRecovery(paths, source, identity.chainId);
+    const store = importRecovery(paths, source, identity.chainId, now, quarantined);
     log(`recovery: ${problem}; chain restored from verified backup ${source.path} (${String(source.count)} events)`);
     return { store, report: report(source.path) };
   };
