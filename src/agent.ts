@@ -216,6 +216,8 @@ export class Agent {
   private adapter: ChatAdapter;
   /** The adapter to switch to when the first one fails; used at most once. */
   private spare: ChatAdapter | null;
+  /** The model answering now; the fallback's once the turn switched to it. */
+  private currentModel: string;
   /** Every count the provider disclosed this turn, one entry per request. */
   private readonly usages: TokenUsage[] = [];
 
@@ -223,6 +225,7 @@ export class Agent {
     this.maxSteps = opts.maxSteps ?? 24;
     this.adapter = buildAdapter(opts.provider);
     this.spare = opts.fallback !== undefined ? buildAdapter(opts.fallback) : null;
+    this.currentModel = opts.provider.model;
     this.messages.push({ role: "system", content: opts.systemPrompt });
     if (opts.history) this.messages.push(...normalizeHistory(opts.history));
   }
@@ -238,6 +241,11 @@ export class Agent {
    */
   get usage(): TokenUsage | null {
     return this.usages.length === 0 ? null : sessionTotal(this.usages);
+  }
+
+  /** Which model is answering — what a turn's cost must be priced against. */
+  get model(): string {
+    return this.currentModel;
   }
 
   async send(userText: string, image?: { mime: string; data: string }): Promise<string> {
@@ -319,6 +327,7 @@ export class Agent {
           if (spare === null || streamed || this.opts.signal?.aborted === true) throw err;
           this.adapter = spare;
           this.spare = null;
+          if (this.opts.fallback !== undefined) this.currentModel = this.opts.fallback.model;
           response = await request(spare);
         }
 

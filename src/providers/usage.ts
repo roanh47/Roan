@@ -7,6 +7,7 @@
  * logs or prints.
  */
 import type { Usage } from "./adapter.js";
+import { findModel } from "./lookup.js";
 
 /** Accumulated token totals for one chain. */
 export interface ChainUsage {
@@ -105,4 +106,46 @@ export function estimatedCost(
   const inputUsd = (inputTokens / 1_000_000) * safeCount(inputCostPerMTok);
   const outputUsd = (outputTokens / 1_000_000) * safeCount(outputCostPerMTok);
   return roundUsd(inputUsd + outputUsd);
+}
+
+/** Token counts of one turn, as the turn runner records them. */
+export interface TurnTokens {
+  readonly input: number;
+  readonly output: number;
+}
+
+/**
+ * Estimated USD cost of one turn at catalog prices (USD per million tokens),
+ * rounded to 6 decimals — or `null` when either price is unknown. An unknown
+ * price is not a free turn, so it must not render as $0.
+ */
+export function turnCostUsd(
+  tokens: TurnTokens,
+  pricing: { readonly inputCost?: number; readonly outputCost?: number } | undefined,
+): number | null {
+  if (pricing === undefined) return null;
+  const { inputCost, outputCost } = pricing;
+  if (
+    typeof inputCost !== "number" || !Number.isFinite(inputCost) || inputCost < 0 ||
+    typeof outputCost !== "number" || !Number.isFinite(outputCost) || outputCost < 0
+  ) {
+    return null;
+  }
+  const inputUsd = (safeCount(tokens.input) / 1_000_000) * inputCost;
+  const outputUsd = (safeCount(tokens.output) / 1_000_000) * outputCost;
+  return roundUsd(inputUsd + outputUsd);
+}
+
+/**
+ * `turnCostUsd` priced from the catalog entry for `providerId`/`model`.
+ * `null` when the provider or model is not catalogued (a local server, a
+ * custom URL) or the entry carries no prices.
+ */
+export function catalogCostUsd(
+  providerId: string | undefined,
+  model: string,
+  tokens: TurnTokens,
+): number | null {
+  if (providerId === undefined || providerId === "") return null;
+  return turnCostUsd(tokens, findModel(providerId, model));
 }

@@ -141,6 +141,19 @@ describe("turn usage", () => {
     expect(answer !== undefined && answer.kind === "assistant" ? answer.usage : "missing").toBeUndefined();
   });
 
+  test("the price on turn_end lands on the answer row", () => {
+    const rows = buildRows(
+      [
+        ev("message", { text: "hi" }),
+        ev("assistant", { text: "answer" }),
+        ev("turn_end", { reason: "completed", usage: { input: 100, output: 20 }, costUsd: 0.0081 }),
+      ],
+      "pc",
+    );
+    const answer = rows.find((row) => row.kind === "assistant");
+    expect(answer !== undefined && answer.kind === "assistant" ? answer.costUsd : null).toBe(0.0081);
+  });
+
   test("the line under the answer is the formatted cost", () => {
     // `createElement` rather than JSX: this file is `.ts`, and the point is the
     // markup, not the syntax.
@@ -149,12 +162,14 @@ describe("turn usage", () => {
         events: [
           ev("message", { text: "hi" }),
           ev("assistant", { text: "answer" }),
-          ev("turn_end", { reason: "released", usage: { input: 1234, output: 567 } }),
+          ev("turn_end", { reason: "released", usage: { input: 1234, output: 567 }, costUsd: 0.0081 }),
         ],
         pending: [],
         node: "pc",
       }),
     );
-    expect(html).toContain("1,234 in · 567 out");
+    expect(html).toContain("1,801 tok");
+    expect(html).toContain("$0.0081");
+    expect(html).toContain("1,234 input tokens");
   });
 });
