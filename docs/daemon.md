@@ -248,7 +248,7 @@ All of it hangs off `RoanPaths` in `paths.ts`, rooted at
 
 Other files in the home, written by the handler that needs them:
 `cron.json`, `hooks.json`, `policy.json`, `webhooks.json`, `generate.json`,
-`github.json` (all part of the env), `providers.json`, `plugins/<id>/plugin.json`,
+`github.json`, `web.json` (all part of the env), `providers.json`, `plugins/<id>/plugin.json`,
 `exports/` (`export`), `updates/` (`update_download`),
 `secrets/control-token`, `state/hooks-trust.json`,
 `workspace/logs/audit.jsonl`, and the Android one-slot inboxes next to the

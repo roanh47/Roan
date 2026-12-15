@@ -78,7 +78,7 @@ after the handshake.
 The env is the part of `~/.Roan` that travels in the chain: the root files in
 `ENV_ROOT_FILES` (`AGENTS.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`,
 `MEMORY.md`, `config.json`, `cron.json`, `hooks.json`, `providers.json`,
-`policy.json`, `webhooks.json`, `generate.json`, `github.json`) plus
+`policy.json`, `webhooks.json`, `generate.json`, `github.json`, `web.json`) plus
 `memory/`, `skills/`, `mcp/` and `imported/`. Nothing outside that list is
 read, written or moved by adoption: `secrets/` and `state/` stay on the
 machine (the joiner keeps its own identity and control credential), and

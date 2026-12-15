@@ -130,7 +130,7 @@ with a `park.json` manifest; it moves, never deletes, and returns `null` when th
 was nothing to park. Only paths named in `src/env/types.ts` are touched: the
 root files (`AGENTS.md`, `IDENTITY.md`, `SOUL.md`, `USER.md`, `MEMORY.md`,
 `config.json`, `cron.json`, `hooks.json`, `providers.json`, `policy.json`,
-`webhooks.json`, `generate.json`, `github.json`) and `memory/`, `skills/`,
+`webhooks.json`, `generate.json`, `github.json`, `web.json`) and `memory/`, `skills/`,
 `mcp/`, `imported/`. `secrets/`, `state/`, `workspace/` and
 `synced-workspace/` fall outside that set.
 

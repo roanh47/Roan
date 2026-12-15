@@ -3,9 +3,11 @@ import { join } from "node:path";
 import type { WebConfig } from "./types.js";
 
 /**
- * The web section is non-secret and lives per machine in `<home>/web.json`:
- * which provider to use for search and extract, plus the SearXNG url. Keys
- * (when a provider needs one) go to `secrets/`, never here and never the chain.
+ * The web section lives in `<home>/web.json`, part of the env like every
+ * other owner setting (rule 9): which provider to use for search and
+ * extract, plus the SearXNG url, the same on every device. It holds no
+ * secret today; a provider key, if one is ever needed, belongs in this
+ * synced file with the other sign-ins — never in `secrets/`.
  */
 export async function loadWebConfig(home: string): Promise<WebConfig> {
   let raw: string;

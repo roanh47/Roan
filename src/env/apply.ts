@@ -5,8 +5,10 @@
  *  - Join adopts. The local env is never merged and never pushed back.
  *  - Everything is replaced, inside the env paths only. A path the snapshot does
  *    not contain is removed by parking it, not deleted.
- *  - Nothing outside `AGENTS.md`, `SOUL.md`, `USER.md`, `MEMORY.md`,
- *    `config.json`, `memory/`, `skills/` and `mcp/` is read, written or removed.
+ *  - Nothing outside the env paths (`ENV_ROOT_FILES`/`ENV_ROOT_DIRS`) is read,
+ *    written or removed. Token-bearing files land owner-only (0600), and a
+ *    local secret an older snapshot does not mention is kept, not deleted
+ *    (see `preserve-secrets.ts` for the removal-tombstone rule).
  *  - Idempotent: applying the same snapshot twice is a no-op the second time.
  */
 
@@ -14,6 +16,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { collectEnvEntries, hashEnvEntries, type CollectOptions } from "./pack.js";
 import { parkEnv } from "./park.js";
+import { isTokenBearingPath, preserveLocalSecrets } from "./preserve-secrets.js";
 import { decodeEnvEntry, parseEnvSnapshot } from "./snapshot.js";
 import {
   MAX_ENV_ENTRY_BYTES,
@@ -38,35 +41,6 @@ export interface ApplyOptions {
   now?: Date;
 }
 
-/**
- * Keep this device's own provider key when an incoming config has none.
- * The chain carries settings; the key belongs to the machine, so an apply that
- * arrives without one is not an instruction to delete the local secret.
- */
-async function preserveLocalSecret(entry: EnvEntry, home: string): Promise<EnvEntry> {
-  if (entry.kind !== "file" || entry.path !== "config.json" || typeof entry.content !== "string") return entry;
-  let incoming: Record<string, unknown>;
-  try {
-    incoming = JSON.parse(entry.content) as Record<string, unknown>;
-  } catch {
-    return entry;
-  }
-  if (typeof incoming["apiKey"] === "string" && incoming["apiKey"].length > 0) return entry;
-  let local: Record<string, unknown>;
-  try {
-    local = JSON.parse(await fs.readFile(path.join(home, "config.json"), "utf8")) as Record<string, unknown>;
-  } catch {
-    return entry;
-  }
-  const key = local["apiKey"];
-  if (typeof key !== "string" || key.length === 0) return entry;
-  const merged = { ...incoming, apiKey: key };
-  const text = `${JSON.stringify(merged, null, 2)}\n`;
-  const bytes = Buffer.from(text, "utf8");
-  const { createHash } = await import("node:crypto");
-  return { ...entry, content: text, size: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
-}
-
 async function writeEntry(home: string, entry: EnvEntry): Promise<void> {
   const target = absoluteEnvPath(home, entry.path);
   if (entry.kind === "dir") {
@@ -74,7 +48,22 @@ async function writeEntry(home: string, entry: EnvEntry): Promise<void> {
     return;
   }
   await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(target, decodeEnvEntry(entry));
+  if (isTokenBearingPath(entry.path)) {
+    // Owner-only from creation, then chmod: a file that already existed
+    // loose keeps its old mode through a plain write.
+    await fs.writeFile(target, decodeEnvEntry(entry), { mode: 0o600 });
+    await fs.chmod(target, 0o600).catch(() => undefined);
+  } else {
+    await fs.writeFile(target, decodeEnvEntry(entry));
+  }
+}
+
+/** Tighten token-bearing files already on disk (the no-op apply path). */
+async function ensurePrivateModes(home: string, entries: readonly EnvEntry[]): Promise<void> {
+  for (const entry of entries) {
+    if (entry.kind !== "file" || !isTokenBearingPath(entry.path)) continue;
+    await fs.chmod(absoluteEnvPath(home, entry.path), 0o600).catch(() => undefined);
+  }
 }
 
 /**
@@ -104,23 +93,24 @@ export async function applyEnvSnapshot(
   // Same content hash, and nothing in the managed trees that could not be read
   // (a symlink, say) — only then is the local env already the chain's env.
   if (localHash === parsed.hash && localResidue.length === 0) {
+    // Same content is not the same protection: a token file left loose by
+    // an older version is tightened even when nothing else changes.
+    await ensurePrivateModes(home, local);
     logger.info("env: local env already matches the chain, nothing to do");
     return { hash: parsed.hash, applied: false, parkedPath: null, written: [], removed: [] };
   }
 
   // The env travels with the model key (AGENTS rule 7): a device that joins has
-  // to be able to answer on its own. An older peer's config that has no key
-  // must not erase the one this device already has, though.
-  const safeEntries: EnvEntry[] = [];
-  for (const entry of parsed.entries) {
-    safeEntries.push(await preserveLocalSecret(entry, home));
-  }
-  // The read-back collects with the same redaction, so compare like with like.
+  // to be able to answer on its own. An older snapshot that does not mention
+  // a token file — or mentions it without the secret — must not erase the
+  // one this device already has, though. Explicit `null` tombstones (the
+  // remove screens) are adopted as removals; see preserve-secrets.ts.
+  const safeEntries = preserveLocalSecrets(parsed.entries, local);
   const expectedHash = hashEnvEntries(safeEntries);
 
   const localByPath = new Map(local.map((entry) => [entry.path, entry] as const));
-  const targetPaths = new Set(parsed.entries.map((entry) => entry.path));
-  const written = parsed.entries
+  const targetPaths = new Set(safeEntries.map((entry) => entry.path));
+  const written = safeEntries
     .filter((entry) => entry.kind === "file" && localByPath.get(entry.path)?.sha256 !== entry.sha256)
     .map((entry) => entry.path);
   const removed = local.filter((entry) => !targetPaths.has(entry.path)).map((entry) => entry.path);

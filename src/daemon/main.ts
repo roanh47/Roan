@@ -84,14 +84,14 @@ async function main(): Promise<void> {
   const migration = await migrateLegacyHome(paths);
   // The chain database moves into `state/` once, before anything opens it:
   // `workspace/` becomes the agent's desk instead of a bookkeeping floor.
-  // The web section (<home>/web.json) is per machine and read at call time:
+  // The web section (<home>/web.json) is synced config, read at call time:
   // the tools never cache it, so a provider change applies on the next call.
   setWebConfigSource(() => loadWebConfig(paths.home));
   // Bundled plugins now, home plugins (<home>/plugins/<id>/plugin.json) after.
   // A broken plugin is reported and skipped; boot never depends on one.
   await loadPlugins(paths.home);
-  // Image/video/music providers are plugins too; the tool reads the config of
-  // this machine at call time, so a change applies without a restart.
+  // Image/video/music providers are plugins too; the tool reads the synced
+  // config at call time, so a change applies without a restart.
   loadBundledGenerationPlugins(generationRegistry);
   setGenerateConfigSource(() => loadGenerateConfig(paths.home, ctx.settings.apiKey));
   const stateSplit = await migrateStateSplit(paths);

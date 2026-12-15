@@ -1,7 +1,7 @@
 /**
  * The env is the part of `~/.Roan` that travels in the chain: config (including
  * the model key, rule 7), identity files, memory notes, skills, MCP definitions,
- * the owner's policy file and webhook/generation settings. It is the agent itself, so a
+ * the owner's policy file and webhook/generation/web settings. It is the agent itself, so a
  * joining node adopts it as-is — no merge, no push.
  *
  * Everything else is outside the env: `secrets/` and `state/` (the local
@@ -32,6 +32,7 @@ export const ENV_ROOT_FILES = [
   "webhooks.json",
   "generate.json",
   "github.json",
+  "web.json",
 ] as const;
 
 /** Root directories of the agent home that belong to the env. */
