@@ -38,7 +38,7 @@ const MAX_NOTE_LENGTH = 300;
 const ELLIPSIS = "\u2026";
 const REDACTED = "[redacted]";
 
-// Local scrub: `src/protocol/redact.ts` does not exist yet. Delegate to it once it lands.
+// Local scrub. `src/protocol/redact.ts` exists now; delegating to it is open cleanup.
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{4,}/g,
   /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{4,}/g,

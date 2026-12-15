@@ -1,5 +1,11 @@
 # Reference app analysis — ChatGPT Android (from the APK)
 
+> **Dated snapshot:** static analysis of the named APK version at writing
+> time; the "Roan:" lines are design notes from then. Several have since
+> shipped (attach, mic dictation, stop, model sheet, edit/branch, read aloud).
+> Current status: `docs/manager/truth.md`.
+
+
 Source: ChatGPT 1.2026.314 (versionCode 2631421), arm64-v8a, pulled from APKMirror
 (`base.apk` sha256 `76ea3059e403370f405b5225f89e150f0784f5f0bc5f040a5a0d881242730fa4`,
 decoded with `apktool d --no-src` via REA + locally, 8,985 string resources, 5,039 files).

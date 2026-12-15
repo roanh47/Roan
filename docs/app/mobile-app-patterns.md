@@ -1,5 +1,10 @@
 # Mobile AI app patterns, 2026
 
+> **Dated snapshot (2026):** vendor behaviour as documented then; the Roan
+> shortlist in §3 is annotated with what has since shipped. Current status:
+> `docs/manager/truth.md`.
+
+
 Function inventory of the four reference apps as shipped on Android/iOS, the patterns that repeat, and a shortlist mapped onto files in this repo. Vendor help pages are the source; where a vendor documents nothing, that is stated. One UI-history article covers the stop button, which no vendor documents.
 
 ## 1. Per app
@@ -74,6 +79,13 @@ Function inventory of the four reference apps as shipped on Android/iOS, the pat
 ## 3. Shortlist for Roan
 
 Ordered by what is missing, not by what is easy.
+
+Status at the 2026-12-15 sweep: 2, 3, 5, 8, 9, 10 and 11 have shipped (rail
+search/rename/archive/delete, stop/cancel, model sheet from chat, live
+streaming, dictation mic, editable titles, local notifications); 4 shipped
+for photos and workspace files; 6 and 7 shipped in transcript form (tool
+traces, approval cards scoped per conversation); 12 shipped as
+`OnboardingScreen`. Only 1 (bottom tab bar) remains open as written.
 
 1. **Bottom tab bar (Chats / Schedules / Files / Settings) under 900 px.** The only navigation today is ☰ in the titlebar opening the rail drawer — **M**, `web/src/App.tsx`, `web/src/layout.css`.
 2. **Chat list as a full screen with search and long-press rename/delete.** The rail lists sessions with no search, and `ChainClient` has no rename — **M**, `web/src/App.tsx`, `web/src/chain.ts`.

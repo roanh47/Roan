@@ -1,3 +1,7 @@
+> **History (superseded):** a dated record of its moment, kept because it
+> explains decisions. It is not current status; the single status list is
+> [docs/manager/truth.md](../manager/truth.md).
+
 # 0.1.1 — sync: what the server saw, and what changes
 
 Date: 2026-12-02. Owner of this file: whoever owns the 0.1.1 release, not the

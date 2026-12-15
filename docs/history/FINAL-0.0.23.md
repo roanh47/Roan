@@ -1,3 +1,7 @@
+> **History (superseded):** a dated record of its moment, kept because it
+> explains decisions. It is not current status; the single status list is
+> [docs/manager/truth.md](../manager/truth.md).
+
 # 0.0.23 — final report of the orchestrator run
 
 Date: 2026-11-26. Repo `/home/roan/Roan`, branch `main`. **Nothing pushed, no tag.**

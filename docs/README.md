@@ -15,13 +15,13 @@ is not listed here does not belong here.
 | `security.md` | permissions, approvals, secrets, sudo |
 | `providers.md` | models, providers, keys |
 | `api.md` | the HTTP/WS surface |
-| `a2a.md` | device-to-device (peer link) |
+| `a2a.md` | why there is no agent-to-agent protocol, and what covers the need |
 
 ## The app
 
 | File | What it covers |
 |---|---|
-| `app/app-features.md` | what you can do in the app, alongside Hermes |
+| `app/app-features.md` | superseded Hermes-parity matrix (history banner) |
 | `app/gui.md` | structure of the UI |
 | `app/webui.md` | the web version |
 | `app/mobile.md` | Android-specific |
@@ -44,15 +44,18 @@ is not listed here does not belong here.
 
 | File | What it covers |
 |---|---|
-| `research/how-agents-are-built.md` | the literature: how an agent should work, with sources |
-| `research/hermes-findings.md` | what Hermes' source code does and Roan does not |
+| `research/how-agents-are-built.md` | the literature: how an agent should work, with sources (dated snapshot) |
+| `research/hermes-findings.md` | what Hermes' source code does (dated gap snapshot) |
 | `research/ideas.md` | features only this architecture can have |
-| `research/reference-apps-apk-analysis.md` | how other apps build their apk |
+| `research/reference-apps-apk-analysis.md` | how other apps build their apk (dated snapshot) |
+| `research/features/` | 1,024 sourced feature rows across 23 inventories |
 | `manager/truth.md` | the single status list: every claim with its code/test/device proof |
 | `manager/README.md` | how the team works: branches, review gate, phases |
+| `manager/ownership.md` | the ownership map (generated from `ownership.json`) |
 
 ## History
 
-`history/` contains closed plans and old feature overviews. They are not
-current; they are there because they explain decisions. The living list is
-`manager/truth.md`; `TODO.md` in the root is only a pointer to it.
+`history/` contains closed plans and old feature overviews, each under a
+superseded/history banner. They are not current; they are there because they
+explain decisions. The living list is `manager/truth.md`; `TODO.md` in the
+root is only a pointer to it.

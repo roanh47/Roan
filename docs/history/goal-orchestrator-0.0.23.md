@@ -1,3 +1,7 @@
+> **History (superseded):** a dated record of its moment, kept because it
+> explains decisions. It is not current status; the single status list is
+> [docs/manager/truth.md](../manager/truth.md).
+
 # The orchestrator command — one paste, all 34 features in it
 
 Self-contained: the features are in the command itself. `docs/goals-0.0.23.md`
