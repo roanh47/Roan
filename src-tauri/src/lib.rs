@@ -10,7 +10,7 @@
 
 mod platform;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
@@ -52,8 +52,25 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![platform::notify])
+        .manage(platform::DeepLinkState::default())
+        .invoke_handler(tauri::generate_handler![
+            platform::notify,
+            platform::take_deep_link
+        ])
         .setup(|app| {
+            // A roan:// link that cold-started the app (Windows and Linux
+            // hand it over in argv) waits here until the UI asks for it.
+            // There is no single-instance plugin, so a link clicked while
+            // the app already runs starts a second copy on those platforms;
+            // macOS delivers to the running app through RunEvent::Opened.
+            let argv: Vec<String> = std::env::args().collect();
+            if let Some(link) = platform::deep_link_in(argv.iter().map(|arg| arg.as_str())) {
+                if let Some(state) = app.try_state::<platform::DeepLinkState>() {
+                    if let Ok(mut guard) = state.0.lock() {
+                        *guard = Some(link);
+                    }
+                }
+            }
             #[cfg(desktop)]
             spawn_daemon(app)?;
             Ok(())
@@ -73,6 +90,14 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Roan")
         .run(|app_handle, event| {
+            // macOS hands roan:// links to the running app here.
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                let texts: Vec<String> = urls.iter().map(|url| url.to_string()).collect();
+                if let Some(link) = platform::deep_link_in(texts.iter().map(|url| url.as_str())) {
+                    let _ = app_handle.emit("roan-deep-link", link);
+                }
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 #[cfg(desktop)]
                 stop_daemon(app_handle);

@@ -24,6 +24,7 @@ class MainActivity : TauriActivity() {
     // getIntent() is the launch intent: the service intent above shadows
     // the ambient `intent`, and a share would park nothing.
     takeSharedText(getIntent())
+    takeDeepLink(getIntent())
     // Android 15+ forces edge-to-edge for this target SDK, so `fitsSystemWindows`
     // no longer keeps the app out from under the bars. The webview is inset
     // natively instead: the system-bar insets become its padding, and the page
@@ -160,6 +161,24 @@ class MainActivity : TauriActivity() {
   override fun onNewIntent(intent: android.content.Intent) {
     super.onNewIntent(intent)
     takeSharedText(intent)
+    takeDeepLink(intent)
+  }
+
+  /**
+   * A roan:// link the OS handed us: parked in a one-slot inbox next to
+   * the home, like shared text, and the daemon hands it to the UI exactly
+   * once. The UI validates the shape; a bad link is refused there with a
+   * reason, never acted on here.
+   */
+  private fun takeDeepLink(intent: android.content.Intent?) {
+    val data = intent?.data ?: return
+    if (data.scheme != "roan") return
+    try {
+      java.io.File(filesDir, "deep-link-inbox.txt").writeText(data.toString().take(20_000))
+      android.util.Log.i("RoanDeepLink", "parked a roan:// link")
+    } catch (error: Throwable) {
+      android.util.Log.i("RoanDeepLink", "park failed: ${error.message}")
+    }
   }
 
   /**

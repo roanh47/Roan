@@ -1063,6 +1063,19 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         }
         return;
       }
+      if (kind === "take_deep_link") {
+        // The Android activity parks a roan:// link in a one-slot inbox
+        // next to the home, like shared text; one read clears it.
+        const inbox = join(dirname(paths.home), "deep-link-inbox.txt");
+        try {
+          const link = await readFileAsync(inbox, "utf8");
+          await rm(inbox, { force: true });
+          reply({ ok: true, link: link.trim().slice(0, 20_000) });
+        } catch {
+          reply({ ok: true, link: "" });
+        }
+        return;
+      }
       if (kind === "export") {
         const current = ctx.session;
         if (current === null) {

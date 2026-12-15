@@ -96,7 +96,7 @@ Rules of this list:
 | S14 | turn-done notification | UNPROVEN | Android log tail `src-tauri/android/RoanService.kt:70`; desktop `notify` frame `src/daemon/notify.ts`, shell command `src-tauri/src/platform.rs` | native delivery never seen on a real desktop or phone |
 | S17 | Android insets/bars | PROVEN | `MainActivity.kt`; `local/evidence/android-*.png` | emulator only; real phone open |
 | S18 | share-sheet intake | UNPROVEN | `MainActivity.kt`; `src/daemon/main.ts` take_shared | no emulator/device proof |
-| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/App.tsx` | app wiring untested; no OS scheme (S20) |
+| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts` (URL + raw OS path); routing `web/src/useDeepLink.ts` | no device proof that a clicked link lands in the app |
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts:44`; `advertise.test.ts` covers 100.64.0.x only | 100.65–100.127 untested; phone proof needed |
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
 | S34 | accessibility | UNPROVEN | aria/role usage; reduced-motion | no a11y test/device pass |
@@ -201,7 +201,7 @@ Rules of this list:
 | S10 | installable CLI | no `bin` in `package.json` | later |
 | S12 | libnode for x86_64/armv7 | arm64 only: `.github/workflows/release.yml` runs `scripts/android-daemon.sh arm64-v8a`, so other ABIs carry no Node runtime | decide device support |
 | S15/S16 | push/quiet hours | none | later |
-| S20 | OS deep-link scheme | no plugin/manifest filter | build scheme registration |
+| S20 | OS deep-link scheme | built round 2 without a new crate: `plugins.deep-link` schemes in `src-tauri/tauri.conf.json`, argv capture + `take_deep_link` + macOS `RunEvent::Opened` in `src-tauri/src/`, Android VIEW/BROWSABLE filter in `scripts/android-daemon.sh` + inbox in `MainActivity.kt` | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; no single-instance, so a link clicked while running starts a second copy on Windows/Linux |
 | S26 | TUI | none | deliberate? terminal-first excluded |
 | S32 | configurable keybindings | fixed keys | later |
 | S37 | crash reporting | none | later |

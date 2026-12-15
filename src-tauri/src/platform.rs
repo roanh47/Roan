@@ -122,4 +122,35 @@ mod tests {
         #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
         assert!(command.is_none());
     }
+
+    #[test]
+    fn deep_link_is_found_in_argv_and_nowhere_else() {
+        let argv = ["Roan", "--flag", "roan://session/abc"];
+        assert_eq!(deep_link_in(argv).as_deref(), Some("roan://session/abc"));
+        assert_eq!(deep_link_in(["Roan", "https://example.com"]), None);
+        assert_eq!(deep_link_in([] as [&str; 0]), None);
+    }
+}
+
+/// The first `roan://` link in a list of strings (argv, opened urls), if
+/// any. The shell does not validate the shape — the web side parses and
+/// refuses with a reason the owner can read — it only recognises the
+/// scheme so a stray argument is never treated as a link.
+pub fn deep_link_in<'a>(items: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    items
+        .into_iter()
+        .find(|item| item.starts_with("roan://"))
+        .map(|item| item.to_string())
+}
+
+/// Where a link that cold-started the app waits for the web side to ask.
+/// A link that arrives while the app runs is emitted as an event instead;
+/// both end at the same router in the UI.
+#[derive(Default)]
+pub struct DeepLinkState(pub std::sync::Mutex<Option<String>>);
+
+/// Hand over the parked cold-start link, exactly once.
+#[tauri::command]
+pub fn take_deep_link(state: tauri::State<'_, DeepLinkState>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut guard| guard.take())
 }

@@ -43,3 +43,22 @@ describe("linkFromLocation", () => {
     expect(expired?.kind).toBe("invalid");
   });
 });
+
+import { linkFromRaw } from "./deeplinks.js";
+
+describe("linkFromRaw (the OS path)", () => {
+  test("session, settings, chat and join route like the URL path", () => {
+    expect(linkFromRaw("roan://session/abc")).toEqual({ kind: "session", session: "abc" });
+    expect(linkFromRaw("roan://settings/devices")).toEqual({ kind: "settings", page: "devices" });
+    expect(linkFromRaw("roan://chat?text=hi")).toEqual({ kind: "chat", text: "hi" });
+    const join = "roan://join?chain=c1&code=join-code-123&expires=2999-01-01T00:00:00Z";
+    expect(linkFromRaw(join)).toEqual({ kind: "join", code: "join-code-123" });
+  });
+
+  test("anything else is refused with a reason, never thrown", () => {
+    expect(linkFromRaw("https://example.com").kind).toBe("invalid");
+    expect(linkFromRaw("roan://nope").kind).toBe("invalid");
+    expect(linkFromRaw("").kind).toBe("invalid");
+    expect(linkFromRaw("  roan://session/abc  ")).toEqual({ kind: "session", session: "abc" });
+  });
+});

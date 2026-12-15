@@ -276,6 +276,24 @@ if "android.intent.action.SEND" not in text:
     )
     manifest.write_text(text)
 
+# --- manifest: roan:// links open the app ---
+# VIEW + BROWSABLE with the roan scheme; the activity parks the link in a
+# one-slot inbox the daemon hands to the UI, like shared text.
+text = manifest.read_text()
+if 'android:scheme="roan"' not in text:
+    text = text.replace(
+        "</activity>",
+        "            <intent-filter>\n"
+        "                <action android:name=\"android.intent.action.VIEW\" />\n"
+        "                <category android:name=\"android.intent.category.DEFAULT\" />\n"
+        "                <category android:name=\"android.intent.category.BROWSABLE\" />\n"
+        "                <data android:scheme=\"roan\" />\n"
+        "            </intent-filter>\n"
+        "        </activity>",
+        1,
+    )
+    manifest.write_text(text)
+
 # --- theme: dark system bars with light icons ---
 # The app is dark everywhere; Android's default day theme paints dark status
 # bar icons that vanish on the near-black header. Tauri regenerates these

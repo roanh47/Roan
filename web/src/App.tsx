@@ -311,6 +311,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     },
     onJoinCode: setJoinCode,
     onNotice: setNotice,
+    pullParkedLink: async () => {
+      const answer = await client.request<{ link?: string }>("take_deep_link");
+      return typeof answer.link === "string" ? answer.link : "";
+    },
   });
 
   useShellTheme(snapshot.theme);
