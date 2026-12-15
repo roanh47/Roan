@@ -13,7 +13,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -197,9 +197,12 @@ class ControlClient {
     });
   }
 
-  static connect(port: number): Promise<ControlClient> {
+  static async connect(port: number, home: string): Promise<ControlClient> {
+    // A local client presents this device's control credential, read from
+    // the same secrets file the CLI and SDK read.
+    const token = (await readFile(join(home, "secrets", "control-token"), "utf8")).trim();
     return new Promise((resolve, reject) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+      const socket = new WebSocket(`ws://127.0.0.1:${port}`, ["roan-control", token]);
       const timer = setTimeout(() => {
         socket.close();
         reject(new Error(`control socket on port ${port} did not open within ${REPLY_TIMEOUT_MS}ms`));
@@ -341,7 +344,7 @@ test(
     daemons.push(a);
     await a.waitForStderr(/waiting for a chain \(port \d+/, START_TIMEOUT_MS);
 
-    const clientA = await ControlClient.connect(controlA);
+    const clientA = await ControlClient.connect(controlA, homeA);
     clients.push(clientA);
 
     const createdReply = clientA.next(
@@ -400,7 +403,7 @@ test(
     daemons.push(b);
     await b.waitForStderr(/waiting for a chain \(port \d+/, START_TIMEOUT_MS);
 
-    const clientB = await ControlClient.connect(controlB);
+    const clientB = await ControlClient.connect(controlB, homeB);
     clients.push(clientB);
 
     const joinedReply = clientB.next(
@@ -498,7 +501,7 @@ test(
     const a = startDaemon(homeA, controlA);
     daemons.push(a);
     await a.waitForStderr(/waiting for a chain \(port \d+/, START_TIMEOUT_MS);
-    const clientA = await ControlClient.connect(controlA);
+    const clientA = await ControlClient.connect(controlA, homeA);
     clients.push(clientA);
 
     const createdReply = clientA.next(
@@ -545,7 +548,7 @@ test(
     const b = startDaemon(homeB, controlB);
     daemons.push(b);
     await b.waitForStderr(/waiting for a chain \(port \d+/, START_TIMEOUT_MS);
-    const clientB = await ControlClient.connect(controlB);
+    const clientB = await ControlClient.connect(controlB, homeB);
     clients.push(clientB);
 
     const joinedReply = clientB.next(

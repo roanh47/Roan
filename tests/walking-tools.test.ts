@@ -68,6 +68,7 @@ test("T37 an MCP server saved by frame contributes its tool to a turn", async ()
   const address = server.address();
   const port = typeof address === "object" && address !== null ? address.port : 0;
   const daemon = await startWalkingDaemon([
+    call("tool_search", { load: ["hello"] }),
     ...toolThenAnswer("hello", { name: "roan" }, "The MCP tool answered."),
     DISTIL,
   ]);
@@ -87,7 +88,13 @@ test("T37 an MCP server saved by frame contributes its tool to a turn", async ()
     daemon.say("use the hello tool");
     await daemon.waitIdle();
     assert.equal(lastText(daemon.events(), "assistant"), "The MCP tool answered.");
-    const result = daemon.events().find((event) => event.type === "tool_result");
+    const result = daemon
+      .events()
+      .find(
+        (event) =>
+          event.type === "tool_result" &&
+          (event.data as { name?: unknown } | null)?.name === "hello",
+      );
     assert.match(JSON.stringify(result?.data), /hello back from mcp/);
     assert.ok(seen.includes("tools/call"), "the MCP server saw the call");
     const removed = await daemon.request<{ ok?: boolean }>("mcp_server_delete", { id: "stub" });
@@ -112,6 +119,7 @@ test("T41 web_search and web_fetch run in a turn through the registry", async ()
   });
   setWebConfigSource(async () => ({ backend: "walking-fake" }));
   const daemon = await startWalkingDaemon([
+    call("tool_search", { load: ["web_search", "web_fetch"] }),
     call("web_search", { query: "roan harness" }),
     call("web_fetch", { url: "https://example.test/page" }),
     answer("Searched and read."),
@@ -220,6 +228,7 @@ test("M26 models_list asks the provider itself", async () => {
 
 test("T59/T61 memory tool and skill frames work inside a turn", async () => {
   const daemon = await startWalkingDaemon([
+    call("tool_search", { load: ["memory", "skill_view"] }),
     call("memory", { action: "add", target: "memory", text: "Roan likes walking tests" }),
     call("memory", { action: "list", target: "memory" }),
     call("skill_view", { name: "walking-skill" }),
