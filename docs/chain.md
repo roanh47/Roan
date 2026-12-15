@@ -66,22 +66,6 @@ that matches the event's own, JSON-serialisable `data`. `read(chain, fromSeq,
 limit)` returns events from `fromSeq` upward, oldest first, default 1000 and
 capped at 10 000. `chains()` lists every chain with its count and head.
 
-**`src/chain/schema.sql` and `src/chain/schema.ts`** — the same DDL as a file,
-readable by `sqlite3` and by reviewers, plus the typed access to it:
-`SCHEMA_VERSION = 1`, `readSchema()`, `statements()`, `versionFrom(db)` (the
-`PRAGMA user_version` value) and `initSchema(db)`, which applies the statements
-once and refuses to open a database newer than the code. `schema.ts` resolves the
-`.sql` file from its own directory, from `../../src/chain/`, or from the working
-directory, because `tsc` does not copy `.sql` into `dist/`.
-
-**`src/chain/lockfile.ts`** — `StoreLock.acquire(storePath)` creates
-`<storePath>.lock` with `O_EXCL` and writes `{version, pid, host, startedAt}`. A
-second caller gets `StoreLockedError` naming the holder, unless the lock is
-stale: dead pid on this host, older than `staleMs` (10 minutes by default), or
-unreadable for more than five seconds. A lock from another host is only ever
-reclaimed by age. `release()` deletes the file only while it still holds this
-acquisition's record, and never throws.
-
 **`src/chain/export.ts`** — `exportChain(store, chain, outPath)` writes the whole
 chain as JSONL, one event per line, oldest first, reading in pages of 10 000 and
 returning `{count, head}`. `importChain(store, chain, inPath)` requires an empty
@@ -96,46 +80,18 @@ chain)` pages the whole chain and adds `head-mismatch` when `store.head()`
 disagrees with the highest seq it read. Every defect is a `ChainProblem` in the
 returned `ChainReport`; a broken chain is reported, never thrown.
 
-**`src/chain/gc.ts`** — `planCompaction(store, chain, options?)` answers what
-*would* be worth compacting and compacts nothing: it calls only `store.read` and
-`store.head`, and returns a `CompactionReport`. Candidates are `same-type-run`
-(consecutive events of one type longer than `minRunLength`, default 20, keeping
-the last `keepRunTail`, default 1), `large-old-tool-event` (a `tool_call` or
-`tool_result` outside the last `keepRecent` 50 events whose payload is at least
-4096 bytes) and `duplicate-id` (corruption, since the schema forbids it). Savings
-are estimated from `JSON.stringify(event.data)`.
-
-**`src/sync/backfill.ts`** — `Backfiller` serves one chain to one lagging peer.
-The peer's `hello` is the request: `planBackfill` computes `haveSeq + 1 .. head`,
-and the class sends one `events` frame per page, 200 events by default and never
-more than 2000. It reads through `NodeStore.since`, refuses to send if the store
-has a hole in that range or an event without a usable id, skips ids it already
-sent to this peer, and retries a failed `send` on a one-second timer before
-giving up with status `failed`. `progress()` reports status
-(`idle`/`sending`/`complete`/`failed`/`stopped`), cursor and counters.
-
 ## What is not done yet
 
-- **`schema.ts` is never called.** `src/chain/store.ts` creates the table from
-  its own inline `SCHEMA` string and imports nothing from `schema.ts`;
-  `initSchema`, `SCHEMA_VERSION` and `versionFrom` have no caller in `src/`. The
-  two DDL copies must be kept in step by hand, and a file that store.ts created
-  still reports `user_version = 0`, because only `schema.sql` sets it.
-- **The lockfile is never acquired.** Nothing in `src/` calls
-  `StoreLock.acquire`; `src/daemon/main.ts` opens the store directly. Two daemons
-  pointed at one file are therefore serialised only by SQLite, not refused, and
-  the "one writer" of the third guarantee rests entirely on the turn lock in
-  `src/turn/`.
+- **One daemon per home.** `src/daemon/singleton.ts` takes the pid lock in
+  `state/daemon.lock` before the store opens; two daemons on one home are
+  refused, not serialised by SQLite.
 - **`EventStore` is not a `NodeStore`.** It has no `idAt`, `has`, `since` or
   `subscribe`, and `append` takes a `NewEvent` and assigns `seq` itself, so it
   cannot receive a remote event that already has one. The adapter lives in
   `src/testing/two-node.ts`, which is test code; `src/daemon/turn-runner.ts` has
   its own, narrower `TurnStore` adapter.
-- **Nothing constructs a `Backfiller`.** `src/sync/replicate.ts` already answers a
-  `hello` with the events the peer lacks, and `Backfiller` is a second
-  implementation of that catch-up with no caller outside its own file, so
-  catch-up today ships over the `replicate` path, not this one.
-- **Export, import, verify and compaction have no caller outside tests.** Nothing
+- **Export and import** are served by the daemon's export frame and the CLI;
+  verify and summary run in the `doctor` frame.
   in `src/daemon/` calls `exportChain`, `importChain`, `verifyStore` or
   `planCompaction`, and there is no user-facing command for them. `gc.ts` only
   plans: no code rewrites a chain, and the store offers no path to — folding a

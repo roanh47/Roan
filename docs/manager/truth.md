@@ -435,6 +435,22 @@ cheap, else option 1. Not implemented; needs the owner's call.
   itself); `ensureDaemon`/`stopDaemon` were dead because the shell
   spawns the sidecar (S04 remainder closed).
 
+- Deleted as unreachable duplicates of live paths (git history keeps
+  them): chain gc/lockfile/schema(+sql, a second DDL copy),
+  `src/config.ts`, connectors/secrets, daemon cron-scheduler/
+  log-rotate/logging/pairing/stream, env/diff, gitpanel, knowledge
+  projects, the TS mobile descriptions (the live shell is Kotlin),
+  `src/net/` (live discovery is daemon/discovery+advertise), packaging
+  appimage/changelog/checksums/desktop-entry/icons/msix/notarize/
+  release-checklist/release-manifest/winget, plugins hooks/registry,
+  protocol compat/event-budget/size/version, providers display/
+  models-filter, research barrel, sync backfill/conflict-report/
+  dedupe/invite/resume, testing assertions/chain-fixture/event-tape,
+  tools/http, transport heartbeat/index/metrics, turn/cancel,
+  web/bundled, with their tests. After this, the only unreachable
+  non-test modules are the LSP client (frozen, T54), elevated/sudo
+  and the voice loop (next commit), and test infrastructure.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).

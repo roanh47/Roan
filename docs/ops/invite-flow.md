@@ -60,7 +60,7 @@ What the code does at each step today:
 | --- | --- |
 | A creates the chain | `createIdentity`, store opened, invite encoded and returned |
 | B receives and validates it | the app passes the string through untouched; field checks, then section 5 |
-| B reaches A | **not wired.** `dial` exists in `src/net/connect.ts`; the join never calls it, and `host`/`port` are read then ignored |
+| B reaches A | the daemon dials the invite's endpoint over `/peer` (see `src/daemon/peers.ts`) |
 | B adopts chain data | **not wired.** `onJoin` writes the identity and opens an empty local store |
 | B parks its local env | **not wired.** `parkEnv` and `applyEnvSnapshot` exist and are tested; the daemon never calls them |
 
@@ -157,9 +157,8 @@ parked. That is a gap, not a decision.
 - **Joining pulls the chain's data.** `PLAN.md`: joining means that chain's data
   becomes yours. Today the join adopts an id and a token and nothing else;
   sessions, env and skills are not fetched.
-- **The join dials the inviting node.** `dial`, the peer server and the backfill
-  loop exist; the daemon starts none of them, and `PEER_PORT` is used only to
-  write the number into the code string.
+- **The join dials the inviting node** over the peer link; catch-up rides
+  `src/sync/replicate.ts`.
 - **Env is applied and parked on join.** Modules and tests exist; the call
   sequence does not.
 - **A peer listener runs in the daemon.** `src/transport/server.ts` accepts
@@ -179,5 +178,5 @@ parked. That is a gap, not a decision.
 `src/daemon/control.ts`, `src/daemon/control-protocol.ts`,
 `src/daemon/identity.ts`, `src/daemon/turn-runner.ts`, `src/turn/lock.ts`,
 `src/env/types.ts`, `src/env/park.ts`, `src/env/apply.ts`,
-`src/net/connect.ts`, `src/net/peer-address.ts`, `src/net/tailscale.ts`,
+`src/daemon/discovery.ts`, `src/daemon/advertise.ts`,
 `src/protocol/types.ts`, `src/transport/server.ts`, `src/chain/store.ts`.

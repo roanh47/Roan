@@ -234,9 +234,8 @@ when a required field is absent. `identity.json` holds `nodeId`, `chainId`,
 replayed. `runTurn` prefers `sessionMessages(events, session)` when a session
 is known, so a turn only sees its own conversation.
 
-`log-rotate.ts` stores nothing. `parsePolicy` and `planRotation` are pure;
-`logging.ts` wraps them into a scrubbed, rotated `roan.log`, but nothing imports
-`logging.ts` — the daemon writes to stderr only.
+The daemon writes to stderr and keeps the last 64 KB in memory for `/log`;
+there is no log file.
 
 ## 4. One turn end to end
 
@@ -322,9 +321,8 @@ so two awake devices fold the same last-run view and do not both fire).
 - `health.ts` and `diagnostics.ts` exist and have no caller: there is no
   `health` or `diagnostics` request kind, and both modules are untested, so the
   daemon cannot report its own state beyond `state`.
-- `logging.ts` (scrubbed, rotated `roan.log`) and `log-rotate.ts` are still not
-  called by the daemon. `/log` serves the last 64 KB of what it wrote to stderr,
-  kept in memory; there is no file and no log port.
+- `/log` serves the last 64 KB of what the daemon wrote to stderr, kept in
+  memory; there is no log file and no log port.
 - The HTTP server exists now, but `webhooks` (`dispatch.ts`, `sign.ts`) and
   `connectors` (`github.ts`) are still only modules: no route reaches them, so
   both start nothing.

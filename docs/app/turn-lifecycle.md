@@ -85,30 +85,10 @@ and no retry interval.
 
 ## 4. Cancellation
 
-`src/turn/cancel.ts` defines `CancelToken`, deliberately inert — no timer, no
-clock, no I/O:
-
-- `cancel(reason)` validates a non-empty reason, records the **first** one, and
-  ignores later calls. The reason is set before listeners run, so a listener
-  already sees `isCancelled === true`.
-- `onCancel(listener)` returns an unsubscribe. A listener registered after
-  cancellation is called immediately with the stored reason and the unsubscribe
-  is a no-op, so there is no check-then-subscribe gap.
-- Listeners run once, in registration order, then are dropped. A throwing
-  listener does not stop the others; the first failure is rethrown afterwards as
-  an `AggregateError`.
-- `throwIfCancelled()` throws `Error("operation cancelled: <reason>")` with the
-  reason verbatim.
-
-**Where it is observed today: nowhere.** Nothing in `src/` or `web/src/`
-imports `CancelToken`; the only `cancel(` hits are stream-reader cancellations
-in `src/tools/http.ts`. The path that does exist is a plain `AbortSignal`:
-`Agent` accepts `signal` and passes it to `chat(...)` and to each
-`ToolContext`, and `src/providers/retry.ts` checks `signal.aborted` between
-attempts (throwing an `AbortError` rather than retrying). But
-`runTurn` never sets `signal`, the control protocol (`src/daemon/control-protocol.ts`)
-has no cancel request, and no UI affordance sends one. So a turn can only be
-stopped by stopping the daemon. See §6.
+Cancellation is a plain `AbortSignal`: the daemon holds one
+`AbortController` per running turn, the app's stop button sends
+`cancel_turn`, and the signal reaches the provider call and each
+`ToolContext`. There is no separate cancel-token type.
 
 ## 5. Where errors become events
 
@@ -136,9 +116,6 @@ keeps its startup and fatal lines on `process.stderr` in `src/daemon/main.ts`.
 
 ## 6. Not built yet
 
-- **Cancellation end-to-end.** `CancelToken` has tests (`src/turn/cancel.test.ts`)
-  and no caller. No control frame cancels a turn, `runTurn` passes no `signal`,
-  and there is no `turn_end` with `reason: "cancelled"`.
 - **Mid-flight expiry.** The TTL is only read inside `acquire` and `release`.
   A turn that hangs past five minutes keeps running; nobody preempts it. The
   reclaim only happens when the *next* turn tries to acquire.
@@ -151,5 +128,5 @@ keeps its startup and fatal lines on `process.stderr` in `src/daemon/main.ts`.
   `control.ts`) or by re-reading.
 - **The step count.** `turn_end`'s `steps` is emitted by the core and dropped
   before it reaches the chain.
-- **A deadline on `chat`.** The turn imposes none; the only `AbortSignal.timeout`
-  in the tree is in `src/tools/http.ts`, for outbound HTTP tools.
+- **A deadline on `chat`.** The turn imposes none beyond the provider
+  adapter's own timeout.

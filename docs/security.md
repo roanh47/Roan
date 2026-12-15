@@ -13,7 +13,7 @@ matters (the shell allowlist is the exception since the tool guard, section 7):
 `isInsideWorkspace` path helper (by `tools/exec.ts`, `tools/move.ts` and
 `workspace/library.ts`, none of which is the `run_shell` the model gets), and
 `src/protocol/redact.ts` is imported only by `connectors/github.ts` and
-`daemon/logging.ts`, two modules nothing else calls. The sections say so where
+the audit store. The sections say so where
 it matters, and section 8 lists it in one place. What actually keeps a key out of
 the chain today is the first section.
 
@@ -217,9 +217,8 @@ instances, Maps and Dates by reference untouched, so strings inside them are not
 scrubbed. `collapseHome` only knows one home, and only whole occurrences.
 
 The larger gap is reach: `src/protocol/redact.ts` is imported by
-`src/connectors/github.ts` and `src/daemon/logging.ts` and nothing else, and
-neither of those is on the turn path — the connector has no route and the log
-writer has no caller. `src/protocol/index.ts` — the protocol's single import
+`src/connectors/github.ts` and the audit store; the connector has no route,
+and the audit log is the live caller. `src/protocol/index.ts` — the protocol's single import
 surface — does not re-export it. `src/daemon/diagnostics.ts` still carries a
 private copy of a few patterns plus its own `collapseHome`, with a comment saying
 `redact.ts` "does not exist yet"; that comment is now wrong, but the module has
@@ -323,7 +322,7 @@ With nobody answering, the call is refused after three minutes. The `ask` and
 | --- | --- | --- |
 | `decide()` allow/ask/deny + path rules | `src/tools/policy.ts` | nothing calls `decide`; `exec.ts`, `move.ts` and `workspace/library.ts` import only `isInsideWorkspace` |
 | registry built from a policy | `src/tools/registry.ts` | nothing |
-| redaction, home collapse | `src/protocol/redact.ts` | `connectors/github.ts`, `daemon/logging.ts` — both unwired |
+| redaction, home collapse | `src/protocol/redact.ts` | `connectors/github.ts`, `daemon/audit-store.ts` |
 | secrets scanner | `src/tools/secrets-scan.ts` | its own test |
 | sandbox | `src/safety/sandbox.ts` | `ROAN_SANDBOX=1` wraps every `run_shell` call in the detected sandbox (bwrap/landlock/sandbox-exec); an unsupported host refuses the call with the reason instead of running free |
 | untrusted blocks, elevation, audit log | `src/safety/{untrusted,elevation,audit-log}.ts` | nothing |

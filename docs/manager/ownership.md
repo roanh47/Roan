@@ -12,9 +12,9 @@ asks that owner; it is never edited by both.
 
 | Seam | Owner | Charter | Files |
 |---|---|---|---|
-| Core | `lead-core` | The chain and the machines: events, order, sync, peers, identity, the daemon that hosts them, env that travels, workspace replication, schedules. | 212 |
-| Tools | `lead-tools` | The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors. | 276 |
-| App | `lead-app` | Every surface: the web UI, the desktop and Android shells, installers and updates, deep links, mobile integration, the packaging pipeline. | 206 |
+| Core | `lead-core` | The chain and the machines: events, order, sync, peers, identity, the daemon that hosts them, env that travels, workspace replication, schedules. | 169 |
+| Tools | `lead-tools` | The agent: the loop, providers and model calls, the tool surface, safety and approvals, hooks, MCP, plugins, browser/computer, generation, research, connectors. | 258 |
+| App | `lead-app` | Every surface: the web UI, the desktop and Android shells, installers and updates, deep links, mobile integration, the packaging pipeline. | 181 |
 
 ## Contracts
 
@@ -41,7 +41,7 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 
 ## Path rules
 
-### Core — 11 path rules
+### Core — 10 path rules
 
 - `src/chain/`
 - `src/sync/`
@@ -49,13 +49,12 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/protocol/`
 - `src/env/`
 - `src/workspace/`
-- `src/net/`
 - `src/cron/`
 - `src/testing/`
 - `src/version.ts`
 - `src/daemon/`
 
-### Tools — 54 path rules
+### Tools — 52 path rules
 
 - `src/agent.ts`
 - `src/agent.test.ts`
@@ -67,7 +66,6 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/provider.ts`
 - `src/context/`
 - `src/types.ts`
-- `src/config.ts`
 - `src/usage.ts`
 - `src/usage.test.ts`
 - `src/memory/`
@@ -89,7 +87,6 @@ Shared contracts (owned by one seam, the other asks before changing the shape):
 - `src/voice/`
 - `src/stt/`
 - `src/side/`
-- `src/gitpanel/`
 - `src/web/`
 - `src/daemon/auxiliary.ts`
 - `src/daemon/auxiliary.test.ts`
