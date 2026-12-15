@@ -86,7 +86,7 @@ export interface DaemonStateFrame {
     theme?: "dark" | "light" | "system";
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
-    sessions?: { id: string; title: string; messages: number }[];
+    sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
     archivedSessions?: { id: string; title: string; messages: number }[];
     activeSession?: string | null;
     sync?: {
@@ -326,6 +326,9 @@ export interface SessionSummary {
   readonly id: string;
   readonly title: string;
   readonly messages: number;
+  readonly ephemeral?: boolean;
+  /** Set when this conversation branched from an earlier point in another. */
+  readonly branchOf?: { readonly session: string; readonly seq: number };
 }
 
 /** An open turn: a turn_start with no matching turn_end. */
@@ -505,9 +508,19 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       : undefined;
     const sessions = Array.isArray(data.sessions)
       ? data.sessions
-          .filter((s): s is { id: string; title: string; messages: number } =>
-            typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string")
-          .map((s) => ({ id: s.id, title: s.title, messages: s.messages }))
+          .filter(
+            (s): s is { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } } =>
+              typeof s === "object" && s !== null && typeof (s as { id?: unknown }).id === "string",
+          )
+          .map((s) => ({
+            id: s.id,
+            title: s.title,
+            messages: s.messages,
+            ...(s.ephemeral === true ? { ephemeral: true } : {}),
+            ...(typeof s.branchOf?.session === "string" && typeof s.branchOf?.seq === "number"
+              ? { branchOf: { session: s.branchOf.session, seq: s.branchOf.seq } }
+              : {}),
+          }))
       : undefined;
     const archivedSessions = Array.isArray(data.archivedSessions)
       ? data.archivedSessions
@@ -843,6 +856,15 @@ export class ChainClient {
    */
   regenerate(seq: number): Promise<unknown> {
     return this.request("regenerate", { seq });
+  }
+
+  /**
+   * Edits a sent message by branching from just before it: the original
+   * conversation is untouched, the branch inherits its past and opens with
+   * the edited words. Answers with the branch session id.
+   */
+  editBranch(session: string, seq: number, text: string): Promise<{ ok?: boolean; session?: string; error?: string }> {
+    return this.request("edit_branch", { session, seq, text });
   }
 
   createChain(): void {

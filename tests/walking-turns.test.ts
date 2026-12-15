@@ -169,6 +169,10 @@ test("C28 regenerate re-asks the question and keeps both answers", async () => {
     assert.ok(first !== undefined);
     const reply = await daemon.request<{ ok?: boolean }>("regenerate", { seq: first.seq });
     assert.equal(reply.ok, true);
+    await daemon.waitEvent(
+      (event) => event.type === "assistant" && JSON.stringify(event.data).includes("Second try."),
+      "the regenerated answer",
+    );
     await daemon.waitIdle();
     const assistants = daemon
       .events()
@@ -199,6 +203,10 @@ test("C15 a side question answers beside the conversation, not in it", async () 
     });
     assert.equal(reply.ok, true);
     assert.ok(reply.session?.startsWith("side:s-main:"));
+    await daemon.waitEvent(
+      (event) => event.type === "assistant" && JSON.stringify(event.data).includes("Side answer."),
+      "the side answer",
+    );
     await daemon.waitIdle();
     assert.deepEqual(sessionMessages(daemon.events(), "s-main"), [
       { role: "user", text: "main question" },

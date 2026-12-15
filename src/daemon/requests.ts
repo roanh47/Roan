@@ -462,6 +462,39 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         void runMessage(text, fromSession);
         return;
       }
+      if (kind === "edit_branch") {
+        // Editing a sent message branches from just before it: the original
+        // conversation stays exactly as it was, the branch inherits its past
+        // up to that point, and the edited words open the branch.
+        if (ctx.activeTurn !== null) {
+          reply({ ok: false, error: "a turn is running" });
+          return;
+        }
+        const current = ctx.session;
+        const session = typeof data["session"] === "string" ? data["session"] : "";
+        const seq = typeof data["seq"] === "number" ? data["seq"] : 0;
+        const text = typeof data["text"] === "string" ? data["text"].trim() : "";
+        if (current === null || session.length === 0 || seq <= 0 || text.length === 0) {
+          reply({ ok: false, error: "an edit needs a conversation, a message and new text" });
+          return;
+        }
+        const original = current.store
+          .read(current.identity.chainId, 1, 100_000)
+          .find((event) => event.seq === seq && event.type === "message");
+        const owner = (original?.data as { session?: unknown } | null)?.session;
+        if (original === undefined || (typeof owner === "string" && owner !== session)) {
+          reply({ ok: false, error: "that message is not in this conversation" });
+          return;
+        }
+        const branch = startSession(text.slice(0, 60), { session, seq: seq - 1 });
+        if (branch === null) {
+          reply({ ok: false, error: "could not open the branch" });
+          return;
+        }
+        reply({ ok: true, session: branch });
+        void runMessage(text, branch).catch((error: unknown) => log("edit branch: " + String(error)));
+        return;
+      }
       if (kind === "cancel_turn") {
         if (ctx.activeTurn === null) {
           reply({ ok: false, error: "no turn is running" });

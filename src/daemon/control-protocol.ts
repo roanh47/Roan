@@ -82,7 +82,14 @@ export interface DaemonState {
   readonly provider?: string;
   /** How the app should look: dark, light or system. */
   readonly theme?: "dark" | "light" | "system";
-  readonly sessions?: readonly { readonly id: string; readonly title: string; readonly messages: number }[];
+  readonly sessions?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly messages: number;
+    readonly ephemeral?: boolean;
+    /** Set when this conversation branched from an earlier point in another. */
+    readonly branchOf?: { readonly session: string; readonly seq: number };
+  }[];
   /** Conversations the owner archived: still in the chain, hidden from the drawer. */
   readonly archivedSessions?: readonly { readonly id: string; readonly title: string; readonly messages: number }[];
   readonly activeSession?: string | null;

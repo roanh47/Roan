@@ -34,6 +34,42 @@ export function planModeFor(events: readonly ChainEvent[], activeSession: string
   return false;
 }
 
+export interface SessionTreeRow {
+  readonly session: SessionSummary;
+  readonly depth: number;
+}
+
+/**
+ * The drawer as a tree: a branch sits under the conversation it branched
+ * from, indented by depth. A branch whose parent is not listed (archived,
+ * deleted) stands on its own; a cycle in malformed data cannot loop.
+ */
+export function sessionTree(sessions: readonly SessionSummary[]): SessionTreeRow[] {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const children = new Map<string, SessionSummary[]>();
+  const roots: SessionSummary[] = [];
+  for (const session of sessions) {
+    const parent = session.branchOf?.session;
+    if (parent !== undefined && parent !== session.id && byId.has(parent)) {
+      children.set(parent, [...(children.get(parent) ?? []), session]);
+    } else {
+      roots.push(session);
+    }
+  }
+  const rows: SessionTreeRow[] = [];
+  const seen = new Set<string>();
+  const walk = (session: SessionSummary, depth: number): void => {
+    if (seen.has(session.id)) return;
+    seen.add(session.id);
+    rows.push({ session, depth });
+    for (const child of children.get(session.id) ?? []) walk(child, depth + 1);
+  };
+  for (const root of roots) walk(root, 0);
+  // Anything a cycle kept from the roots still belongs in the drawer.
+  for (const session of sessions) walk(session, 0);
+  return rows;
+}
+
 /** Only one conversation is on screen; the rest of the chain stays where it is. */
 export function visibleEvents(
   events: readonly ChainEvent[],
@@ -45,12 +81,25 @@ export function visibleEvents(
   // everything: otherwise every new conversation shows the whole chain.
   const firstSession = sessions[0]?.id;
   const scoped = new Set(["message", "assistant", "reasoning", "error", "checkpoint", "workspace"]);
+  // A branch shows the past it inherited: its parent's events up to the
+  // branch point, and that parent's own inherited past before them.
+  const inherited = new Map<string, number>();
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  let cursor = byId.get(activeSession)?.branchOf;
+  const guard = new Set<string>([activeSession]);
+  while (cursor !== undefined && !guard.has(cursor.session)) {
+    guard.add(cursor.session);
+    inherited.set(cursor.session, Math.min(inherited.get(cursor.session) ?? cursor.seq, cursor.seq));
+    cursor = byId.get(cursor.session)?.branchOf;
+  }
   return events.filter((event) => {
     const data = event.data as { session?: unknown; id?: unknown } | null;
     if (event.type === "session") return data?.id === activeSession;
     if (!scoped.has(event.type)) return true;
     const owner = typeof data?.session === "string" ? data.session : firstSession;
-    return owner === activeSession;
+    if (owner === activeSession) return true;
+    const until = owner === undefined ? undefined : inherited.get(owner);
+    return until !== undefined && event.seq <= until;
   });
 }
 
