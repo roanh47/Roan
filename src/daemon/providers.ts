@@ -37,7 +37,9 @@ export interface Preset {
  * Providers that speak the OpenAI wire format and have no entry in the
  * models.dev catalogue with an API URL (the majors ship their own SDKs, so the
  * registry carries no `api` for them). They are also the offline fallback: the
- * preset list is the catalogue when it can be had, these ten when it cannot.
+ * preset list is the catalogue when it can be had, this curated list when it
+ * cannot. The local servers (LM Studio, Ollama, vLLM) speak the same wire
+ * format on their default ports and need no key unless started with one.
  */
 export const PRESETS: readonly Preset[] = [
   { id: "opencode-go", label: "opencode go", baseUrl: "https://opencode.ai/inference/go/openai/v1", keyHint: "opencode.ai key" },
@@ -50,6 +52,8 @@ export const PRESETS: readonly Preset[] = [
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", keyHint: "sk-…" },
   { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", keyHint: "xai-…" },
   { id: "lmstudio", label: "LM Studio (this machine)", baseUrl: "http://127.0.0.1:1234/v1", keyHint: "no key needed" },
+  { id: "ollama", label: "Ollama (this machine)", baseUrl: "http://127.0.0.1:11434/v1", keyHint: "no key needed" },
+  { id: "vllm", label: "vLLM (this machine)", baseUrl: "http://127.0.0.1:8000/v1", keyHint: "no key needed, unless vLLM was started with one" },
 ];
 
 function keyHintFromEnv(env: readonly string[]): string {
@@ -82,7 +86,7 @@ export function presetsFromCatalog(catalog: Catalog): Preset[] {
   return [...byId.values()].sort((a, b) => a.label.toLowerCase().localeCompare(b.label.toLowerCase()));
 }
 
-/** The preset list to show: catalogue-derived, falling back to the curated ten. */
+/** The preset list to show: catalogue-derived, falling back to the curated list. */
 export async function providerPresets(): Promise<Preset[]> {
   return presetsFromCatalog(await loadCatalog());
 }

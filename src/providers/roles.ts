@@ -87,3 +87,53 @@ export function roleModel(role: string, config: RoleModels = {}): string | null 
 export function roleModelOr(role: string, config: RoleModels, fallback: string): string {
   return roleModel(role, config) ?? fallback;
 }
+
+/** Pins as stored in settings: only known roles, only non-empty model ids. */
+export type RolePins = Partial<Record<Role, string>>;
+
+/** Reads the `roleModels` value of a config file; anything malformed is dropped. */
+export function parseRoleModels(raw: unknown): RolePins {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const record = raw as Record<string, unknown>;
+  const pins: RolePins = {};
+  for (const role of ROLES) {
+    const pinned = usable(record[role]);
+    if (pinned !== null) pins[role] = pinned;
+  }
+  return pins;
+}
+
+/** One pin changed, the others kept. A model of "" clears the pin. */
+export function withRoleModel(current: RolePins, role: Role, model: string): RolePins {
+  const next: RolePins = { ...current };
+  const clean = model.trim();
+  if (clean.length === 0) delete next[role];
+  else next[role] = clean;
+  return next;
+}
+
+/**
+ * The model one turn runs on, given its role and any per-conversation pick.
+ *
+ * Precedence, highest first:
+ *   1. a planner/side pin — pinning those roles is the point of the pin, so
+ *      it beats a per-conversation pick made for ordinary turns;
+ *   2. the per-conversation pick (`sessionModel`);
+ *   3. an executor pin;
+ *   4. for `side`, the cheap `sideModel`;
+ *   5. the inherited `model`.
+ */
+export function modelForTurnRole(
+  role: Role,
+  config: RoleModels & { readonly sessionModel?: string | null },
+): string | null {
+  const session = usable(config.sessionModel ?? undefined);
+  if (role !== "executor") {
+    const pinned = roleModel(role, { roles: config.roles });
+    if (pinned !== null) return pinned;
+    if (session !== null) return session;
+    return roleModel(role, config);
+  }
+  if (session !== null) return session;
+  return roleModel(role, config);
+}

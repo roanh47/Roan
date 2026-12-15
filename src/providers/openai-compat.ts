@@ -18,6 +18,7 @@ import {
   type Usage,
 } from "./adapter.js";
 import { effortParams } from "./effort.js";
+import { providerFailure } from "./retry.js";
 
 /** `id` of this adapter; names the wire protocol, not the vendor. */
 const ADAPTER_ID = "openai-compat";
@@ -212,10 +213,11 @@ export function createOpenAiCompatAdapter(cfg: AdapterConfig): ChatAdapter {
 
       if (!res.ok || !res.body) {
         const text = await res.text().catch(() => "");
-        throw new ProviderError(
+        throw providerFailure(
           ADAPTER_ID,
-          `provider ${res.status}: ${text.slice(0, BODY_PREVIEW) || res.statusText}`,
           res.status,
+          text.slice(0, BODY_PREVIEW) || res.statusText,
+          res.headers,
         );
       }
 

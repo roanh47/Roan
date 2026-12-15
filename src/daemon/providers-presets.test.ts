@@ -30,7 +30,7 @@ describe("presetsFromCatalog", () => {
   it("a curated entry wins the base URL and the key hint on a clash", () => {
     const deepseek = presetsFromCatalog(FULL).find((preset) => preset.id === "deepseek");
     assert.ok(deepseek !== undefined);
-    // The curated ten carry the compatibility path, not the registry root.
+    // The curated list carries the compatibility path, not the registry root.
     assert.equal(deepseek.baseUrl, "https://api.deepseek.com/v1");
     assert.equal(deepseek.keyHint, "sk-…");
   });
@@ -61,6 +61,19 @@ describe("presetsFromCatalog", () => {
   it("an empty catalogue still yields the curated fallback", () => {
     const presets = presetsFromCatalog(catalog({}));
     assert.equal(presets.length, PRESETS.length);
+  });
+
+  it("the local servers sit next to LM Studio with their default ports", () => {
+    const byId = new Map(PRESETS.map((preset) => [preset.id, preset]));
+    assert.equal(byId.get("lmstudio")?.baseUrl, "http://127.0.0.1:1234/v1");
+    assert.equal(byId.get("ollama")?.baseUrl, "http://127.0.0.1:11434/v1");
+    assert.equal(byId.get("ollama")?.keyHint, "no key needed");
+    assert.equal(byId.get("vllm")?.baseUrl, "http://127.0.0.1:8000/v1");
+    // They survive the catalogue merge even when the catalogue knows neither.
+    const merged = presetsFromCatalog(catalog({}));
+    for (const id of ["lmstudio", "ollama", "vllm"]) {
+      assert.ok(merged.some((preset) => preset.id === id), `${id} missing after merge`);
+    }
   });
 
   it("the list is sorted by label, case-insensitively", () => {

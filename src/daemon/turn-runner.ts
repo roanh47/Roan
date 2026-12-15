@@ -11,6 +11,7 @@ import { sessionMessages } from "../chain/sessions.js";
 import { compactMessages, type ChatMessage } from "../chain/compaction.js";
 import type { EffortLevel } from "../providers/effort.js";
 import type { TokenUsage } from "../usage.js";
+import { catalogCostUsd } from "../providers/usage.js";
 import { PLAN_MODE_PROMPT, planModeForbidden, planModeRefusal, planModeTools } from "./plan.js";
 import { createThought } from "./thought.js";
 import { splitForCondensing, type PlainMessage } from "../context/condense.js";
@@ -79,10 +80,16 @@ export interface TurnRunnerOptions {
  * only place a turn's cost belongs, and this adapter is the one seam both the
  * lock's and the loop's appends pass through. No event type is added.
  */
+/** What a finished turn cost: tokens, and their catalog price when known. */
+interface Measured {
+  readonly usage: TokenUsage | null;
+  readonly costUsd: number | null;
+}
+
 function asTurnStore(
   store: EventStore,
   options: TurnRunnerOptions,
-  usage: () => TokenUsage | null,
+  measured: () => Measured,
 ): TurnStore {
   const adapter: TurnStore = {
     tail(chain: string, limit: number) {
@@ -95,7 +102,7 @@ function asTurnStore(
       if (actual !== expectedSeq) {
         throw new SeqConflictError(expectedSeq, actual);
       }
-      const measured = usage();
+      const { usage: measuredUsage, costUsd } = measured();
       // The lock's own turn_start/turn_end pass through this adapter too; they
       // belong to the conversation like every other event, so the session tag
       // is added here when the draft does not carry one.
@@ -109,7 +116,17 @@ function asTurnStore(
           ? { ...(draft.data as Record<string, unknown>), session }
           : (draft.data as Record<string, unknown>);
       const withUsage =
-        draft.type === "turn_end" && measured !== null ? { ...tagged, usage: measured } : tagged;
+        draft.type === "turn_end" && measuredUsage !== null
+          ? {
+              ...tagged,
+              usage: measuredUsage,
+              // Priced from the catalog at close time and stored with the
+              // turn, so every device shows the same number and a later
+              // price change does not rewrite history. Unknown price, no
+              // field: an unpriced turn is not a free one.
+              ...(costUsd !== null ? { costUsd } : {}),
+            }
+          : tagged;
       const event = store.append(chain, {
         id: randomUUID(),
         node: draft.node,
@@ -139,7 +156,7 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
   const { store, chain, node } = options;
   // Filled once the loop has run; read by the store adapter when the lock
   // writes turn_end, which is the only event that can carry a turn's cost.
-  const measured: { current: TokenUsage | null } = { current: null };
+  const measured: { current: Measured } = { current: { usage: null, costUsd: null } };
   const turns = asTurnStore(store, options, () => measured.current);
   const append = (input: AppendInput): Event => {
     // Every turn event is tagged with its conversation. The fold can guess the
@@ -313,7 +330,14 @@ export async function runTurn(options: TurnRunnerOptions, userText: string): Pro
     } finally {
       // Also on a failed or cancelled turn: the requests that did reach the
       // model were still billed.
-      measured.current = agent.usage;
+      const usage = agent.usage;
+      measured.current = {
+        usage,
+        costUsd:
+          usage === null
+            ? null
+            : catalogCostUsd(options.provider.providerId, agent.model, usage),
+      };
       // What the model thought is kept next to what it said, as its own
       // event: the transcript folds it away and no replay ever reads it. A
       // provider that streams no reasoning leaves no event, not an empty one.

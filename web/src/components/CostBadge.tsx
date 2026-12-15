@@ -33,15 +33,18 @@ function formatTokens(count: number): string {
 }
 
 /**
- * Formats a USD amount. Below one dollar the cents are fixed at two places;
- * at or above one dollar the major unit is rounded to two significant decimals
- * so large totals stay readable.
+ * Formats a USD amount. A turn usually costs well under a cent, so below a
+ * cent four decimals are shown — two would round most turns to $0.00 and
+ * read as free. At or above a dollar two decimals keep totals readable.
  */
 function formatCost(costUsd: number | null | undefined): string {
   if (costUsd === null || costUsd === undefined || !Number.isFinite(costUsd)) {
     return EM_DASH;
   }
   const magnitude = Math.abs(costUsd);
+  if (magnitude > 0 && magnitude < 0.01) {
+    return `$${costUsd.toFixed(4)}`;
+  }
   if (magnitude < 1) {
     return dollarsFmt.format(costUsd);
   }

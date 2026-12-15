@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
 import { NO_AUXILIARY, parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
+import { parseRoleModels, type RolePins } from "../providers/roles.js";
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -45,6 +46,11 @@ export interface Settings {
   /** A model of its own for a job the main one is wrong for; see auxiliary.ts. */
   readonly auxiliary: AuxiliarySettings;
   /**
+   * Model pins per turn role (planner/executor/side) on the provider in use;
+   * see providers/roles.ts. An absent pin inherits the main model.
+   */
+  readonly roleModels: RolePins;
+  /**
    * Only a device itself may open its UI and control socket; the tailnet is
    * refused. Off by default. Synced like every setting: it holds on all
    * devices of the chain.
@@ -69,6 +75,7 @@ const DEFAULTS: Settings = {
   access: { fullDisk: false },
   fallbackModel: "",
   auxiliary: NO_AUXILIARY,
+  roleModels: {},
   deviceOnly: false,
   theme: "system",
   computerGrants: {},
@@ -119,6 +126,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       access: parseAccess(parsed["access"]),
       fallbackModel: typeof parsed["fallbackModel"] === "string" ? parsed["fallbackModel"].trim() : "",
       auxiliary: parseAuxiliary(parsed["auxiliary"]),
+      roleModels: parseRoleModels(parsed["roleModels"]),
       deviceOnly: parsed["deviceOnly"] === true,
       theme: isThemeSetting(parsed["theme"]) ? parsed["theme"] : DEFAULTS.theme,
       computerGrants: parseComputerGrants(parsed["computerGrants"]),

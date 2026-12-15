@@ -108,3 +108,24 @@ describe("theme", () => {
     assert.equal(agreed, "system");
   });
 });
+
+describe("roleModels", () => {
+  it("defaults to no pins and round-trips through saveSettings", async () => {
+    const paths = pathsAt("roles");
+    assert.deepEqual((await loadSettings(paths)).roleModels, {});
+    const saved = await saveSettings(paths, { roleModels: { planner: "opus", side: "haiku" } });
+    assert.deepEqual(saved.roleModels, { planner: "opus", side: "haiku" });
+    const afterModel = await saveSettings(paths, { model: "another-model" });
+    assert.deepEqual(afterModel.roleModels, { planner: "opus", side: "haiku" });
+    assert.deepEqual((await loadSettings(paths)).roleModels, { planner: "opus", side: "haiku" });
+  });
+
+  it("drops malformed pins from a hand-edited config instead of trusting them", async () => {
+    const paths = pathsAt("roles-nonsense");
+    writeFileSync(
+      paths.configFile,
+      JSON.stringify({ roleModels: { planner: " opus ", executor: 7, reviewer: "x" } }),
+    );
+    assert.deepEqual((await loadSettings(paths)).roleModels, { planner: "opus" });
+  });
+});

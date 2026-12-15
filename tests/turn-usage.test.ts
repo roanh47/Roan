@@ -38,7 +38,7 @@ async function runOneTurn(
   stub: StubProvider,
   store: EventStore,
   dir: string,
-  extra: { effort?: EffortLevel; providerId?: string } = {},
+  extra: { effort?: EffortLevel; providerId?: string; model?: string } = {},
 ): Promise<void> {
   await runTurn(
     {
@@ -48,7 +48,7 @@ async function runOneTurn(
       provider: {
         baseUrl: stub.baseUrl,
         apiKey: "",
-        model: "stub-model",
+        model: extra.model ?? "stub-model",
         ...(extra.providerId !== undefined ? { providerId: extra.providerId } : {}),
       },
       ...(extra.effort !== undefined ? { effort: extra.effort } : {}),
@@ -62,12 +62,12 @@ async function runOneTurn(
   );
 }
 
-function turnEnd(store: EventStore): { reason?: unknown; usage?: unknown } {
+function turnEnd(store: EventStore): { reason?: unknown; usage?: unknown; costUsd?: unknown } {
   const ended = (store.read(CHAIN, 1, 100_000) as unknown as Event[]).filter(
     (event) => event.type === "turn_end",
   );
   assert.equal(ended.length, 1, "a turn must close exactly once");
-  return ended[0]?.data as { reason?: unknown; usage?: unknown };
+  return ended[0]?.data as { reason?: unknown; usage?: unknown; costUsd?: unknown };
 }
 
 test("a turn records its usage in the turn_end event", async () => {
@@ -165,6 +165,55 @@ test("effort set for the turn reaches the provider request", async () => {
         store.close();
       }
     }, "roan-effort-");
+  } finally {
+    await stub.close();
+  }
+});
+
+test("a priced model's turn_end carries its USD cost", async () => {
+  const stub = await createStubProvider([
+    {
+      chunks: [
+        { content: "Hello." },
+        { usage: { prompt_tokens: 1_000_000, completion_tokens: 100_000 } },
+      ],
+    },
+  ]);
+  try {
+    await withTempDir(async (dir) => {
+      const store = seedSession();
+      try {
+        // The stub serves the request; the catalog prices gpt-5 at
+        // $1.25 in / $10 out per million, so this turn costs $2.25.
+        await runOneTurn(stub, store, dir, { providerId: "openai", model: "gpt-5" });
+        const data = turnEnd(store);
+        assert.deepEqual(data.usage, { input: 1_000_000, output: 100_000 });
+        assert.equal(data.costUsd, 2.25);
+      } finally {
+        store.close();
+      }
+    }, "roan-cost-");
+  } finally {
+    await stub.close();
+  }
+});
+
+test("an unpriced model leaves turn_end without a cost, not a zero", async () => {
+  const stub = await createStubProvider([
+    { chunks: [{ content: "Hello." }, { usage: { prompt_tokens: 10, completion_tokens: 2 } }] },
+  ]);
+  try {
+    await withTempDir(async (dir) => {
+      const store = seedSession();
+      try {
+        await runOneTurn(stub, store, dir);
+        const data = turnEnd(store);
+        assert.deepEqual(data.usage, { input: 10, output: 2 });
+        assert.equal("costUsd" in data, false);
+      } finally {
+        store.close();
+      }
+    }, "roan-cost-none-");
   } finally {
     await stub.close();
   }

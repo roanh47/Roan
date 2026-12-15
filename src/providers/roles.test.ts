@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ROLES, isRole, roleModel, roleModelOr, type RoleModels } from "./roles.js";
+import {
+  ROLES,
+  isRole,
+  modelForTurnRole,
+  parseRoleModels,
+  roleModel,
+  roleModelOr,
+  withRoleModel,
+  type RoleModels,
+} from "./roles.js";
 
 test("with no pins every role inherits the configured model", () => {
   const config: RoleModels = { model: "qwen3-coder" };
@@ -74,4 +83,40 @@ test("isRole knows exactly the three roles", () => {
   for (const role of ROLES) assert.equal(isRole(role), true);
   assert.equal(isRole("reviewer"), false);
   assert.equal(isRole(undefined), false);
+});
+
+test("parseRoleModels keeps only known roles with usable model ids", () => {
+  assert.deepEqual(parseRoleModels({ planner: " opus ", executor: "", side: 7, reviewer: "x" }), {
+    planner: "opus",
+  });
+  assert.deepEqual(parseRoleModels(null), {});
+  assert.deepEqual(parseRoleModels("planner"), {});
+  assert.deepEqual(parseRoleModels({}), {});
+});
+
+test("withRoleModel sets and clears one pin, keeping the others", () => {
+  const pins = withRoleModel({ planner: "opus" }, "side", " haiku ");
+  assert.deepEqual(pins, { planner: "opus", side: "haiku" });
+  assert.deepEqual(withRoleModel(pins, "planner", ""), { side: "haiku" });
+});
+
+test("modelForTurnRole: planner and side pins beat a conversation pick", () => {
+  const config = {
+    model: "main",
+    roles: { planner: "opus", executor: "sonnet", side: "haiku" },
+    sessionModel: "picked",
+  };
+  assert.equal(modelForTurnRole("planner", config), "opus");
+  assert.equal(modelForTurnRole("side", config), "haiku");
+  // The conversation pick was made for ordinary turns, so it wins there.
+  assert.equal(modelForTurnRole("executor", config), "picked");
+});
+
+test("modelForTurnRole: without pins the conversation pick, then inherit", () => {
+  assert.equal(modelForTurnRole("executor", { model: "main", sessionModel: "picked" }), "picked");
+  assert.equal(modelForTurnRole("planner", { model: "main", sessionModel: "picked" }), "picked");
+  assert.equal(modelForTurnRole("executor", { model: "main", roles: { executor: "sonnet" } }), "sonnet");
+  assert.equal(modelForTurnRole("side", { model: "main", sideModel: "cheap" }), "cheap");
+  assert.equal(modelForTurnRole("side", { model: "main" }), "main");
+  assert.equal(modelForTurnRole("planner", {}), null);
 });

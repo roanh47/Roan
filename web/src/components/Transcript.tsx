@@ -5,7 +5,8 @@ import type { ChainEvent, PendingMessage } from "../chain.js";
 import { Markdown } from "./Markdown.js";
 // Formatting lives in the core, next to the payloads it formats; the transcript
 // only decides where the line goes.
-import { normalizeUsage, usageLine, type TokenUsage } from "../../../src/usage.js";
+import { normalizeUsage, type TokenUsage } from "../../../src/usage.js";
+import CostBadge from "./CostBadge.js";
 
 interface TranscriptProps {
   events: readonly ChainEvent[];
@@ -50,6 +51,8 @@ type Row =
       actions: boolean;
       /** Tokens this answer cost, when the turn closed with a usage record. */
       usage?: TokenUsage;
+      /** Catalog price of those tokens in USD, when the turn recorded one. */
+      costUsd?: number;
     }
   | ToolRow
   | { kind: "steps"; key: string; tools: ToolRow[] }
@@ -218,10 +221,14 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
         flush();
         const usage = normalizeUsage(isRecord(data) ? data["usage"] : null);
         if (usage === null) break;
+        const cost = isRecord(data) ? data["costUsd"] : undefined;
         for (let index = rows.length - 1; index >= 0; index--) {
           const row = rows[index];
           if (row !== undefined && row.kind === "assistant") {
             row.usage = usage;
+            if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) {
+              row.costUsd = cost;
+            }
             break;
           }
         }
@@ -472,7 +479,14 @@ function RowView({
             <span className="answer__caret" aria-label="Roan is answering" />
           )}
           {row.usage !== undefined ? (
-            <p className="answer__usage">{usageLine(row.usage)}</p>
+            <p className="answer__usage">
+              <CostBadge
+                compact
+                inputTokens={row.usage.input}
+                outputTokens={row.usage.output}
+                costUsd={row.costUsd ?? null}
+              />
+            </p>
           ) : null}
           {row.text.length > 0 ? (
             <div className="answer__actions">

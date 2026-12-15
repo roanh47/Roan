@@ -5,6 +5,7 @@ import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
 import { isThemeSetting, loadSettings, parseComputerGrants, type Settings, type ThemeSetting } from "./settings.js";
 import { parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
+import { parseRoleModels, type RolePins } from "../providers/roles.js";
 
 /**
  * Keys the app may write. Kept next to the type, not derived from the file on
@@ -20,6 +21,7 @@ const SETTINGS_KEYS = [
   "access",
   "fallbackModel",
   "auxiliary",
+  "roleModels",
   "deviceOnly",
   "theme",
   "computerGrants",
@@ -42,6 +44,8 @@ export interface SettingsPatch {
   fallbackModel?: string;
   /** The whole auxiliary object; the caller merges one slot with `withAuxModel`. */
   auxiliary?: AuxiliarySettings;
+  /** The whole pin map; the caller merges one role with `withRoleModel`. */
+  roleModels?: RolePins;
   deviceOnly?: boolean;
   /** dark, light, or follow the operating system. */
   theme?: ThemeSetting;
@@ -95,6 +99,10 @@ function parsePatch(input: unknown): SettingsPatch {
     if (key === "auxiliary") {
       // Parsed, never trusted: a malformed slot becomes an empty one.
       patch.auxiliary = parseAuxiliary(value);
+      continue;
+    }
+    if (key === "roleModels") {
+      patch.roleModels = parseRoleModels(value);
       continue;
     }
     if (key === "deviceOnly") {

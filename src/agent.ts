@@ -7,8 +7,7 @@ import { sessionTotal, type TokenUsage } from "./usage.js";
 import { toToolSpecs } from "./tools.js";
 import { compressForOverflow, isContextOverflow } from "./context/overflow.js";
 import { clearOldToolResults } from "./context/tool-clearing.js";
-import { ProviderError } from "./providers/adapter.js";
-import { computeDelay, isRetryableStatus } from "./providers/retry.js";
+import { withRetry } from "./providers/retry.js";
 import type {
   AgentEvent,
   ChatMessage,
@@ -217,6 +216,8 @@ export class Agent {
   private adapter: ChatAdapter;
   /** The adapter to switch to when the first one fails; used at most once. */
   private spare: ChatAdapter | null;
+  /** The model answering now; the fallback's once the turn switched to it. */
+  private currentModel: string;
   /** Every count the provider disclosed this turn, one entry per request. */
   private readonly usages: TokenUsage[] = [];
 
@@ -224,6 +225,7 @@ export class Agent {
     this.maxSteps = opts.maxSteps ?? 24;
     this.adapter = buildAdapter(opts.provider);
     this.spare = opts.fallback !== undefined ? buildAdapter(opts.fallback) : null;
+    this.currentModel = opts.provider.model;
     this.messages.push({ role: "system", content: opts.systemPrompt });
     if (opts.history) this.messages.push(...normalizeHistory(opts.history));
   }
@@ -239,6 +241,11 @@ export class Agent {
    */
   get usage(): TokenUsage | null {
     return this.usages.length === 0 ? null : sessionTotal(this.usages);
+  }
+
+  /** Which model is answering — what a turn's cost must be priced against. */
+  get model(): string {
+    return this.currentModel;
   }
 
   async send(userText: string, image?: { mime: string; data: string }): Promise<string> {
@@ -320,6 +327,7 @@ export class Agent {
           if (spare === null || streamed || this.opts.signal?.aborted === true) throw err;
           this.adapter = spare;
           this.spare = null;
+          if (this.opts.fallback !== undefined) this.currentModel = this.opts.fallback.model;
           response = await request(spare);
         }
 
@@ -460,20 +468,16 @@ export class Agent {
    * the answer was shown, so a retry cannot print the same words twice.
    */
   private async withPatience<T>(request: () => Promise<T>, streamed: () => boolean): Promise<T> {
-    const attempts = this.opts.retryAttempts ?? DEFAULT_RETRY_ATTEMPTS;
-    const sleep = this.opts.retrySleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        return await request();
-      } catch (err) {
-        const transient =
-          err instanceof TypeError ||
-          (err instanceof ProviderError && err.status !== null && isRetryableStatus(err.status));
-        if (!transient || attempt >= attempts || streamed() || this.aborted()) throw err;
-        await sleep(computeDelay(attempt, undefined));
-        if (this.aborted()) throw err;
-      }
-    }
+    return withRetry(request, {
+      maxAttempts: this.opts.retryAttempts ?? DEFAULT_RETRY_ATTEMPTS,
+      // A server-supplied Retry-After is honoured as sent, up to five
+      // minutes; past that the turn would look dead, so the failure surfaces
+      // with the wait named in its message instead.
+      maxDelayMs: 300_000,
+      ...(this.opts.signal !== undefined ? { signal: this.opts.signal } : {}),
+      ...(this.opts.retrySleep !== undefined ? { sleep: this.opts.retrySleep } : {}),
+      shouldRetry: () => !streamed() && !this.aborted(),
+    });
   }
 
   /** The interrupt gate's one test, in a method so no earlier check narrows it. */

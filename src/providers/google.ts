@@ -19,6 +19,9 @@ import type {
 import { ProviderError } from "./adapter.js";
 import type { ChatMessage, ContentPart, ToolCall } from "../types.js";
 import { effortParams } from "./effort.js";
+import { parseImageUrl } from "./image-part.js";
+import { findModel } from "./lookup.js";
+import { providerFailure } from "./retry.js";
 
 /* ------------------------------------------------------------------ */
 /* Wire shapes: only the fields this adapter reads or writes.          */
@@ -26,6 +29,10 @@ import { effortParams } from "./effort.js";
 
 interface GeminiPart {
   text?: string;
+  /** True when this text part is a thought summary, not answer text. */
+  thought?: boolean;
+  inlineData?: { mimeType: string; data: string };
+  fileData?: { fileUri: string };
   functionCall?: { name?: string; args?: unknown };
   functionResponse?: { name: string; response: Record<string, unknown> };
 }
@@ -112,10 +119,40 @@ interface MappedHistory {
   systemInstruction?: { parts: { text: string }[] };
 }
 
-/** Parts become their text; a picture is its placeholder, keeping the story readable. */
+/** Text only, for the system prompt and tool results, which carry no pictures. */
 function flattenContent(content: string | ContentPart[] | null): string {
   if (typeof content === "string" || content === null) return content ?? "";
-  return content.map((part) => (part.type === "text" ? part.text : "[image]")).join("\n");
+  return content
+    .filter((part) => part.type === "text")
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n");
+}
+
+/**
+ * One message as Gemini parts: text stays text, an attached photo becomes
+ * `inlineData` (base64) or `fileData` (a remote URL), so the model sees the
+ * photo instead of a placeholder word. A part neither form can carry is
+ * dropped.
+ */
+function contentParts(content: string | ContentPart[] | null): GeminiPart[] {
+  if (typeof content === "string" || content === null) {
+    return content === null || content === "" ? [] : [{ text: content }];
+  }
+  const parts: GeminiPart[] = [];
+  for (const part of content) {
+    if (part.type === "text") {
+      if (part.text !== "") parts.push({ text: part.text });
+      continue;
+    }
+    const image = parseImageUrl(part.image_url.url);
+    if (image === null) continue;
+    parts.push(
+      image.kind === "base64"
+        ? { inlineData: { mimeType: image.mediaType, data: image.data } }
+        : { fileData: { fileUri: image.url } },
+    );
+  }
+  return parts;
 }
 
 function toContents(messages: ChatMessage[]): MappedHistory {
@@ -153,14 +190,13 @@ function toContents(messages: ChatMessage[]): MappedHistory {
     lastWasToolResult = false;
 
     if (msg.role === "user") {
-      contents.push({ role: "user", parts: [{ text: flattenContent(msg.content) }] });
+      const parts = contentParts(msg.content);
+      contents.push({ role: "user", parts: parts.length > 0 ? parts : [{ text: "" }] });
       continue;
     }
 
     // assistant
-    const parts: GeminiPart[] = [];
-    const assistantText = flattenContent(msg.content);
-    if (assistantText !== "") parts.push({ text: assistantText });
+    const parts: GeminiPart[] = contentParts(msg.content);
     for (const call of msg.tool_calls ?? []) {
       parts.push({
         functionCall: {
@@ -193,7 +229,12 @@ interface StreamState {
   finishReason: string | null;
 }
 
-function handleChunk(chunk: GeminiChunk, state: StreamState, onDelta?: (t: string) => void): void {
+interface StreamListeners {
+  readonly onDelta?: ((text: string) => void) | undefined;
+  readonly onReasoning?: ((text: string) => void) | undefined;
+}
+
+function handleChunk(chunk: GeminiChunk, state: StreamState, listeners: StreamListeners): void {
   const block = chunk.promptFeedback?.blockReason;
   if (block !== undefined && block !== "" && block !== "BLOCK_REASON_UNSPECIFIED") {
     state.blockReason = block;
@@ -222,8 +263,14 @@ function handleChunk(chunk: GeminiChunk, state: StreamState, onDelta?: (t: strin
     for (const part of candidate.content?.parts ?? []) {
       const text = part.text;
       if (typeof text === "string" && text !== "") {
-        state.text += text;
-        onDelta?.(text);
+        if (part.thought === true) {
+          // A thought summary: shown to the owner as reasoning, never kept
+          // in the answer and never sent back to the model.
+          listeners.onReasoning?.(text);
+        } else {
+          state.text += text;
+          listeners.onDelta?.(text);
+        }
       }
       const call = part.functionCall;
       if (call !== undefined) {
@@ -259,7 +306,7 @@ function stopNote(state: StreamState): string {
 /* SSE plumbing                                                        */
 /* ------------------------------------------------------------------ */
 
-function parseEvent(payload: string, state: StreamState, onDelta?: (t: string) => void): void {
+function parseEvent(payload: string, state: StreamState, listeners: StreamListeners): void {
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
@@ -267,7 +314,7 @@ function parseEvent(payload: string, state: StreamState, onDelta?: (t: string) =
     return;
   }
   if (!isRecord(parsed)) return;
-  handleChunk(parsed as GeminiChunk, state, onDelta);
+  handleChunk(parsed as GeminiChunk, state, listeners);
 }
 
 /** Keeps a key out of anything we surface, whatever the server echoed. */
@@ -321,6 +368,17 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
         generationConfig,
         effortParams(cfg.providerId ?? "google", cfg.model, opts.effort ?? "normal"),
       );
+      // Thought summaries only stream when asked for. A caller listening for
+      // reasoning is asking; a model the catalog marks non-reasoning would
+      // reject the knob, so it is left alone.
+      if (
+        opts.onReasoning !== undefined &&
+        findModel(cfg.providerId ?? "google", cfg.model)?.reasoning !== false
+      ) {
+        mergeGenerationConfig(generationConfig, {
+          generationConfig: { thinkingConfig: { includeThoughts: true } },
+        });
+      }
 
       const body: Record<string, unknown> = { contents: history.contents };
       if (history.systemInstruction !== undefined) {
@@ -348,7 +406,7 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
       if (!res.ok) {
         const raw = await res.text().catch(() => "");
         const detail = scrub(raw, cfg.apiKey).slice(0, 400) || res.statusText;
-        throw new ProviderError("google", `google ${res.status}: ${detail}`, res.status);
+        throw providerFailure("google", res.status, detail, res.headers);
       }
       if (res.body === null) {
         throw new ProviderError("google", "google returned an empty body", res.status);
@@ -374,13 +432,13 @@ export function createGoogleAdapter(cfg: AdapterConfig): ChatAdapter {
           if (!line.startsWith("data:")) continue;
           const payload = line.slice(5).trim();
           if (payload === "" || payload === "[DONE]") continue;
-          parseEvent(payload, state, opts.onDelta);
+          parseEvent(payload, state, opts);
         }
       }
       const tail = buffer.trim();
       if (tail.startsWith("data:")) {
         const payload = tail.slice(5).trim();
-        if (payload !== "" && payload !== "[DONE]") parseEvent(payload, state, opts.onDelta);
+        if (payload !== "" && payload !== "[DONE]") parseEvent(payload, state, opts);
       }
 
       const note = stopNote(state);

@@ -16,6 +16,7 @@ function Tile({ label, totals }: { label: string; totals: Totals }): ReactElemen
       <span className="panel__sub">
         {String(totals.turns)} {totals.turns === 1 ? "turn" : "turns"} · {compactNumber(totals.input)} in ·{" "}
         {compactNumber(totals.output)} out
+        {totals.costUsd > 0 ? ` · $${totals.costUsd.toFixed(4)}` : ""}
       </span>
     </div>
   );
@@ -56,6 +57,7 @@ export function UsagePanel({
             <span className="panel__sub">
               {compactNumber(day.input + day.output)} tokens · {String(day.turns)} {day.turns === 1 ? "turn" : "turns"} ·{" "}
               {compactNumber(day.input)} in · {compactNumber(day.output)} out
+              {day.costUsd > 0 ? ` · $${day.costUsd.toFixed(4)}` : ""}
             </span>
           </li>
         ))}

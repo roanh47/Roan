@@ -84,14 +84,37 @@ export type AdapterFactory = (cfg: AdapterConfig) => ChatAdapter;
  * An error that carries which provider failed and, when there was one, the
  * HTTP status. Messages never contain a key or a request body.
  */
+export interface ProviderErrorOptions {
+  /** Server-supplied `Retry-After`, in milliseconds, when it sent one. */
+  readonly retryAfterMs?: number | null;
+  /**
+   * The account is out of quota/credit, as opposed to briefly rate limited:
+   * retrying the same request cannot succeed until the quota resets or is
+   * topped up, so the retry policy must not spend attempts on it.
+   */
+  readonly quotaExhausted?: boolean;
+}
+
 export class ProviderError extends Error {
   readonly provider: string;
   readonly status: number | null;
+  readonly retryAfterMs: number | null;
+  readonly quotaExhausted: boolean;
 
-  constructor(provider: string, message: string, status: number | null = null) {
+  constructor(
+    provider: string,
+    message: string,
+    status: number | null = null,
+    options: ProviderErrorOptions = {},
+  ) {
     super(message);
     this.name = "ProviderError";
     this.provider = provider;
     this.status = status;
+    this.retryAfterMs =
+      typeof options.retryAfterMs === "number" && Number.isFinite(options.retryAfterMs)
+        ? Math.max(0, options.retryAfterMs)
+        : null;
+    this.quotaExhausted = options.quotaExhausted === true;
   }
 }
