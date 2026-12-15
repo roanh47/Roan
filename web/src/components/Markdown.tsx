@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { parseBlocks, parseInline } from "../markdown.js";
 import { MathSpan, MermaidDiagram } from "./Diagram.js";
 import { parseFlowchart } from "../mermaid.js";
+import { MAX_ARTIFACT_CHARS, artifactDocument, artifactKind } from "../artifact.js";
 
 function parseFlowchartKind(source: string): boolean {
   return parseFlowchart(source) !== null;
@@ -63,11 +64,25 @@ function InlineLines({ source }: { source: string }): ReactElement {
 
 function CodeBlock({ lang, text }: { lang: string; text: string }): ReactElement {
   const [copied, setCopied] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const kind = artifactKind(lang);
+  const previewable = kind !== null && text.length <= MAX_ARTIFACT_CHARS;
   return (
     <div className="md__codewrap">
       <div className="md__codebar">
         <span className="md__codelang">{lang.length > 0 ? lang : "code"}</span>
-        <button
+        <span className="md__codeactions">
+          {previewable ? (
+            <button
+              type="button"
+              className="md__chip"
+              aria-pressed={preview}
+              onClick={() => setPreview((value) => !value)}
+            >
+              {preview ? "Code" : "Preview"}
+            </button>
+          ) : null}
+          <button
           type="button"
           className="md__chip"
           onClick={() => {
@@ -80,12 +95,22 @@ function CodeBlock({ lang, text }: { lang: string; text: string }): ReactElement
             );
           }}
         >
-          {copied ? "Copied" : "Copy"}
-        </button>
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </span>
       </div>
-      <pre className="md__code">
-        <code>{text}</code>
-      </pre>
+      {preview && kind !== null ? (
+        <iframe
+          className="md__artifact"
+          title={`${lang} preview`}
+          sandbox="allow-scripts"
+          srcDoc={artifactDocument(kind, text)}
+        />
+      ) : (
+        <pre className="md__code">
+          <code>{text}</code>
+        </pre>
+      )}
     </div>
   );
 }

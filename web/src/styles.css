@@ -548,6 +548,20 @@ pre {
   font-size: calc(11px * var(--font-scale));
 }
 
+.md__codeactions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* Artifact preview (C11): model-written HTML/SVG in a sandboxed frame. */
+.md__artifact {
+  display: block;
+  width: 100%;
+  height: 360px;
+  border: 0;
+  background: #fff;
+}
+
 .md__code {
   margin: 0;
   padding: 10px 12px;

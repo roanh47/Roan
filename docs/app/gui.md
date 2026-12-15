@@ -158,6 +158,8 @@ Windows/Linux.
 
 ## What is not here
 
-Session tabs (one conversation at a time, by design), math/LaTeX and mermaid
-rendering, artifacts/canvas, read-only share links, configurable
-keybindings. The full open list is `docs/manager/truth.md`.
+Session tabs (one conversation at a time, by design), a versioned
+artifacts/canvas surface (an HTML/SVG block previews in place, sandboxed,
+but there is no canvas with versions or editing), and read-only share
+links. Math/LaTeX, mermaid flowcharts and configurable keybindings are
+built. The full open list is `docs/manager/truth.md`.
