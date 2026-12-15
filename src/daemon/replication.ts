@@ -4,7 +4,10 @@ import { nodesFromEvents } from "../chain/nodes.js";
 import type { Event } from "../protocol/types.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import { startDiscovery } from "./discovery.js";
-import { addPeer, PEER_PATH, startPeers } from "./peers.js";
+import { addPeer, dropPeer, PEER_PATH, startPeers } from "./peers.js";
+import { ensureOwnCredential } from "./device-credential.js";
+import { saveIdentity } from "./identity.js";
+import type { InviteService } from "./invites.js";
 import { ChainNodeStore } from "./peer-store.js";
 import { serveDelegation, type RelayOptions } from "./relay.js";
 import type { WorkspaceSync } from "./workspace-sync.js";
@@ -19,6 +22,8 @@ export interface ReplicationDeps {
   workspace: WorkspaceSync;
   /** The relay needs the chain and the turn's tool list; null before a chain. */
   relayOptions: () => RelayOptions | null;
+  /** Who may sync, and invite redemption, decided against the chain. */
+  invites: InviteService;
 }
 
 /** The peer link and its device-answer waits. */
@@ -87,6 +92,18 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
    */
   const startReplication = async (): Promise<void> => {
     if (ctx.session === null || replicating) return;
+    // Migrate a shared-token identity to its own secret before any peer
+    // checks it; a joiner that has not redeemed yet writes nothing here.
+    try {
+      const ensured = ensureOwnCredential(ctx.session.store, ctx.session.identity);
+      if (ensured.changed) {
+        await saveIdentity(ctx.paths, ensured.identity);
+        ctx.session = { identity: ensured.identity, store: ctx.session.store };
+        ctx.log("node: registered this device's own credential");
+      }
+    } catch (error) {
+      ctx.log("node: credential registration failed: " + String(error));
+    }
     const node = new ChainNodeStore(ctx.session.store, ctx.session.identity.nodeId, ctx.session.identity.chainId, ctx.log);
     // A tool request that another device addressed to us arrives as a replicated
     // event; it is carried out here, on this machine, and answered in the chain.
@@ -103,9 +120,24 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
         chainEvent.type === "session_title" ||
         chainEvent.type === "node" ||
         chainEvent.type === "node_remove" ||
+        chainEvent.type === "node_revoke" ||
+        chainEvent.type === "invite_create" ||
+        chainEvent.type === "invite_revoke" ||
+        chainEvent.type === "invite_redeem" ||
         chainEvent.type === "probe"
       ) {
         ctx.control?.sendState();
+      }
+      if (chainEvent.type === "node_revoke") {
+        // Revocation is effective the moment it lands here: cut the live
+        // links, and authorize() refuses every later hello from that node.
+        const target = (chainEvent.data as { node?: unknown } | null)?.node;
+        if (typeof target === "string") {
+          dropPeer(target);
+          if (target === ctx.session?.identity.nodeId) {
+            ctx.log("node: this device was revoked from the chain; peers will refuse sync");
+          }
+        }
       }
       if (chainEvent.type === "node_remove") {
         // A tombstone is a statement about a device that stopped answering. If
@@ -144,8 +176,15 @@ export function createReplication(ctx: DaemonContext, deps: ReplicationDeps): Re
       if (relayNow === null) return;
       void serveDelegation(relayNow, event as unknown as Event).catch((error: unknown) => ctx.log("relay: " + String(error)));
     });
+    const identity = ctx.session.identity;
     await startPeers({
       store: node,
+      authorize: (hello, presentedToken, source) =>
+        deps.invites.authorize(hello, presentedToken, source),
+      ...(identity.inviteId !== undefined && identity.inviteSecret !== undefined
+        ? { invite: { id: identity.inviteId, secret: identity.inviteSecret } }
+        : {}),
+      ...(identity.legacyToken === undefined ? {} : { fallbackToken: identity.legacyToken }),
       token: ctx.session.identity.token,
       logger: peerLogger,
       onError: (error) => ctx.log("peer error: " + error.message),

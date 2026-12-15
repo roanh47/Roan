@@ -83,6 +83,16 @@ export interface PeersOptions {
   readonly onError?: (error: Error) => void;
   /** A link connected or went away; the app's Sync screen reads this live. */
   readonly onLinksChanged?: () => void;
+  /** Who may sync: device credential, invite redemption, revocation. */
+  readonly authorize?: (
+    hello: { readonly node: string; readonly inviteId?: string; readonly inviteSecret?: string },
+    presentedToken: string | null,
+    source: string,
+  ) => { readonly ok: true } | { readonly ok: false; readonly message: string };
+  /** This device's pending invite proof, presented in hello until registered. */
+  readonly invite?: { readonly id: string; readonly secret: string };
+  /** Pre-invite shared token, tried once after an auth refusal (migration). */
+  readonly fallbackToken?: string;
 }
 
 interface LinkHooks {
@@ -199,6 +209,8 @@ interface PeersState {
   readonly onConflict?: (report: ConflictReport) => void;
   readonly onError?: (error: Error) => void;
   readonly onLinksChanged?: () => void;
+  readonly invite?: { readonly id: string; readonly secret: string };
+  readonly fallbackToken?: string;
 }
 
 let state: PeersState | null = null;
@@ -291,6 +303,7 @@ export async function startPeers(options: PeersOptions): Promise<void> {
     // Device control is opt-in per link and only ever runs a command the chain
     // granted; without this the frame is logged and ignored.
     device: { store },
+    ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
     getHaveSeq: () => store.head(),
     onPeer(peer, hello) {
       // One link per peer. The same device dials every route in its invite, so
@@ -362,6 +375,8 @@ export async function startPeers(options: PeersOptions): Promise<void> {
     onConflict: options.onConflict,
     onError: options.onError,
     onLinksChanged: options.onLinksChanged,
+    ...(options.invite === undefined ? {} : { invite: options.invite }),
+    ...(options.fallbackToken === undefined ? {} : { fallbackToken: options.fallbackToken }),
   };
 }
 
@@ -386,6 +401,8 @@ export function addPeer(target: PeerAddress): void {
     haveSeq: () => current.store.head(),
     logger: toWireLogger(logger),
     device: { store: current.store },
+    ...(current.invite === undefined ? {} : { invite: current.invite }),
+    ...(current.fallbackToken === undefined ? {} : { fallbackToken: current.fallbackToken }),
   });
 
   const transport = new LinkTransport(endpoint, logger, {
@@ -490,6 +507,34 @@ export function reconnectPeers(): number {
   for (const link of current.outbound.values()) {
     if (link.client.reconnectNow()) count += 1;
   }
+  return count;
+}
+
+/**
+ * Cut every link to one node now: what a `node_revoke` means for a device
+ * that is connected at the moment it is revoked. Outbound links are closed
+ * for good (not reconnected); inbound sockets are closed with the reason.
+ */
+export function dropPeer(node: string): number {
+  const current = state;
+  if (current === null) return 0;
+  let count = 0;
+  for (const [id, link] of current.inbound) {
+    if (link.node !== node) continue;
+    current.inbound.delete(id);
+    link.transport.remoteClosed("device revoked");
+    link.peer.close(4402, "this device was revoked from the chain");
+    count += 1;
+  }
+  for (const [endpoint, link] of current.outbound) {
+    if ((link.client.peerNode ?? link.label) !== node) continue;
+    current.outbound.delete(endpoint);
+    if (link.timer !== null) clearInterval(link.timer);
+    link.session.close("device revoked");
+    void link.client.close();
+    count += 1;
+  }
+  if (count > 0) notifyLinks();
   return count;
 }
 

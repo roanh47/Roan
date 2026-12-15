@@ -74,10 +74,14 @@ test("a corrupt identity file is an error that names the file, not a silent new 
   });
 });
 
-test("a joining identity keeps the chain and token of the chain it adopts", () => {
-  const identity = joinIdentity("chain-from-invite", "token-from-invite");
+test("a joining identity gets its own secret, never a shared token", () => {
+  const identity = joinIdentity("chain-from-invite", "inv-1", "invite-secret");
   assert.equal(identity.chainId, "chain-from-invite");
-  assert.equal(identity.token, "token-from-invite");
+  assert.equal(identity.inviteId, "inv-1");
+  assert.notEqual(identity.token, "invite-secret");
+  assert.ok(identity.token.length >= 32);
   assert.match(identity.nodeId, /^node-[0-9a-f]{8}$/);
-  assert.notEqual(identity.nodeId, joinIdentity("chain-from-invite", "token-from-invite").nodeId);
+  const other = joinIdentity("chain-from-invite", "inv-1", "invite-secret");
+  assert.notEqual(identity.nodeId, other.nodeId);
+  assert.notEqual(identity.token, other.token);
 });

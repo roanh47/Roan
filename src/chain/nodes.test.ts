@@ -136,3 +136,17 @@ test("a removal without a usable payload removes nobody", () => {
     ["node-a", "node-b"],
   );
 });
+
+test("a revoked device stays out even when it announces itself again", () => {
+  const revoke: Event = {
+    v: 1, chain: "c", seq: 3, id: "e3", node: "node-a", ts: 3,
+    type: "node_revoke", data: { node: "node-b", by: "node-a" },
+  };
+  const events = [
+    ...twoNodes,
+    revoke,
+    nodeEvent(4, { node: "node-b", name: "Phone", host: "100.64.0.9", port: 7412 }),
+  ];
+  assert.deepEqual(nodesFromEvents(events).map((entry) => entry.node), ["node-a"]);
+  assert.deepEqual([...foldNodeRoster(events).revoked], ["node-b"]);
+});

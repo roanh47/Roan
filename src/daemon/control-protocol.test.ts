@@ -4,48 +4,49 @@ import test from "node:test";
 import { decodeJoinCode, encodeJoinCode, type JoinCode } from "./control-protocol.js";
 
 /**
- * A join code has to outlive the version that made it: an old phone joins a
- * new server and the other way around. v1 carries one `host`, v2 carries a
- * `hosts` list — both decode into the same shape, and the joiner dials every
- * address in it.
+ * A join code is a one-time invite, not the chain's permanent token: it
+ * carries an invite id and secret, the routes to a member, and its expiry.
+ * Old codes carried the shared token and never expired, so they are refused
+ * with the reason instead of being honoured forever.
  */
-test("a v2 code round-trips with its whole route list", () => {
-  const code: JoinCode = {
-    v: 2,
-    chain: "c1",
-    token: "t1",
-    hosts: ["100.64.0.1", "192.168.1.20"],
-    port: 7412,
-  };
-  const decoded = decodeJoinCode(encodeJoinCode(code));
-  assert.deepEqual(decoded.hosts, ["100.64.0.1", "192.168.1.20"]);
-  assert.equal(decoded.chain, "c1");
-  assert.equal(decoded.port, 7412);
+const code: JoinCode = {
+  v: 3,
+  chain: "c1",
+  inviteId: "inv-1",
+  inviteSecret: "s3cret",
+  hosts: ["100.64.0.1", "192.168.1.20"],
+  port: 7412,
+  head: 42,
+  expiresAt: 1_900_000_000_000,
+};
+
+test("a v3 code round-trips with routes, invite and expiry", () => {
+  assert.deepEqual(decodeJoinCode(encodeJoinCode(code)), code);
 });
 
-test("a v1 code with a single host still joins", () => {
-  const v1 = Buffer.from(
-    JSON.stringify({ v: 1, chain: "c1", token: "t1", host: "192.168.1.20", port: 7412 }),
-    "utf8",
-  ).toString("base64url");
-  const decoded = decodeJoinCode(v1);
-  assert.deepEqual(decoded.hosts, ["192.168.1.20"]);
+test("a v1 or v2 code is retired, with the reason and the way forward", () => {
+  for (const old of [
+    { v: 1, chain: "c1", token: "t1", host: "192.168.1.20", port: 7412 },
+    { v: 2, chain: "c1", token: "t1", hosts: ["192.168.1.20"], port: 7412 },
+  ]) {
+    const text = Buffer.from(JSON.stringify(old), "utf8").toString("base64url");
+    assert.throws(() => decodeJoinCode(text), /older Roan and no longer works/);
+  }
 });
 
-test("a code from the broken era, carrying 0.0.0.0, is refused honestly", () => {
-  const broken = Buffer.from(
-    JSON.stringify({ v: 1, chain: "c1", token: "t1", host: "0.0.0.0", port: 7412 }),
-    "utf8",
-  ).toString("base64url");
-  assert.throws(() => decodeJoinCode(broken), /no address/);
+test("a code carrying only a listen-all address is refused honestly", () => {
+  assert.throws(() => decodeJoinCode(encodeJoinCode({ ...code, hosts: ["0.0.0.0"] })), /no address/);
 });
 
 test("a code without any address is refused", () => {
-  const empty = Buffer.from(JSON.stringify({ v: 2, chain: "c1", token: "t1", hosts: [], port: 7412 }), "utf8").toString("base64url");
-  assert.throws(() => decodeJoinCode(empty), /no address/);
+  assert.throws(() => decodeJoinCode(encodeJoinCode({ ...code, hosts: [] })), /no address/);
 });
 
 test("a code from an unknown version is refused", () => {
-  const future = Buffer.from(JSON.stringify({ v: 9, chain: "c1", token: "t1", hosts: ["x"], port: 7412 }), "utf8").toString("base64url");
+  const future = Buffer.from(JSON.stringify({ v: 9, c: "c1" }), "utf8").toString("base64url");
   assert.throws(() => decodeJoinCode(future), /another version/);
+});
+
+test("garbage is not an invite code", () => {
+  assert.throws(() => decodeJoinCode("hello there"), /not a Roan invite code/);
 });

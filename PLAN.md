@@ -32,8 +32,15 @@ don't want.
 The chain is the unit, not the machine and not the session. You start Roan and get
 one question: **new chain, or join one.**
 
-- **New chain** creates an ID and a key. You hand that to a second machine and it
-  joins.
+- **New chain** creates an ID. You invite a second machine with a one-time
+  invite — minted in the app, shown as a QR square and a code, valid for
+  15 minutes, revocable before use, dead after one redemption — and it joins.
+  The invite's hash and status are chain events, so every member can check
+  expiry, revocation and single use; the secret itself never enters the
+  chain, and no invite carries a chain-wide token. Each device holds its own
+  secret (in `secrets/`) and registers only its hash; revoking a device is a
+  chain event after which peers refuse its sync and its old credentials,
+  and it can return only as a new device through a fresh invite.
 - **Joining** means: that chain's data becomes yours — sessions, env, skills. Your
   device does not merge its local state in and does not push it up. Only creating a
   new chain seeds from local, and that happens once per person. Before joining

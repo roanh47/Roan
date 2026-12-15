@@ -9,25 +9,34 @@ still open — see `docs/manager/truth.md`.
 
 ## 1. What an invite is
 
-A single opaque string: base64url of a small JSON object (v2).
+A single opaque string: base64url of a small JSON object (v3, compact keys).
 
 ```
-{ v: 2, chain, token, hosts: [...], port, head? }
+{ v: 3, c: chain, i: inviteId, s: inviteSecret, h: [...hosts], p: port, n: head, e: expiresAt }
 ```
 
-`chain` is the chain's id. `token` is 32 random bytes; every peer must
-present it in the `/peer` upgrade and the peer server refuses the connection
-otherwise. The code is a bearer credential: whoever has it can join and read
-the chain, so it is never logged. `hosts` is every dialable address the
-inviter knows, best first (tailnet, LAN, or `ROAN_PEER_ADVERTISE`); `port` is
-the daemon's one port, `ROAN_PORT`, default `6769`. `head` is the inviter's
-head at issue time, so a joiner can show "syncing 42/79" instead of an empty
-chain. v1 codes (one `host`) still decode.
+`chain` is the chain's id. The invite secret is 18 random bytes; the chain
+holds only its SHA-256 hash (`invite_create` with the expiry), and
+`invite_redeem` / `invite_revoke` settle it — so single use, the 15-minute
+expiry and revocation are checked by whichever member the joiner reaches,
+and no code carries a chain-wide token. v1/v2 codes did carry the permanent
+shared token and are refused with the reason. `hosts` is every dialable
+address the inviter knows, best first (tailnet, LAN, or
+`ROAN_PEER_ADVERTISE`); `port` is the daemon's one port, `ROAN_PORT`,
+default `6769`. `head` is the inviter's current head, so a joiner can show
+"syncing 42/79" instead of an empty chain.
 
-The code rides on `state.invite` and on the `create_chain` reply, so any
-joined device can invite further devices from Settings → Sync; it is not
-signed, has no expiry and no single use — it works as long as the chain token
-does. When no dialable address exists the invite is `null`.
+The outstanding code rides on `state.invite` (with `state.inviteExpiresAt`
+and the `state.invites` list) and on the `create_chain` reply, which mints
+the first invite; later invites are minted explicitly (`invite_create`
+frame) from Settings → Sync, where the QR square is shown. When no
+dialable address exists the invite is `null`. Redeeming registers the
+joiner's own device secret (`device_credential`, hash only) in the peer
+handshake; each device then authenticates with its own secret, and
+`node_revoke` takes a device out for good — peers refuse its hello and its
+post-revocation events. Devices from the shared-token era migrate to their
+own secret on start, with the shared token accepted once for a known node
+that has not registered yet so the registration can sync.
 
 ## 2. Who talks to whom
 
@@ -35,8 +44,10 @@ One port, two sockets. The **control socket** is `/ws`, gated by the
 per-device control credential; the app on the same machine sends
 `create_chain` / `join_chain` there, and peers never see those frames. The
 **peer socket** is `/peer` on that same port — `ws://host:6769/peer`,
-speaking `hello`, `events`, `append`, `tool_req`/`tool_res` and `device_req`
-after the chain token in the upgrade.
+speaking `hello`, `events`, `append`, `tool_req`/`tool_res` and `device_req`.
+Authorisation happens on the hello: revocation first, then the registered
+device secret, then invite redemption, then the legacy shared token for a
+known node that has not registered yet. No frame is sent before it passes.
 
 ```
 inviting node A                       joining node B
@@ -103,9 +114,12 @@ error's own text. Wrong code, in the order the checks run:
 | Condition | Message |
 |---|---|
 | not base64url, or not JSON, or not an object | `this is not a Roan invite code` |
-| `v` is not 1 or 2 | `this invite code is from another version of Roan` |
+| `v` is 1 or 2 | `this invite code is from an older Roan and no longer works: …` |
+| `v` is not 3 | `this invite code is from another version of Roan` |
 | `chain` missing or empty | `invite code has no chain` |
-| `token` missing or empty | `invite code has no token` |
+| invite id/secret missing | `invite code has no invite id` / `… no invite secret` |
+| expired at join time | `this invite has expired; make a fresh invite …` |
+| expired/revoked/used at redemption | the peer refuses the hello naming which (close 4402) |
 | no usable host (missing, empty, or only `0.0.0.0`/`::`) | `invite code has no address` |
 | `port` not an integer in 1–65535 | `invite code has no usable port` |
 | already on a different chain | `This device is already on another chain. Leave that chain first …` |
@@ -117,10 +131,9 @@ end to end.
 
 ## 6. Not implemented yet
 
-- **A scanned code.** Only a pasted or typed string reaches `join_chain`;
-  there is no QR scanner in the app.
-- **Code expiry / single use / revocation.** The code carries the chain
-  token and works until the chain does. Rotating the token is not built.
+- **A QR scanner in the app.** The invite is shown as a QR square, but
+  scanning it is the other device's camera/OS; inside Roan the code is
+  still pasted or typed into `join_chain`.
 - **Device proof.** Joining is walked by tests (two daemons, chaos sync) and
   emulator evidence; a real phone joining a real chain over a real tailnet
   is unproven.

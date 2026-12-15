@@ -38,6 +38,11 @@ export type EventType =
   | "workspace"
   | "node"
   | "node_remove"
+  | "node_revoke"
+  | "invite_create"
+  | "invite_revoke"
+  | "invite_redeem"
+  | "device_credential"
   | "mcp_server"
   | "tool_rule"
   | "tool_approval"
@@ -119,6 +124,11 @@ export const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set<EventType>([
   "workspace",
   "node",
   "node_remove",
+  "node_revoke",
+  "invite_create",
+  "invite_revoke",
+  "invite_redeem",
+  "device_credential",
   "mcp_server",
   "tool_rule",
   "tool_approval",

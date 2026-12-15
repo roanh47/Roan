@@ -16,6 +16,8 @@ export const CLOSE_CODES = {
   badFrame: 4400,
   /** Missing or wrong chain token. */
   unauthorized: 4401,
+  /** Invite expired, revoked, already used, or device revoked. Reason says which. */
+  inviteRefused: 4402,
   /** Peer speaks a different chain. */
   chainMismatch: 4403,
   /** Peer did not say hello in time. */
@@ -50,6 +52,13 @@ export interface HelloFrame {
   chain: string;
   node: string;
   haveSeq: number;
+  /**
+   * A one-time invite being redeemed by a joining device. Present only
+   * until the chain registers this node's own credential; the secret is
+   * checked against its hash in the chain and never logged or stored.
+   */
+  inviteId?: string;
+  inviteSecret?: string;
 }
 
 export interface EventsFrame {

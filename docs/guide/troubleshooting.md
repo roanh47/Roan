@@ -135,7 +135,9 @@ No — desktop (Windows, macOS, Linux) and Android. An Intel Mac is also
 not covered by the current macOS build (Apple Silicon only).
 
 **Can I scan a QR code to pair?**
-Not today. Pairing is the invite code, copied and pasted.
+Yes — the invite in **Settings → Sync** is shown as a QR square next to the
+code. Scan it with the other device, or copy and paste the code. It works
+once and expires after 15 minutes; make a fresh one if it lapses.
 
 **How do I move to a new phone or laptop?**
 Install Roan, join with an invite code from a device that has the chain,

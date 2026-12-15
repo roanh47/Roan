@@ -17,7 +17,8 @@ import { recentAuditEntries } from "./audit-store.js";
 import { handleVoiceRequest } from "./voice-frames.js";
 import type { AuditLog } from "../safety/audit-log.js";
 import type { SettingsPatch } from "./settings-write.js";
-import { addPeer, peers as peerList, reconnectPeers } from "./peers.js";
+import { addPeer, dropPeer, peers as peerList, reconnectPeers } from "./peers.js";
+import type { InviteService } from "./invites.js";
 import { probe } from "./discovery.js";
 import { readNodes } from "../chain/nodes.js";
 import { verifyStore } from "../chain/verify.js";
@@ -39,7 +40,7 @@ import { conversationModel } from "../chain/session-model.js";
 import { findModel } from "../providers/lookup.js";
 import { normalizeUsage } from "../usage.js";
 import { restoreWorkspaceAt } from "../workspace/snapshot.js";
-import { removeNode } from "./membership.js";
+import { removeNode, revokeNode } from "./membership.js";
 import { parseCommandLine } from "../chain/commands.js";
 import { installSkill } from "../skills/propose-tool.js";
 import { ProcessRegistry } from "../tools/processes.js";
@@ -133,7 +134,8 @@ export interface ControlDeps
     | "compactPreview"
     | "compactApply"
   > {
-  readonly joinCode: (identity: Identity) => string | null;
+  /** Minting/revoking one-time invites; the code never carries a chain token. */
+  readonly invites: InviteService;
   readonly saveShared: (patch: SettingsPatch) => Promise<void>;
   readonly env: EnvSync;
   readonly workspace: WorkspaceSync;
@@ -182,7 +184,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
   const log = ctx.log;
   const paths = ctx.paths;
   const {
-    joinCode,
+    invites,
     saveShared,
     startSession,
     resolveSession,
@@ -238,12 +240,14 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     // device with two identities and half its history in each.
     if (ctx.session !== null) {
       const existing = ctx.session.identity;
-      const code = joinCode(existing);
+      const outstanding = invites.current();
       return {
         t: "chain",
         chain: existing.chainId,
         node: existing.nodeId,
-        ...(code === null ? {} : { invite: code }),
+        ...(outstanding === null
+          ? {}
+          : { invite: outstanding.code, inviteExpiresAt: outstanding.expiresAt }),
       };
     }
     const created = await createIdentity(paths);
@@ -251,8 +255,16 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     // A fresh chain has its own conversations: what was issued for the previous
     // one means nothing here.
     resetNewSessionIssued();
-    const invite = joinCode(created);
     await replication.startReplication();
+    // A fresh chain invites its second device right away; the code is a
+    // one-time invite with an expiry, minted as a chain event. Loopback-only
+    // daemons cannot invite yet and say so in state instead of failing create.
+    let minted: { code: string; expiresAt: number } | null = null;
+    try {
+      minted = invites.mint();
+    } catch (error) {
+      log("invite: " + (error instanceof Error ? error.message : String(error)));
+    }
     await env.startEnvLoop();
     await workspace.startWorkspaceLoop();
     await cron.startCron();
@@ -263,11 +275,21 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     // chat" takes it over instead of leaving two empty conversations behind.
     const seed = startSession("New chat");
     if (seed !== null) forgetIssued(seed);
-    return { t: "chain", chain: created.chainId, node: created.nodeId, ...(invite === null ? {} : { invite }) };
+    return {
+      t: "chain",
+      chain: created.chainId,
+      node: created.nodeId,
+      ...(minted === null ? {} : { invite: minted.code, inviteExpiresAt: minted.expiresAt }),
+    };
   };
 
   const onJoin = async (code: string): Promise<ChainResponse> => {
     const parsed = decodeJoinCode(code);
+    if (Date.now() >= parsed.expiresAt) {
+      throw new Error(
+        "this invite has expired; make a fresh invite in Settings, Sync, on a device that is already in",
+      );
+    }
     const existing = await loadIdentity(paths);
     if (existing !== null && existing.chainId !== parsed.chain) {
       // Never overwrite a device's identity behind its back: the old chain and
@@ -279,7 +301,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     }
     let joined: Identity;
     if (existing !== null) {
-      joined = existing.token === parsed.token ? existing : { ...existing, token: parsed.token };
+      // Same chain, new invite: keep this device's node id and secret, and
+      // present the fresh invite until a peer registers the credential.
+      joined =
+        existing.inviteId === parsed.inviteId
+          ? existing
+          : { ...existing, inviteId: parsed.inviteId, inviteSecret: parsed.inviteSecret };
       if (joined !== existing) await saveIdentity(paths, joined);
       // Repeating a join must be idempotent. Without this, every retry (a second
       // tap, a restart while the first join is still syncing) minted a new node
@@ -306,7 +333,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
       if (parked !== null) log(`join: local env parked at ${parked.path}`);
       const parkedLegacy = await parkLegacyConnectors(paths.home);
       if (parkedLegacy !== null) log(`join: legacy connector tokens parked at ${parkedLegacy}`);
-      joined = joinIdentity(parsed.chain, parsed.token);
+      joined = joinIdentity(parsed.chain, parsed.inviteId, parsed.inviteSecret);
       await saveIdentity(paths, joined);
     }
     ctx.session = { identity: joined, store: EventStore.open(paths.database) };
@@ -823,6 +850,62 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
       if (kind === "control_pairing_cancel") {
         pairingCancel?.();
         reply({ ok: true });
+        return;
+      }
+      if (kind === "invite_create") {
+        try {
+          const minted = invites.mint();
+          ctx.control?.sendState();
+          reply({ ok: true, invite: minted.code, inviteId: minted.id, expiresAt: minted.expiresAt });
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      if (kind === "invite_revoke") {
+        const id = typeof data["id"] === "string" ? data["id"] : "";
+        try {
+          invites.revoke(id);
+          ctx.control?.sendState();
+          reply({ ok: true });
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
+        return;
+      }
+      if (kind === "node_revoke") {
+        const wanted = typeof data["node"] === "string" ? data["node"].trim() : "";
+        if (ctx.session === null) {
+          reply({ ok: false, error: "this device is not in a chain yet" });
+          return;
+        }
+        const current = ctx.session;
+        const revoked = revokeNode(
+          current.store,
+          current.identity.chainId,
+          current.identity.nodeId,
+          wanted,
+        );
+        if (!revoked.ok) {
+          reply({ ok: false, error: revoked.message });
+          return;
+        }
+        if (revoked.event !== null) {
+          ctx.control?.broadcast({ t: "append", event: revoked.event });
+          // Cut its live links now; peers refuse its hello from here on.
+          dropPeer(revoked.node);
+          try {
+            audit.record({
+              tool: "device_revoke",
+              decision: "allow",
+              paths: [],
+              reason: `device ${revoked.node} revoked by ${current.identity.nodeId}`,
+            });
+          } catch { /* the log is a record, not an arbiter */ }
+          log("node: revoked " + (revoked.name ?? revoked.node) + " (" + revoked.node + ")");
+        }
+        ctx.control?.sendState();
+        reply({ ok: true, node: revoked.node });
         return;
       }
       if (kind === "plugins_list") {

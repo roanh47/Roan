@@ -1,3 +1,4 @@
+import { foldDeviceAccess } from "../chain/invites.js";
 import type { EventStore } from "../chain/store.js";
 import type { AppendOutcome, Event, NodeStore, Unsubscribe } from "../sync/types.js";
 
@@ -11,6 +12,8 @@ import type { AppendOutcome, Event, NodeStore, Unsubscribe } from "../sync/types
 export class ChainNodeStore implements NodeStore {
   /** Called after an event from a peer is durable, so the daemon can act on it. */
   private onApplied: ((event: Event) => void) | null = null;
+  /** Revoked node -> revoke seq, cached against the head it was folded at. */
+  private revokedCache: { head: number; revokedAtSeq: ReadonlyMap<string, number> } | null = null;
 
   constructor(
     private readonly store: EventStore,
@@ -64,7 +67,33 @@ export class ChainNodeStore implements NodeStore {
    * seq with a different id means the chain diverged and the caller must be told
    * rather than have one side silently win.
    */
+  /**
+   * Events a revoked device authored after its revocation are refused, so a
+   * kicked device cannot keep writing through a peer that has not cut it off
+   * yet. Its earlier events still sync: they are history, and a fresh joiner
+   * needs them to reach the revocation itself.
+   */
+  private refusedByRevocation(event: Event, extra: readonly Event[] = []): boolean {
+    const head = this.head();
+    if (this.revokedCache === null || this.revokedCache.head !== head) {
+      const events = this.store.readTypes(this.chain, ["node_revoke"]);
+      this.revokedCache = {
+        head,
+        revokedAtSeq: foldDeviceAccess(events as never).revokedAtSeq,
+      };
+    }
+    let revokedAt = this.revokedCache.revokedAtSeq.get(event.node);
+    if (revokedAt === undefined && extra.length > 0) {
+      revokedAt = foldDeviceAccess(extra as never).revokedAtSeq.get(event.node);
+    }
+    return revokedAt !== undefined && event.seq > revokedAt;
+  }
+
   append(event: Event): AppendOutcome {
+    if (this.refusedByRevocation(event)) {
+      this.log(`peer: refused event ${event.id} from revoked device ${event.node}`);
+      return { status: "conflict", existingId: "" };
+    }
     const head = this.head();
     if (event.seq <= head) {
       const existing = this.idAt(event.seq);
@@ -99,6 +128,11 @@ export class ChainNodeStore implements NodeStore {
    * back to the one-by-one path that reports conflicts properly.
    */
   appendBatch(events: readonly Event[]): AppendOutcome[] {
+    if (events.some((event) => this.refusedByRevocation(event, events))) {
+      // One poisoned event refuses the batch: applying a prefix would leave
+      // a gap the next frame can never fill honestly.
+      return events.map(() => ({ status: "conflict" as const, existingId: "" }));
+    }
     const head = this.head();
     const contiguous = events.every((event, i) => event.seq === head + 1 + i);
     if (!contiguous) return events.map((event) => this.append(event));

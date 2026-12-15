@@ -92,7 +92,16 @@ export function parseFrame(raw: string, options: ParseOptions = {}): ParseResult
       if (chain === null || node === null || haveSeq === null) {
         return { ok: false, reason: "malformed hello" };
       }
-      return { ok: true, frame: { t: "hello", v: PROTOCOL_VERSION, chain, node, haveSeq } };
+      const inviteId = readText(value, "inviteId");
+      const inviteSecret = readText(value, "inviteSecret");
+      return {
+        ok: true,
+        frame: {
+          t: "hello", v: PROTOCOL_VERSION, chain, node, haveSeq,
+          ...(inviteId === null ? {} : { inviteId }),
+          ...(inviteSecret === null ? {} : { inviteSecret }),
+        },
+      };
     }
     case "events": {
       const events = eventList(value["events"], maxEvents);

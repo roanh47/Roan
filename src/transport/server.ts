@@ -231,6 +231,18 @@ export interface PeerServerOptions {
    * such a frame is logged and ignored, never executed.
    */
   device?: DeviceControlOptions;
+  /**
+   * Decide from the hello whether this peer may sync: registered device
+   * secret, one-time invite redemption, legacy migration, revocation.
+   * When present it replaces the shared-token check at upgrade — the node
+   * is only known from hello — and no frame is sent before it passes.
+   * The message is shown to the refused peer, so it must never carry a secret.
+   */
+  authorize?: (
+    hello: HelloFrame,
+    presentedToken: string | null,
+    source: string,
+  ) => { readonly ok: true } | { readonly ok: false; readonly message: string };
 }
 
 export interface PeerServer {
@@ -318,7 +330,10 @@ export function startPeerServer(options: PeerServerOptions): Promise<PeerServer>
     });
 
     // Auth first: no frame of any kind goes out before the token checks out.
-    if (!tokenMatches(presentedToken(request), options.token)) {
+    // With `authorize`, the decision needs the hello's node id, so it happens
+    // there instead — still before our hello or any chain data goes out.
+    const presented = presentedToken(request);
+    if (options.authorize === undefined && !tokenMatches(presented, options.token)) {
       logger.log("warn", `rejected ${remoteAddress ?? "unknown"}: bad or missing chain token`);
       socket.close(CLOSE_CODES.unauthorized, "unauthorized");
       return;
@@ -333,9 +348,11 @@ export function startPeerServer(options: PeerServerOptions): Promise<PeerServer>
       peer.close(CLOSE_CODES.handshakeTimeout, "handshake timeout");
     }, handshakeTimeoutMs);
 
-    socket.send(
-      encodeFrame({ t: "hello", v: PROTOCOL_VERSION, chain: options.chain, node: options.node, haveSeq: haveSeq() }),
-    );
+    if (options.authorize === undefined) {
+      socket.send(
+        encodeFrame({ t: "hello", v: PROTOCOL_VERSION, chain: options.chain, node: options.node, haveSeq: haveSeq() }),
+      );
+    }
 
     socket.on("message", (data: unknown) => {
       try {
@@ -363,6 +380,20 @@ export function startPeerServer(options: PeerServerOptions): Promise<PeerServer>
             logger.log("warn", `rejected ${id}: ${message}`);
             peer.close(CLOSE_CODES.chainMismatch, message);
             return;
+          }
+          if (options.authorize !== undefined) {
+            const verdict = options.authorize(frame, presented, remoteAddress ?? "unknown");
+            if (!verdict.ok) {
+              logger.log("warn", `refused ${frame.node} (${id}): ${verdict.message}`);
+              peer.close(
+                frame.inviteId !== undefined ? CLOSE_CODES.inviteRefused : CLOSE_CODES.unauthorized,
+                verdict.message,
+              );
+              return;
+            }
+            socket.send(
+              encodeFrame({ t: "hello", v: PROTOCOL_VERSION, chain: options.chain, node: options.node, haveSeq: haveSeq() }),
+            );
           }
           handshaken = true;
           clearTimeout(timer);

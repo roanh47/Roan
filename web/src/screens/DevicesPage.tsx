@@ -13,6 +13,18 @@ export function DevicesPage({
   client: ChainClient;
 }): ReactElement {
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const ask = async (kind: string, data: Record<string, unknown> = {}): Promise<void> => {
+    try {
+      const answer = await client.request<{ ok?: boolean; error?: string }>(kind, data);
+      setNote(answer.ok === true ? null : (answer.error ?? "the daemon refused"));
+    } catch (error: unknown) {
+      setNote(error instanceof Error ? error.message : "the daemon did not answer");
+    }
+  };
+  const pendingInvite = [...snapshot.invites].reverse().find((invite) => invite.status === "pending");
   const [renamingNode, setRenamingNode] = useState<{ id: string; draft: string } | null>(null);
   return (
     <section className="panel">
@@ -20,6 +32,14 @@ export function DevicesPage({
         <h2 className="panel__title">Sync</h2>
       </header>
       <p className="panel__sub">Every device runs its own Roan; the chain keeps them equal.</p>
+      {snapshot.selfRevoked ? (
+        <p className="panel__hint" role="alert">
+          This device was revoked from the chain by another member. It no longer syncs and cannot
+          rejoin as itself; leave the chain and join again with a fresh invite to come back as a
+          new device.
+        </p>
+      ) : null}
+      {note !== null ? <p className="panel__hint" role="status">{note}</p> : null}
       {noPeersHint(snapshot.nodes.length, snapshot.peers.length) !== null ? (
         <p className="panel__hint" role="status">
           {noPeersHint(snapshot.nodes.length, snapshot.peers.length)}
@@ -87,6 +107,13 @@ export function DevicesPage({
                   <span className="sync__name">{entry.name}</span>
                   {here ? <span className="sync__here">this device</span> : null}
                   <span className="sync__addr">{entry.host.length > 0 ? `${entry.host}:${String(entry.port)}` : "address unknown"}</span>
+                  <span className="sync__addr">
+                    {here
+                      ? "here now"
+                      : entry.lastSeen === undefined || entry.lastSeen === null
+                        ? "last seen unknown"
+                        : `last seen ${new Date(entry.lastSeen).toLocaleString()}`}
+                  </span>
                   <button
                     type="button"
                     className="rail__edit"
@@ -96,6 +123,17 @@ export function DevicesPage({
                   >
                     ✎
                   </button>
+                  {!here && confirmRevoke !== entry.node ? (
+                    <button
+                      type="button"
+                      className="rail__edit"
+                      aria-label={`Revoke ${entry.name}`}
+                      title="Revoke this device: it stops syncing and cannot rejoin as itself"
+                      onClick={() => setConfirmRevoke(entry.node)}
+                    >
+                      Revoke
+                    </button>
+                  ) : null}
                   {here ? (
                     <button
                       type="button"
@@ -121,6 +159,45 @@ export function DevicesPage({
           );
         })}
       </ul>
+      {confirmRevoke !== null ? (
+        <div className="panel__leave">
+          <p className="panel__leave-text">
+            Revoke {snapshot.nodes.find((entry) => entry.node === confirmRevoke)?.name ?? confirmRevoke}?
+            It stops syncing at once, its old credentials stop working, and it cannot rejoin as
+            itself — only as a new device through a fresh invite. What it already holds stays on
+            that machine; revocation cannot unshare history.
+          </p>
+          <div className="panel__leave-row">
+            <button type="button" className="panel__leave-cancel" onClick={() => setConfirmRevoke(null)}>
+              Keep it
+            </button>
+            <button
+              type="button"
+              className="panel__leave-go"
+              onClick={() => {
+                const node = confirmRevoke;
+                setConfirmRevoke(null);
+                void ask("node_revoke", { node });
+              }}
+            >
+              Revoke device
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {snapshot.revokedNodes.length > 0 ? (
+        <>
+          <h3 className="panel__label">Revoked devices</h3>
+          <ul className="panel__list">
+            {snapshot.revokedNodes.map((entry) => (
+              <li key={entry.node} className="panel__item">
+                <span className="panel__path">{entry.name}</span>
+                <span className="panel__src">revoked — cannot sync or rejoin as itself</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       <h3 className="panel__label">Links</h3>
       {snapshot.sync?.peers === undefined || snapshot.sync.peers.length === 0 ? (
         <p className="panel__hint">No peer link is open. The other devices will be dialed again automatically.</p>
@@ -206,11 +283,51 @@ export function DevicesPage({
       >
         Export the whole chain (JSONL)
       </button>
-      {snapshot.invite !== null ? <InviteBlock code={snapshot.invite} /> : null}
+      <h3 className="panel__label">Invite a device</h3>
+      {snapshot.invite !== null ? (
+        <InviteBlock
+          code={snapshot.invite}
+          expiresAt={snapshot.inviteExpiresAt}
+          {...(pendingInvite === undefined
+            ? {}
+            : { onRevoke: () => void ask("invite_revoke", { id: pendingInvite.id }) })}
+        />
+      ) : (
+        <button type="button" className="panel__secondary" onClick={() => void ask("invite_create")}>
+          Create an invite
+        </button>
+      )}
       <p className="panel__hint">
-        The invite turns another device into a member of this chain: it takes the whole history as
+        An invite works once and expires after 15 minutes; revoke it any time before it is used.
+        The device that redeems it becomes a member of this chain and takes the whole history as
         its own.
       </p>
+      {snapshot.invites.length > 0 ? (
+        <ul className="panel__list">
+          {[...snapshot.invites].reverse().map((invite) => (
+            <li key={invite.id} className="panel__item">
+              <span className="panel__path">Invite {invite.id}</span>
+              <span className="panel__src">
+                {invite.status}
+                {invite.status === "pending"
+                  ? ` — expires ${new Date(invite.expiresAt).toLocaleTimeString()}`
+                  : invite.redeemedBy !== null
+                    ? ` by ${invite.redeemedBy}`
+                    : ""}
+              </span>
+              {invite.status === "pending" ? (
+                <button
+                  type="button"
+                  className="rail__edit"
+                  onClick={() => void ask("invite_revoke", { id: invite.id })}
+                >
+                  Revoke
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {confirmLeave ? (
         <div className="panel__leave">
           <p className="panel__leave-text">

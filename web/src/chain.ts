@@ -80,6 +80,15 @@ export interface ChainCreatedFrame {
   chain: string;
   node: string;
   invite?: string;
+  inviteExpiresAt?: number;
+}
+
+export interface InviteSummary {
+  readonly id: string;
+  readonly expiresAt: number;
+  readonly status: "pending" | "redeemed" | "revoked" | "expired";
+  readonly createdBy: string;
+  readonly redeemedBy: string | null;
 }
 
 /** The daemon's own view of where it is; carries the invite code. */
@@ -89,6 +98,10 @@ export interface DaemonStateFrame {
     chain: string | null;
     node: string | null;
     invite?: string | null;
+    inviteExpiresAt?: number | null;
+    invites?: InviteSummary[];
+    revokedNodes?: { node: string; name: string }[];
+    selfRevoked?: boolean;
     model?: string;
     provider?: string;
     modelConfigured?: boolean;
@@ -99,7 +112,7 @@ export interface DaemonStateFrame {
     permissionMode?: "ask" | "accept-edits" | "open";
     keybindings?: KeybindingOverrides;
     peers?: string[];
-    nodes?: { node: string; name: string; host: string; port: number }[];
+    nodes?: { node: string; name: string; host: string; port: number; live?: boolean; lastSeen?: number | null }[];
     sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
     archivedSessions?: { id: string; title: string; messages: number }[];
     activeSession?: string | null;
@@ -298,8 +311,16 @@ export interface ChainSnapshot {
   modelConfigured?: boolean;
   /** The synced first-run setup guide dismissal. */
   setupGuideDismissed: boolean;
-  /** Set after this device created a chain: the code for the next one. */
+  /** The outstanding one-time invite code, or null when none is minted. */
   invite: string | null;
+  /** When that invite stops working, epoch ms. */
+  inviteExpiresAt: number | null;
+  /** Every invite the chain knows, oldest first. */
+  invites: readonly InviteSummary[];
+  /** Devices revoked for good; they cannot sync or rejoin as themselves. */
+  revokedNodes: readonly { node: string; name: string }[];
+  /** This device itself was revoked by another member. */
+  selfRevoked: boolean;
   /** Conversations in this chain, oldest first. */
   sessions: readonly SessionSummary[];
   /** Conversations the owner archived: still in the chain, out of the drawer. */
@@ -351,6 +372,7 @@ export interface NodeSummary {
   readonly port: number;
   /** The daemon says this node is alive (self, or a peer with a fresh sign of life). */
   readonly live?: boolean;
+  readonly lastSeen?: number | null;
 }
 
 /** The newest sync self-test, as the daemon reports it. */
@@ -558,6 +580,7 @@ export function parseFrame(raw: unknown): ServerFrame | null {
       chain: value.chain,
       node: value.node,
       ...(typeof value.invite === "string" ? { invite: value.invite } : {}),
+      ...(typeof value.inviteExpiresAt === "number" ? { inviteExpiresAt: value.inviteExpiresAt } : {}),
     };
   }
 
@@ -567,6 +590,33 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const chain = typeof data.chain === "string" ? data.chain : null;
     const node = typeof data.node === "string" ? data.node : null;
     const invite = typeof data.invite === "string" ? data.invite : null;
+    const inviteExpiresAt = typeof data.inviteExpiresAt === "number" ? data.inviteExpiresAt : null;
+    const invites = Array.isArray(data.invites)
+      ? data.invites
+          .filter(
+            (entry): entry is InviteSummary =>
+              typeof entry === "object" && entry !== null &&
+              typeof (entry as { id?: unknown }).id === "string" &&
+              typeof (entry as { expiresAt?: unknown }).expiresAt === "number",
+          )
+          .map((entry) => ({
+            id: entry.id,
+            expiresAt: entry.expiresAt,
+            status: entry.status,
+            createdBy: entry.createdBy,
+            redeemedBy: entry.redeemedBy ?? null,
+          }))
+      : undefined;
+    const revokedNodes = Array.isArray(data.revokedNodes)
+      ? data.revokedNodes
+          .filter(
+            (entry): entry is { node: string; name: string } =>
+              typeof entry === "object" && entry !== null &&
+              typeof (entry as { node?: unknown }).node === "string",
+          )
+          .map((entry) => ({ node: entry.node, name: entry.name ?? entry.node }))
+      : undefined;
+    const selfRevoked = data.selfRevoked === true;
     const peers = Array.isArray(data.peers)
       ? data.peers.filter((entry): entry is string => typeof entry === "string")
       : undefined;
@@ -586,6 +636,9 @@ export function parseFrame(raw: unknown): ServerFrame | null {
             port: entry.port ?? 0,
             ...(typeof (entry as unknown as { live?: unknown }).live === "boolean"
               ? { live: (entry as unknown as { live: boolean }).live }
+              : {}),
+            ...(typeof (entry as unknown as { lastSeen?: unknown }).lastSeen === "number"
+              ? { lastSeen: (entry as unknown as { lastSeen: number }).lastSeen }
               : {}),
           }))
       : undefined;
@@ -692,6 +745,10 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         chain,
         node,
         invite,
+        inviteExpiresAt,
+        ...(invites !== undefined ? { invites } : {}),
+        ...(revokedNodes !== undefined ? { revokedNodes } : {}),
+        selfRevoked,
         ...(peers !== undefined ? { peers } : {}),
         ...(nodes !== undefined ? { nodes } : {}),
         ...(sessions !== undefined ? { sessions } : {}),
@@ -895,6 +952,10 @@ export class ChainClient {
       error: null,
       connectionIssue: null,
       invite: null,
+      inviteExpiresAt: null,
+      invites: [],
+      revokedNodes: [],
+      selfRevoked: false,
       sessions: [],
       archivedSessions: [],
       peers: [],
@@ -1309,9 +1370,11 @@ export class ChainClient {
       this.update({
         error: null,
         connectionIssue: null,
-        ...(frame.data.invite !== null && frame.data.invite !== undefined
-          ? { invite: frame.data.invite }
-          : {}),
+        invite: frame.data.invite ?? null,
+        inviteExpiresAt: frame.data.inviteExpiresAt ?? null,
+        ...(frame.data.invites !== undefined ? { invites: frame.data.invites } : {}),
+        ...(frame.data.revokedNodes !== undefined ? { revokedNodes: frame.data.revokedNodes } : {}),
+        selfRevoked: frame.data.selfRevoked === true,
         ...(frame.data.sessions !== undefined ? { sessions: frame.data.sessions } : {}),
         ...(frame.data.archivedSessions !== undefined
           ? { archivedSessions: frame.data.archivedSessions }
@@ -1402,6 +1465,7 @@ export class ChainClient {
         lastSeq: 0,
         error: null,
         invite: frame.invite ?? null,
+        inviteExpiresAt: frame.inviteExpiresAt ?? null,
       });
       this.resync();
       return;

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { joinRecoveryHint } from "../onboarding.js";
 import type { ChainSnapshot } from "../chain.js";
+import { QrCode } from "../components/QrCode.js";
 import { CommandPalette, type CommandAction } from "../components/CommandPalette.js";
 import { ConnectionBanner } from "../components/ConnectionBanner.js";
 import { Shortcuts } from "../components/Shortcuts.js";
@@ -140,6 +141,14 @@ export function OnboardingScreen({
         {snapshot.invite !== null ? (
           <div className="onboarding__invite">
             <span className="onboarding__label">Code for the next device</span>
+            <p className="onboarding__hint">
+              Scan this with the other device, or paste the code there. It works once
+              {snapshot.inviteExpiresAt === null
+                ? "."
+                : ` and expires at ${new Date(snapshot.inviteExpiresAt).toLocaleTimeString()}.`}{" "}
+              Make a fresh one any time in Settings → Sync.
+            </p>
+            <QrCode text={snapshot.invite} label="QR code for the invite" />
             <code className="onboarding__code">{snapshot.invite}</code>
           </div>
         ) : null}

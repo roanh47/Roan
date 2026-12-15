@@ -1,15 +1,15 @@
 import os from "node:os";
 import { readSessions } from "../chain/sessions.js";
 import { readAllEvents, type Event } from "../chain/store.js";
-import { nodesFromEvents } from "../chain/nodes.js";
+import { foldNodeRoster } from "../chain/nodes.js";
+import { foldDeviceAccess } from "../chain/invites.js";
 import { grantsFromEvents } from "../sync/device-control.js";
 import { Presence } from "../sync/presence.js";
 import { advertiseHosts, resolvePeerBind, type PeerBind } from "./advertise.js";
 import { HOST, PORT, type DaemonContext } from "./context.js";
 import type { DaemonState } from "./control-protocol.js";
-import { encodeJoinCode } from "./control-protocol.js";
 import { modelConfigured } from "./settings.js";
-import type { Identity } from "./identity.js";
+import type { InviteService } from "./invites.js";
 import { peerLinks, peers as peerList } from "./peers.js";
 import { testReport } from "./sync-test.js";
 
@@ -41,9 +41,11 @@ export function dialHosts(): string[] {
  * another device pastes in. Both read the context, so nothing here is a copy
  * of the process state.
  */
-export function createDaemonState(ctx: DaemonContext): {
+export function createDaemonState(
+  ctx: DaemonContext,
+  invites?: InviteService,
+): {
   state: () => DaemonState;
-  joinCode: (identity: Identity) => string | null;
   presenceNow: () => Presence | null;
 } {
   /**
@@ -63,24 +65,6 @@ export function createDaemonState(ctx: DaemonContext): {
     }
     presence.seeSelf(current.store.head(current.identity.chainId));
     return presence;
-  };
-
-  /**
-   * The code another device pastes in, or null when there is nothing to paste:
-   * a loopback-only daemon has no address another machine can dial, and a code
-   * without one is a lie that fails at the first handshake.
-   */
-  const joinCode = (identity: Identity): string | null => {
-    const hosts = dialHosts();
-    if (hosts.length === 0) return null;
-    return encodeJoinCode({
-      v: 2,
-      chain: identity.chainId,
-      token: identity.token,
-      hosts,
-      port: PORT,
-      head: ctx.session?.store.head(identity.chainId) ?? 0,
-    });
   };
 
   /**
@@ -112,7 +96,24 @@ export function createDaemonState(ctx: DaemonContext): {
     const events = chainEvents();
     const index = current === null ? null : readSessions(events);
     const head = current ? current.store.head(current.identity.chainId) : 0;
-    const roster = current === null ? [] : nodesFromEvents(events);
+    const folded = foldNodeRoster(events);
+    const roster = current === null ? [] : folded.visible;
+    const access = foldDeviceAccess(events);
+    const links = peerLinks();
+    const lastSeenByNode = new Map<string, number>();
+    for (const link of links) {
+      if (link.lastSeen === null) continue;
+      lastSeenByNode.set(link.node, Math.max(lastSeenByNode.get(link.node) ?? 0, link.lastSeen));
+    }
+    const nameByNode = new Map(roster.map((n) => [n.node, n.name]));
+    for (const event of events) {
+      if (event.type !== "node") continue;
+      const data = event.data as { node?: unknown; name?: unknown } | null;
+      if (typeof data?.node === "string" && typeof data.name === "string") {
+        nameByNode.set(data.node, data.name);
+      }
+    }
+    const outstanding = invites?.current() ?? null;
     const report =
       current === null
         ? null
@@ -157,7 +158,7 @@ export function createDaemonState(ctx: DaemonContext): {
           : {
               targetHead: ctx.syncTargetHead,
               upToDate: ctx.syncTargetHead === null || head >= ctx.syncTargetHead,
-              peers: peerLinks(),
+              peers: links,
               grants: [...grantsFromEvents(events).values()],
               ...(report === null ? {} : { test: report }),
             },
@@ -170,10 +171,18 @@ export function createDaemonState(ctx: DaemonContext): {
         // right now or spoke within the TTL is too. Nothing here makes
         // the local node depend on hearing from someone else.
         live: n.node === self || connected.includes(n.node) || (who?.isLive(n.node) ?? false),
+        lastSeen: n.node === self ? Date.now() : (lastSeenByNode.get(n.node) ?? n.updatedAt ?? null),
       })),
-      invite: current === null ? null : joinCode(current.identity),
+      revokedNodes: [...folded.revoked].map((node) => ({
+        node,
+        name: nameByNode.get(node) ?? node,
+      })),
+      selfRevoked: self !== null && access.revokedAtSeq.has(self),
+      invite: current === null ? null : (outstanding?.code ?? null),
+      inviteExpiresAt: outstanding?.expiresAt ?? null,
+      invites: invites?.list() ?? [],
     };
   };
 
-  return { state, joinCode, presenceNow };
+  return { state, presenceNow };
 }

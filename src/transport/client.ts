@@ -46,6 +46,14 @@ export interface PeerClientOptions {
   maxAttempts?: number;
   /** Answer `device_req` frames from this peer. Absent means device control is off. */
   device?: DeviceControlOptions;
+  /** One-time invite proof for a joining device; sent in hello until registered. */
+  invite?: { readonly id: string; readonly secret: string };
+  /**
+   * The pre-invite shared token, tried once after an auth refusal: a peer
+   * that has not seen this device's credential registration yet may still
+   * accept it for this known node, which is how the registration syncs.
+   */
+  fallbackToken?: string;
 }
 
 function toEndpoint(raw: string): string {
@@ -86,6 +94,9 @@ export class PeerClient {
   private readonly maxEventsPerFrame: number;
   private readonly maxAttempts: number;
   private readonly device?: DeviceControlOptions;
+  private readonly invite?: { readonly id: string; readonly secret: string };
+  private readonly fallbackToken?: string;
+  private fallbackTried = false;
   private readonly haveSeq: () => number;
   private readonly backoff: ReturnType<typeof createBackoff>;
   private readonly queue: BoundedFrameQueue<Frame>;
@@ -121,6 +132,10 @@ export class PeerClient {
     this.maxEventsPerFrame = options.maxEventsPerFrame ?? DEFAULT_MAX_EVENTS_PER_FRAME;
     this.maxAttempts = options.maxAttempts ?? Number.POSITIVE_INFINITY;
     if (options.device !== undefined) this.device = options.device;
+    if (options.invite !== undefined) this.invite = options.invite;
+    if (options.fallbackToken !== undefined && options.fallbackToken !== options.token) {
+      this.fallbackToken = options.fallbackToken;
+    }
     this.haveSeq = options.haveSeq ?? (() => 0);
     this.backoff = createBackoff(options.backoff);
 
@@ -198,7 +213,7 @@ export class PeerClient {
         try {
           const session = await PeerSession.open({
             endpoint: this.endpoint,
-            token: this.token,
+            token: this.fallbackTried && this.fallbackToken !== undefined ? this.fallbackToken : this.token,
             chain: this.chain,
             node: this.node,
             haveSeq: this.haveSeq,
@@ -208,12 +223,14 @@ export class PeerClient {
             maxPayloadBytes: this.maxPayloadBytes,
             maxBufferedBytes: this.maxBufferedBytes,
             ...(this.device !== undefined ? { device: this.device } : {}),
+            ...(this.invite !== undefined ? { invite: this.invite } : {}),
             maxEventsPerFrame: this.maxEventsPerFrame,
             onFrame: (frame) => this.onFrame(frame),
           });
 
           this.session = session;
           this.handshaken = true;
+          this.fallbackTried = false;
           this.peerNodeValue = session.peerNode;
           this.backoff.reset();
           this.lastError = null;
@@ -241,6 +258,18 @@ export class PeerClient {
           this.session = null;
           const failure = asTransportError(error);
           this.lastError = failure.message;
+          if (
+            failure.code === CLOSE_CODES.unauthorized &&
+            this.fallbackToken !== undefined &&
+            !this.fallbackTried
+          ) {
+            // The peer may not know this device's own secret yet. One try
+            // with the legacy shared token syncs the registration; after
+            // that the peer refuses the shared token for this node.
+            this.fallbackTried = true;
+            this.logger.log("info", `retrying ${this.endpoint} with the legacy token once`);
+            continue;
+          }
           if (!failure.retryable) {
             this.fail(failure);
             return;
