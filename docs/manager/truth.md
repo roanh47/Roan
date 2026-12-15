@@ -284,6 +284,11 @@ evidence until this branch merges and is re-audited:
   Proof: `src/tools/tool-search.test.ts`, `src/tools/deferred-turn.test.ts`
   (stub-model turn: load, then call). A real provider accepting a
   parameter-less stub spec is still unverified.
+- Leftover `recordUsage` deleted: usage/cost accounting is the chain
+  (`turn_end` usage + catalog cost, folded by the Usage screen); the
+  in-memory per-chain store was a second unsynced ledger nobody read, and
+  wiring it would double-count. `src/providers/usage.ts` keeps only the
+  pure per-turn pricing.
 
 ## 2. Superseded documents
 
