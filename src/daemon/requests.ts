@@ -78,6 +78,7 @@ import { hooksStatus, trustHooks, untrustHooks } from "../hooks/trust.js";
 import { pluginReports } from "../plugins/index.js";
 import { isRole, withRoleModel } from "../providers/roles.js";
 import { McpRuntime } from "./mcp-runtime.js";
+import { discoverMcpServers } from "../mcp/discover.js";
 import { approvedToolsFromEvents, mcpServersFromEvents, toolRulesFromEvents } from "../chain/gates.js";
 import type { Tool } from "../types.js";
 import { catalogSource, loadCatalog } from "../providers/live.js";
@@ -965,6 +966,31 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           })),
         );
         reply({ ok: true, connections });
+        return;
+      }
+      if (kind === "mcp_discover") {
+        // MCP servers other agents configured on this device, offered for
+        // import. Reading only: nothing is added until the owner taps Add,
+        // which goes through mcp_server_save like a hand-typed server.
+        // Env/header secrets in those files are never read into the reply.
+        const current = ctx.session;
+        const configured =
+          current === null
+            ? []
+            : mcpServersFromEvents(current.store.read(current.identity.chainId, 1, 100_000));
+        const found = await discoverMcpServers(homedir(), paths.syncedWorkspace);
+        reply({
+          ok: true,
+          servers: found.map((server) => ({
+            ...server,
+            alreadyConfigured: configured.some(
+              (entry) =>
+                entry.id === server.id ||
+                (server.url !== undefined && entry.url === server.url) ||
+                (server.command !== undefined && entry.command === server.command),
+            ),
+          })),
+        });
         return;
       }
       if (kind === "mcp_server_save") {

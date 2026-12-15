@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ChangeEvent, type ReactElement }
 
 import type { ChainClient } from "../chain.js";
 import { RateLimitCard } from "./RateLimitCard.js";
+import { McpDiscoverCard } from "./McpDiscoverCard.js";
 
 /** What the daemon says one tool is, in the per-tool screen. */
 export interface ToolState {
@@ -150,6 +151,7 @@ export function ToolsPanel({ client }: ToolsPanelProps): ReactElement {
 
       <h2 className="panel__title">MCP servers</h2>
       <p className="panel__intro">A server is chain config too: every instance dials the same list.</p>
+      <McpDiscoverCard client={client} onImported={refresh} />
       <ul className="panel__list">
         {servers.map((server) => (
           <li key={server.id} className="toolrow">

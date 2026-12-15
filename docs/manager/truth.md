@@ -217,7 +217,7 @@ Rules of this list:
 | T33 | app launches a browser for CDP | built round 4: `src/browser/launcher.ts` probes loopback 9222, else launches installed Chrome/Chromium/Edge/Brave headless with a workspace profile, reaped on daemon stop; `BROWSER_CDP_URL` overrides; fake spawn/probe tests `src/browser/launcher.test.ts` | real installed browser launch/reap unverified |
 | T35 | GUI control of another node | device allowlist read-only | later |
 | T38 | MCP resources/prompts/Apps | resources+prompts built round 4: `resources/list|read`, `prompts/list|get` in `src/mcp/client.ts` + `src/mcp/resources.ts`, surfaced as per-server tools (`mcp_<server>_list_resources` etc.) through the guard/tool-rules/deferred path; stub-server tests in `src/mcp/client.test.ts`. MCP Apps not built | real third-party MCP server unverified |
-| T39 | `mcp.json` auto-discovery | written but never parsed `src/daemon/main.ts:2185` | delete the dead path or parse it |
+| T39 | `mcp.json` auto-discovery | workspace `.mcp.json`/`.cursor/mcp.json`/`.vscode/mcp.json` are read by the round-5 scanner (`src/mcp/discover.ts`) and offered for import, never silently adopted | the old written-but-unparsed path in main.ts, if still present, is separate dead code |
 | T40 | Roan as MCP server | none | later |
 | T46 | video/music generation | `src/generate/types.ts:12`; only image registered | decide |
 | T49c | chart rendering | built round 4: hand-rolled SVG bar/line/pie in `web/src/components/Chart.tsx` from `src/charts/spec.ts`; a chart tool result renders the drawing plus table fallback and is never folded into steps; web tests `web/src/components/Chart.test.tsx` | visual check in the real app unverified |
@@ -252,7 +252,7 @@ Rules of this list:
 | S37 | crash reporting | none | later |
 | S50 | conflict semantics | test skipped `tests/integration/sync-two-nodes.test.ts` | decision (phase 5) |
 | S53 | release channels | none | later |
-| S54 | MCP auto-discovery from other agents | none; only curated list | build scanner |
+| S54 | MCP auto-discovery from other agents | built round 5: `src/mcp/discover.ts` scans Claude Desktop/Code, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Codex (TOML) + workspace `.mcp.json` family on this device; `mcp_discover` frame + Tools page card, import via ordinary `mcp_server_save`; env/headers dropped (noted, never copied); dedupe + already-configured marking; proof `src/mcp/discover.test.ts` (4), `tests/walking-mcp-discover.test.ts` | real third-party configs on Windows/macOS paths unverified; Zed nested command shape not read |
 | S55 | relay for partial mesh | direct only `src/daemon/relay.ts` | later |
 
 ### 1.4 Deliberate (excluded by the ground rules)
@@ -861,3 +861,6 @@ Every new setting is synced (rule 9); no new dependency.
 - Aux-model picker reuse: one `ModelPickField` for fallback/roles/helpers
   (was seven repeated typed-id blocks), live model suggestions, shared
   `EffortPicker`. Proof: `ModelPickField.dom.test.tsx` (3 tests).
+- MCP auto-discovery scanner: other agents' configs on this device,
+  offered in Tools, imported only on tap, secrets never copied. Proof:
+  `src/mcp/discover.test.ts` (4), `tests/walking-mcp-discover.test.ts`.
