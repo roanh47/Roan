@@ -3,12 +3,12 @@ import type { ReactElement, ReactNode } from "react";
 import { parseBlocks, parseInline } from "../markdown.js";
 import { MathSpan, MermaidDiagram } from "./Diagram.js";
 import { SequenceDiagramView } from "./SequenceDiagram.js";
-import { parseFlowchart } from "../mermaid.js";
+import { parseDiagram } from "../mermaid-state-class.js";
 import { parseSequence } from "../mermaid-sequence.js";
 import { artifactDocument, artifactKind, artifactPreviewable } from "../artifact.js";
 
 function parseFlowchartKind(source: string): boolean {
-  return parseFlowchart(source) !== null || parseSequence(source) !== null;
+  return parseDiagram(source) !== null || parseSequence(source) !== null;
 }
 
 /**

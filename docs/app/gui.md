@@ -166,5 +166,6 @@ Session tabs (one conversation at a time, by design), a versioned
 artifacts/canvas surface (an HTML/SVG block previews in place, sandboxed
 and inline-only — no network loads from a preview),
 but there is no canvas with versions or editing), and read-only share
-links. Math/LaTeX, mermaid flowcharts and configurable keybindings are
+links. Math/LaTeX, mermaid diagrams (flowchart, sequence, state, class) and
+configurable keybindings are
 built. The full open list is `docs/manager/truth.md`.
