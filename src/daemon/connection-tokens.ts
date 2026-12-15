@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /**
@@ -106,7 +106,15 @@ export async function saveConnectionSignIn(home: string, id: string, signIn: Con
   await chmod(file, 0o600).catch(() => undefined);
 }
 
+/**
+ * Forget a sign-in. Writes an explicit `null` tombstone instead of deleting
+ * the file, so the removal syncs: a peer adopting a snapshot that simply
+ * lacks the file would keep its copy (see env/preserve-secrets.ts).
+ */
 export async function removeConnectionToken(home: string, id: string): Promise<void> {
   if (!isConnectionId(id)) return;
-  await rm(tokenFile(home, id), { force: true });
+  const file = tokenFile(home, id);
+  await mkdir(tokenDir(home), { recursive: true });
+  await writeFile(file, `${JSON.stringify({ token: null })}\n`, { encoding: "utf8", mode: 0o600 });
+  await chmod(file, 0o600).catch(() => undefined);
 }

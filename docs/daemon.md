@@ -156,12 +156,15 @@ checked, and the daemon writes the `message` event itself — with
 `data.session` resolved here and the client's id reused, so the app's pending
 bubble clears on the echo instead of showing the message twice.
 
-The request kinds (`src/daemon/requests.ts`, 86 of them):
+The request kinds (`src/daemon/requests.ts` plus `connector-frames.ts`):
 
 `access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`,
 `command_remove`, `command_save`, `computer_allow`, `computer_state`,
 `computer_stop`, `connection_sign_in`, `connection_token_clear`,
 `connection_token_set`, `connections_list`, `cron_list`, `cron_save`,
+`generate_config_save`, `generate_config_status`, `generate_key_remove`,
+`generate_key_set`, `github_token_remove`, `github_token_set`,
+`github_token_status`,
 `device_grant`, `doctor`, `edit_branch`, `effort`, `export`, `fallback_model`,
 `git_commit`, `git_status`, `goal`, `goal_update`, `health`, `hooks_status`,
 `hooks_trust`, `hooks_untrust`, `import_apply`, `import_discover`,
@@ -177,8 +180,8 @@ The request kinds (`src/daemon/requests.ts`, 86 of them):
 `storage_window`, `stt_transcribe`, `sync_test`, `take_deep_link`,
 `take_shared`, `theme_set`, `todo_set`, `tool_approval_reset`, `tool_approve`,
 `tool_rate_limit`, `tool_rule`, `tools_list`, `tools_state`, `tts_speak`,
-`update_check`, `update_download`, `user_answer`, `voice_settings`,
-`workspace_list`, `workspace_read`, `workspace_write`. Anything else is
+`update_check`, `update_download`, `user_answer`, `voice_settings`, `webhook_config_save`, `webhook_config_status`,
+`webhook_secret_remove`, `webhook_secret_set`, `workspace_list`, `workspace_read`, `workspace_write`. Anything else is
 answered `{ error: "unknown request: <kind>" }`. `docs/api.md` documents the
 shapes.
 

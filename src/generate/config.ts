@@ -3,10 +3,11 @@ import { join } from "node:path";
 import type { GenerationConfig } from "./types.js";
 
 /**
- * The generation section is non-secret and lives per machine in
- * `<home>/generate.json`: which provider to use per kind, the ComfyUI url and
- * workflow, and the model. The API key is *not* read from here — it comes from
- * `secrets/`, handed in by the daemon, and never travels in the chain.
+ * The generation section lives in `<home>/generate.json`, part of the env
+ * like every other owner setting (rule 9) and set on the Integrations
+ * screen: which provider to use per kind, the ComfyUI url and workflow, and
+ * the model. An optional generation API key lives here too and syncs with
+ * it; without one, the model key the daemon hands in is the fallback.
  *
  *   { "imageBackend": "comfyui", "baseUrl": "http://127.0.0.1:8188",
  *     "workflow": { ... }, "model": "gpt-image-1" }
@@ -36,6 +37,8 @@ export async function loadGenerateConfig(home: string, apiKey?: string): Promise
 
     return {
       ...base,
+      // A generation key of its own wins over the model-key fallback.
+      ...(pick("apiKey") !== undefined ? { apiKey: pick("apiKey") } : {}),
       backend: pick("backend"),
       imageBackend: pick("imageBackend"),
       videoBackend: pick("videoBackend"),

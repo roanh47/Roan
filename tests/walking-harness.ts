@@ -47,6 +47,8 @@ export interface WalkingDaemon {
   readonly paths: RoanPaths;
   readonly store: EventStore;
   readonly frames: readonly Record<string, unknown>[];
+  /** Everything the daemon logged, for secret-absence assertions. */
+  readonly logs: readonly string[];
   /** The control server's port, for the HTTP routes beside the socket. */
   readonly port: number;
   /** Every chain event, oldest first. */
@@ -243,6 +245,7 @@ export async function startWalkingDaemon(
   let requests = 0;
   const daemon: WalkingDaemon = {
     stub,
+    logs,
     paths,
     store,
     frames,
