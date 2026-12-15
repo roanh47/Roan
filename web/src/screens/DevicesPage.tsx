@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import type { ChainSnapshot, ChainClient } from "../chain.js";
 import { InviteBlock } from "../components/InviteBlock.js";
+import { noPeersHint } from "../onboarding.js";
 
 /** The chain's members and the invite, out of the chat drawer. */
 export function DevicesPage({
@@ -19,6 +20,11 @@ export function DevicesPage({
         <h2 className="panel__title">Sync</h2>
       </header>
       <p className="panel__sub">Every device runs its own Roan; the chain keeps them equal.</p>
+      {noPeersHint(snapshot.nodes.length, snapshot.peers.length) !== null ? (
+        <p className="panel__hint" role="status">
+          {noPeersHint(snapshot.nodes.length, snapshot.peers.length)}
+        </p>
+      ) : null}
       <ul className="panel__list">
         <li className="panel__item">
           <span className="panel__path">Chain</span>

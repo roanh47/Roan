@@ -124,3 +124,12 @@ end to end.
 - **Device proof.** Joining is walked by tests (two daemons, chaos sync) and
   emulator evidence; a real phone joining a real chain over a real tailnet
   is unproven.
+
+First-run recovery (round 5 batch B): the onboarding screen gates create/join
+on a live daemon, shows the recovery beside a refused join, and names the
+laptop-plus-phone network reality (same Wi-Fi or Tailscale; school networks
+often block device-to-device traffic; no server). After create/join the
+setup guide ticks model → second device → first message from synced state.
+Browser pairing redemption times out after 10 seconds with that guidance,
+pairing failures stay on screen until dismissed, and the Sync page says
+plainly when no peer is reachable yet.

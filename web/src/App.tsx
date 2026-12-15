@@ -25,7 +25,7 @@ import { setupGuideVisible, type SetupFacts } from "./onboarding.js";
 import { SettingsView } from "./screens/SettingsView.js";
 import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
-import { pairingCodeFromLocation, redeemPairingCode, stripPairingCode } from "./pairing.js";
+import { pairingCodeFromLocation, pairingRecoveryHint, redeemPairingCode, stripPairingCode } from "./pairing.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
 import { pendingApprovalsBySession, planModeFor, sentPrompts, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
@@ -150,6 +150,13 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   // control credential, then reconnects with it. The code leaves the
   // address first, so a refresh never replays a spent code.
   const [paired, setPaired] = useState(false);
+  // A pairing failure stays until dismissed: it is the one notice a
+  // first-run user must be able to re-read while fixing the other device.
+  const [pairError, setPairError] = useState<string | null>(null);
+  const failPairing = (error: unknown): void => {
+    const message = error instanceof Error ? error.message : "pairing failed";
+    setPairError(`Pairing failed: ${message} ${pairingRecoveryHint(message)}`);
+  };
   useEffect(() => {
     const code = pairingCodeFromLocation(window.location.search);
     if (code === null) return;
@@ -159,11 +166,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         rememberControlToken(token);
         client.setControlToken(token);
         setPaired(true);
+        setPairError(null);
         setNotice("Paired with this device.");
       })
-      .catch((error: unknown) =>
-        setNotice(error instanceof Error ? error.message : "pairing failed"),
-      );
+      .catch(failPairing);
   }, [client]);
 
   async function pairWithCode(code: string): Promise<void> {
@@ -172,9 +178,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       rememberControlToken(token);
       client.setControlToken(token);
       setPaired(true);
+      setPairError(null);
       setNotice("Paired with this device.");
     } catch (error: unknown) {
-      setNotice(error instanceof Error ? error.message : "pairing failed");
+      failPairing(error);
     }
   }
 
@@ -607,7 +614,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return (
       <OnboardingScreen
         snapshot={snapshot}
-        notice={notice}
+        notice={pairError ?? notice}
         joinCode={joinCode}
         onJoinCodeChange={setJoinCode}
         onCreate={createChain}
@@ -784,7 +791,14 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       />
 
       <footer className={view === "chat" ? "dock" : "dock dock--hidden"}>
-        {notice !== null ? (
+        {pairError !== null ? (
+          <div className="appnotice appnotice--error" role="alert">
+            <span>{pairError}</span>
+            <button type="button" aria-label="Dismiss" onClick={() => setPairError(null)}>
+              ×
+            </button>
+          </div>
+        ) : notice !== null ? (
           <div className="appnotice" role="status">
             <span>{notice}</span>
             <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>

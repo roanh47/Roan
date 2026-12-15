@@ -124,8 +124,10 @@ export function PairingCard({ client }: { client: ChainClient }): ReactElement {
             </>
           ) : (
             <p className="panel__sub">
-              This device has no tailnet address to link to; type the code into the pairing box
-              on the other browser instead.
+              This device has no tailnet address to link to, so there is no link to open. Put
+              both devices on the same Wi-Fi or sign both in to Tailscale, then make a fresh
+              code — or type this code into the pairing box on the other browser if it already
+              reached this device. School networks often block device-to-device traffic.
             </p>
           )}
           <button type="button" className="panel__secondary" onClick={() => void cancel()}>
