@@ -59,6 +59,39 @@ export function unparseableSchedule(jobs: readonly CronJob[]): CronJob[] {
   return jobs.filter((job) => typeof job.schedule === "string" && parseSchedule(job.schedule) === null);
 }
 
+/**
+ * Why a job list from the app cannot be saved, or null when it can. Saving
+ * used to accept anything and `loadCron` then silently dropped the broken
+ * rows, so a schedule could vanish between the screen and the file with no
+ * word to the owner. The save path now refuses what the load path would drop.
+ */
+export function cronJobsProblem(jobs: unknown): string | null {
+  if (!Array.isArray(jobs)) return "jobs must be a list";
+  for (const job of jobs as unknown[]) {
+    if (typeof job !== "object" || job === null) return "every job must be an object";
+    const row = job as Record<string, unknown>;
+    if (typeof row["id"] !== "string" || row["id"].trim().length === 0) return "every job needs an id";
+    if (typeof row["title"] !== "string" || row["title"].trim().length === 0) {
+      return `job "${String(row["id"])}" needs a title`;
+    }
+    if (typeof row["prompt"] !== "string" || row["prompt"].trim().length === 0) {
+      return `job "${String(row["id"])}" needs a prompt`;
+    }
+    const schedule = typeof row["schedule"] === "string" ? row["schedule"] : undefined;
+    const every = typeof row["every"] === "string" ? row["every"] : undefined;
+    if (schedule === undefined && every === undefined) {
+      return `job "${String(row["id"])}" needs a schedule`;
+    }
+    if (schedule !== undefined && parseSchedule(schedule) === null) {
+      return `job "${String(row["id"])}" has a schedule nobody can read: "${schedule}"`;
+    }
+    if (schedule === undefined && every !== undefined && parseInterval(every) === null) {
+      return `job "${String(row["id"])}" has an interval nobody can read: "${every}"`;
+    }
+  }
+  return null;
+}
+
 export async function loadCron(home: string): Promise<CronJob[]> {
   try {
     const raw = await fs.readFile(join(home, "cron.json"), "utf8");

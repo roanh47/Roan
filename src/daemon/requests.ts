@@ -3,7 +3,7 @@ import { EventStore } from "../chain/store.js";
 import type { ChainResponse } from "./control-protocol.js";
 import { decodeJoinCode } from "./control-protocol.js";
 import { PORT, type DaemonContext } from "./context.js";
-import { loadCron } from "../cron/jobs.js";
+import { cronJobsProblem, loadCron } from "../cron/jobs.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
@@ -412,7 +412,12 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         return;
       }
       if (kind === "cron_save") {
-        const jobs = Array.isArray(data["jobs"]) ? data["jobs"] : [];
+        const problem = cronJobsProblem(data["jobs"]);
+        if (problem !== null) {
+          reply({ ok: false, error: problem });
+          return;
+        }
+        const jobs = data["jobs"] as unknown[];
         await writeFileAsync(join(paths.home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
         if (ctx.session !== null) {
           const current = ctx.session;
