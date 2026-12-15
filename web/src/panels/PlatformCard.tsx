@@ -102,7 +102,7 @@ export function PlatformCard({ client }: { client: ChainClient }): ReactElement 
         {settings?.autostart ? "Do not start at login" : "Start at login"}
       </button>
       <p className="panel__sub">Both apply to all your devices, like every setting.</p>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

@@ -693,7 +693,10 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       <CommandPalette actions={paletteActions} onRun={runPalette} chord={resolveKeybindings(snapshot.keybindings).palette} />
       <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} keybindings={snapshot.keybindings} />
 
-      <main className={view === "chat" ? "conversation" : "conversation conversation--panel"} aria-label="Conversation">
+      <main
+        className={view === "chat" ? "conversation" : "conversation conversation--panel"}
+        aria-label={view === "chat" ? "Conversation" : pageTitle}
+      >
         {view === "chat" && setupGuideVisible(setupFacts) ? (
           <SetupGuide
             facts={setupFacts}

@@ -72,9 +72,9 @@ export function TitleBar({
       >
         ☰
       </button>
-      <span className="titlebar__title" data-tauri-drag-region>
+      <h1 className="titlebar__title" data-tauri-drag-region>
         {pageTitle}
-      </span>
+      </h1>
       <button
         type="button"
         className={

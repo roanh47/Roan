@@ -113,7 +113,7 @@ export function ToolsPanel({ client }: ToolsPanelProps): ReactElement {
       <p className="panel__intro">
         Rules live in the chain: a tool turned off here stays off everywhere, and an approved tool stops asking.
       </p>
-      {note !== null ? <p className="panel__note">{note}</p> : null}
+      {note !== null ? <p className="panel__note" role="status">{note}</p> : null}
       <button type="button" className="panel__refresh" onClick={refresh}>
         Refresh
       </button>
@@ -126,18 +126,19 @@ export function ToolsPanel({ client }: ToolsPanelProps): ReactElement {
               <input
                 type="checkbox"
                 checked={tool.enabled}
+                aria-label={`${tool.name} on`}
                 onChange={() => setRule(tool.name, { enabled: !tool.enabled })}
               />
               on
             </label>
             <label className="toolrow__toggle">
-              <input type="checkbox" checked={tool.ask} onChange={() => setRule(tool.name, { ask: !tool.ask })} />
+              <input type="checkbox" checked={tool.ask} aria-label={`Ask first before ${tool.name}`} onChange={() => setRule(tool.name, { ask: !tool.ask })} />
               ask first
             </label>
             {tool.approved ? (
               <span className="toolrow__approved">
                 approved
-                <button type="button" onClick={() => resetApproval(tool.name)}>
+                <button type="button" aria-label={`Reset approval for ${tool.name}`} onClick={() => resetApproval(tool.name)}>
                   reset
                 </button>
               </span>
@@ -161,10 +162,10 @@ export function ToolsPanel({ client }: ToolsPanelProps): ReactElement {
               {server.enabled ? (server.live ? " · live" : " · unreachable") : " · off"}
             </span>
             <label className="toolrow__toggle">
-              <input type="checkbox" checked={server.enabled} onChange={() => toggleServer(server)} />
+              <input type="checkbox" checked={server.enabled} aria-label={`${server.label} on`} onChange={() => toggleServer(server)} />
               on
             </label>
-            <button type="button" className="toolrow__remove" onClick={() => removeServer(server)}>
+            <button type="button" className="toolrow__remove" aria-label={`Remove MCP server ${server.label}`} onClick={() => removeServer(server)}>
               remove
             </button>
           </li>

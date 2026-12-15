@@ -287,6 +287,8 @@ export function Composer({
   const prefix = disabled || offline ? null : slashPrefix(value);
   const offered = prefix !== null && dismissed !== value ? filterCommands(commands, prefix) : [];
   const slashOpen = prefix !== null && offered.length > 0;
+  const slashActive =
+    slashOpen && prefix !== null ? highlightedCommand(commands, prefix, highlight) : null;
   // Typing `@` offers the workspace files; picking one finishes the mention
   // the daemon will expand into that file's content.
   const partial = disabled || offline || client === undefined ? null : mentionPartial(value);
@@ -590,7 +592,7 @@ export function Composer({
         <div
           className="composer__slash"
           style={{ position: "absolute", left: 0, right: 0, bottom: "calc(100% + 8px)", zIndex: 2 }}
-          role="menu"
+          role="group"
           aria-label="Workspace files"
         >
           {offeredFiles.map((file) => (
@@ -654,7 +656,7 @@ export function Composer({
       ) : null}
 
       {menuOpen ? (
-        <div className="composer__menu" role="menu">
+        <div className="composer__menu" role="group" aria-label="Add to the message">
           {client !== undefined && files !== null ? (
             <div className="composer__files">
               <span className="composer__menulabel">Workspace files</span>
@@ -684,7 +686,8 @@ export function Composer({
         accept={ATTACH_ACCEPT}
         multiple
         className="sr-only"
-        aria-label="Pick photos or text files to attach"
+        tabIndex={-1}
+        aria-hidden="true"
         onChange={attachPicked}
       />
 
@@ -692,7 +695,7 @@ export function Composer({
         <div className="composer__tray">
           {images.map((entry, index) => (
             <span className="composer__photo" key={`image-${String(index)}`}>
-              <img src={`data:${entry.mime};base64,${entry.data}`} alt="" />
+              <img src={`data:${entry.mime};base64,${entry.data}`} alt={`Attached photo ${String(index + 1)}`} />
               <button
                 type="button"
                 aria-label={`Remove photo ${String(index + 1)}`}
@@ -743,6 +746,8 @@ export function Composer({
         disabled={disabled}
         placeholder={placeholder}
         aria-describedby="turn-status"
+        aria-controls={slashOpen ? "slashmenu-list" : undefined}
+        aria-activedescendant={slashActive === null ? undefined : `slashmenu-option-${slashActive.name}`}
         enterKeyHint="send"
         autoComplete="off"
         autoCorrect="on"

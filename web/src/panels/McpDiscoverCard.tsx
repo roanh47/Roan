@@ -81,7 +81,7 @@ export function McpDiscoverCard({
       <button type="button" className="panel__secondary" disabled={busy} onClick={scan}>
         {busy ? "Looking…" : "Find MCP servers on this device"}
       </button>
-      {note !== null ? <p className="panel__note">{note}</p> : null}
+      {note !== null ? <p className="panel__note" role="status">{note}</p> : null}
       {found !== null && found.length === 0 ? (
         <p className="panel__sub" role="status">
           No MCP servers found in other agents' configs on this device.

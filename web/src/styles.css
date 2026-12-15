@@ -313,6 +313,7 @@ pre {
 }
 
 .titlebar__title {
+  margin: 0;
   flex: 1;
   min-width: 0;
   overflow: hidden;

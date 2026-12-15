@@ -74,7 +74,7 @@ export function GithubTokenCard({ client }: { client: ChainClient }): ReactEleme
             ? " A token is set and synced to every device."
             : " No token is set yet."}
       </span>
-      {problem !== null ? <span className="panel__status">{problem}</span> : null}
+      {problem !== null ? <span className="panel__status" role="status">{problem}</span> : null}
       {status !== null ? (
         <span className="panel__status" role="status">
           {status}

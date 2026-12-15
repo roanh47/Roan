@@ -130,7 +130,7 @@ export function ModelRolesPanel({ client }: { client: ChainClient }): ReactEleme
       <header className="panel__head">
         <h2 className="panel__title">Model roles</h2>
       </header>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       <div className="panel__form">
         <span className="panel__sub">Thinking effort</span>

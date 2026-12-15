@@ -214,12 +214,14 @@ export function WorkspacePanelView({
 
       <input
         className="panel__input"
+        type="search"
+        aria-label="Search files"
         placeholder="Search files"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
 
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       <div className="panel__split">
         <ul className="panel__list">

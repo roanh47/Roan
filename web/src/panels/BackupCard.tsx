@@ -160,7 +160,7 @@ export function BackupCard({ client }: { client: ChainClient }): ReactElement {
         A bundle holds the whole chain and the config, including the model key — treat the backups
         folder as a secret. Restore one from the Restore card below.
       </p>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

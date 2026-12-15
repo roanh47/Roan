@@ -44,6 +44,7 @@ export function CheckpointsPanel({ client, onRewind }: Props): ReactElement {
       <div className="panel__form">
         <input
           className="panel__input"
+          aria-label="Checkpoint name (optional)"
           placeholder="Name this point (optional)"
           value={label}
           onChange={(event) => setLabel(event.target.value)}
@@ -62,7 +63,7 @@ export function CheckpointsPanel({ client, onRewind }: Props): ReactElement {
         </button>
       </div>
 
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       <ul className="panel__list">
         {points.length === 0 ? <li className="panel__empty">No checkpoints yet.</li> : null}

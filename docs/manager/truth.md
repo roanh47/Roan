@@ -1003,3 +1003,17 @@ remain unverified throughout.
   theme backgrounds. Proof: `web/src/contrast.test.ts` computes every
   text/surface pair, accent family and chart colour from the shipped
   stylesheet and refuses hardcoded surface colours outside tokens.
+- Names, roles, live regions: placeholder-only inputs (providers,
+  schedules, goals, checkpoints, workspace search) gained real labels;
+  repeated list buttons (Remove/Edit/Stop/Delete/Use/on/ask-first across
+  skills, commands, connections, jobs, minis, tools, memory, schedules,
+  appearance) name their row; the schedule on/off and provider rows
+  report `aria-pressed`/`aria-expanded`. Every dynamic panel status/note
+  line is now `role="status"` (32 lines were silent). Composer menus
+  claimed `role="menu"` with plain buttons inside — now labelled groups;
+  slash options are no longer Tab stops and the field announces the
+  highlighted one via `aria-activedescendant`; the hidden file picker
+  left the tab order; attached photos have alt text. The title bar title
+  is the page `h1` (panels were orphan `h2`s) and `<main>` names the
+  settings page instead of always "Conversation". Proof:
+  `web/src/components/a11y.dom.test.tsx`.

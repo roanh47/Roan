@@ -90,7 +90,7 @@ export function VoicePanel({
         {support.recognition ? "available" : "not available here"}, microphone recording{" "}
         {support.recording ? "available" : "not available here"}.
       </p>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
       <div className="panel__form">
         <label className="toolrow__toggle">
           <input

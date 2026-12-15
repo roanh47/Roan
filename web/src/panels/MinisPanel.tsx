@@ -59,7 +59,7 @@ export function MinisPanel({ client }: { client: ChainClient }): ReactElement {
       <p className="panel__sub">
         Roan hands a task to itself in a separate context and gets a summary back. Up to four can work at once.
       </p>
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
       <ul className="panel__list">
         {newestFirst.map((mini) => (
           <li key={mini.id} className="panel__item">
@@ -87,7 +87,7 @@ export function MinisPanel({ client }: { client: ChainClient }): ReactElement {
             ) : null}
             {mini.status === "working" ? (
               <span>
-                <button type="button" className="panel__secondary" onClick={() => load("mini_stop", { id: mini.id })}>
+                <button type="button" className="panel__secondary" aria-label={`Stop Mini Roan ${String(mini.id)}`} onClick={() => load("mini_stop", { id: mini.id })}>
                   Stop
                 </button>
               </span>

@@ -267,7 +267,7 @@ export function FileExplorer({
 
   return (
     <div className="explorer">
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
 
       {nodes.length === 0 ? <p className="explorer__empty">No nodes in this chain yet.</p> : null}
 

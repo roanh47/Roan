@@ -87,7 +87,7 @@ export function PermissionModeCard({
           </button>
         ))}
       </div>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

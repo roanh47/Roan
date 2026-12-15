@@ -111,6 +111,8 @@ export function SchedulesPanel({ client }: Props): ReactElement {
               <button
                 type="button"
                 className="rail__button"
+                aria-pressed={job.enabled !== false}
+                aria-label={`${job.title} schedule`}
                 onClick={() =>
                   void save(jobs.map((entry) => (entry.id === job.id ? { ...entry, enabled: !entry.enabled } : entry)))
                 }
@@ -120,6 +122,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
               <button
                 type="button"
                 className="rail__button"
+                aria-label={`Delete schedule ${job.title}`}
                 onClick={() => void save(jobs.filter((entry) => entry.id !== job.id))}
               >
                 Delete
@@ -130,9 +133,10 @@ export function SchedulesPanel({ client }: Props): ReactElement {
       </ul>
 
       <div className="panel__form">
-        <input className="panel__input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+        <input className="panel__input" aria-label="Schedule title" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
         <input
           className="panel__input"
+          aria-label="What should he do?"
           placeholder="What should he do? (e.g. summarise my inbox)"
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -154,7 +158,7 @@ export function SchedulesPanel({ client }: Props): ReactElement {
         </button>
       </div>
 
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
     </section>
   );
 }

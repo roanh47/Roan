@@ -76,6 +76,7 @@ export function GoalsPanel({ goals, onClose, onCreate }: Props): ReactElement {
       <div className="panel__form">
         <input
           className="panel__input"
+          aria-label="New standing order"
           placeholder="A standing order (e.g. keep the chain append-only)"
           value={text}
           onChange={(event) => setText(event.target.value)}

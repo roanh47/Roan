@@ -61,7 +61,7 @@ export function WebAccessCard({ client }: { client: ChainClient }): ReactElement
         {open ? "Close it" : "Open it to my tailnet"}
       </button>
       <p className="panel__sub">This applies to all your devices, like every setting.</p>
-      {note !== null ? <p className="panel__status">{note}</p> : null}
+      {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
     </section>
   );
 }

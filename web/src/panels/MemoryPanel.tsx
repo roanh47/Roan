@@ -62,7 +62,7 @@ function MemoryList({ client, target }: { client: ChainClient; target: Target })
           {String(budget.used)} of {String(budget.limit)} characters used
         </span>
       ) : null}
-      {status !== null ? <p className="panel__status">{status}</p> : null}
+      {status !== null ? <p className="panel__status" role="status">{status}</p> : null}
       <ul className="panel__list">
         {(entries ?? []).map((entry) => (
           <li key={entry.index} className="panel__item">
@@ -100,6 +100,7 @@ function MemoryList({ client, target }: { client: ChainClient; target: Target })
                   <button
                     type="button"
                     className="panel__secondary"
+                    aria-label={`Edit memory: ${entry.text.slice(0, 60)}`}
                     onClick={() => setEditing({ index: entry.index, text: entry.text })}
                   >
                     Edit
@@ -107,6 +108,7 @@ function MemoryList({ client, target }: { client: ChainClient; target: Target })
                   <button
                     type="button"
                     className="panel__secondary"
+                    aria-label={`Forget memory: ${entry.text.slice(0, 60)}`}
                     onClick={() => send("memory_edit", { action: "remove", index: entry.index })}
                   >
                     Forget
