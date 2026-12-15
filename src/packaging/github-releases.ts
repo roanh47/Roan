@@ -9,7 +9,10 @@
  * self-update stops:
  *
  * - Linux: the AppImage is a single file, so a verified download can replace the
- *   running file in place (when that file is writable).
+ *   running file in place (when that file is writable). deb/rpm installs get
+ *   their own package back (the signed updater feed carries them too); an Arch
+ *   pacman/AUR install gets the PKGBUILD tarball, because the Tauri updater
+ *   cannot install that format — makepkg does.
  * - Windows / macOS: the download is an installer image, which the OS expects a
  *   user to open. This module hands over the file; it does not run installers.
  * - Android: an APK cannot replace the app that is running. The download is
@@ -66,6 +69,38 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 /** An `AppImage` file name, as the Linux bundler writes it. */
 const APPIMAGE_SUFFIX = /\.appimage$/i;
 
+/** How this Linux build was installed; decides which asset updates it. */
+export type LinuxPackage = "appimage" | "deb" | "rpm" | "pacman";
+
+export function isLinuxPackage(value: unknown): value is LinuxPackage {
+  return value === "appimage" || value === "deb" || value === "rpm" || value === "pacman";
+}
+
+/**
+ * Which Linux package format is running, from what the process can see:
+ * an explicit override, the AppImage runtime's own environment, then the
+ * distro family in /etc/os-release. Unknown means AppImage, the portable
+ * default every older install used.
+ */
+export function detectLinuxPackage(input: {
+  readonly override?: string;
+  readonly appImageEnv?: string;
+  readonly executablePath?: string;
+  readonly osRelease?: string;
+}): LinuxPackage {
+  if (isLinuxPackage(input.override)) return input.override;
+  if ((input.appImageEnv ?? "") !== "" || APPIMAGE_SUFFIX.test(input.executablePath ?? "")) {
+    return "appimage";
+  }
+  const ids = /^(?:ID|ID_LIKE)="?([^"\n]+)"?$/gm;
+  const families = [...(input.osRelease ?? "").matchAll(ids)]
+    .flatMap((match) => (match[1] ?? "").toLowerCase().split(/\s+/));
+  if (families.some((id) => ["arch", "manjaro", "endeavouros", "garuda"].includes(id))) return "pacman";
+  if (families.some((id) => ["fedora", "rhel", "centos", "rocky", "almalinux", "suse", "opensuse", "opensuse-tumbleweed", "opensuse-leap"].includes(id))) return "rpm";
+  if (families.some((id) => ["debian", "ubuntu", "linuxmint", "pop", "elementary", "raspbian"].includes(id))) return "deb";
+  return "appimage";
+}
+
 /** One asset of a release, reduced to what an updater may use. */
 export interface GithubReleaseAsset {
   /** File name exactly as published, e.g. `Roan-0.1.0-x86_64.AppImage`. */
@@ -106,6 +141,8 @@ export interface GithubCheckOptions {
   readonly platform: string;
   /** `process.arch`: `x64`, `arm64`, `ia32`, `arm`. */
   readonly arch: string;
+  /** Linux install format; defaults to the portable AppImage. */
+  readonly linuxPackage?: LinuxPackage;
   /** Injected in tests; defaults to the runtime's global `fetch`. */
   readonly fetchImpl?: typeof fetch;
   /** Milliseconds before the request is abandoned. Defaults to 10 s. */
@@ -238,14 +275,19 @@ export function androidAbiOf(name: string): string | null {
  * 3 = an asset that names this architecture, 2 = an explicitly universal
  * asset, 1 = an asset that names no architecture at all.
  */
-function scoreFor(platform: string, arch: string, name: string): number | null {
+function scoreFor(platform: string, arch: string, name: string, linuxPackage: LinuxPackage = "appimage"): number | null {
   const arm64 = ARM64_MARKER.test(name);
   const x64 = X64_MARKER.test(name);
   const universal = UNIVERSAL_MARKER.test(name);
 
   switch (platform) {
     case "linux": {
-      if (!APPIMAGE_SUFFIX.test(name)) return null;
+      const suffix =
+        linuxPackage === "deb" ? /\.deb$/i
+        : linuxPackage === "rpm" ? /\.rpm$/i
+        : linuxPackage === "pacman" ? /-pacman\.tar\.gz$/i
+        : APPIMAGE_SUFFIX;
+      if (!suffix.test(name)) return null;
       if (arch === "arm64") {
         if (arm64) return 3;
         if (x64) return null;
@@ -313,12 +355,13 @@ export function pickAsset(
   assets: readonly GithubReleaseAsset[],
   platform: string,
   arch: string,
+  linuxPackage: LinuxPackage = "appimage",
 ): GithubReleaseAsset | null {
   let best: GithubReleaseAsset | null = null;
   let bestScore = 0;
 
   for (const asset of assets) {
-    const score = scoreFor(platform, arch, asset.name);
+    const score = scoreFor(platform, arch, asset.name, linuxPackage);
     if (score === null) continue;
     if (best === null || score > bestScore) {
       best = asset;
@@ -363,6 +406,7 @@ function interpret(
   currentVersion: string,
   platform: string,
   arch: string,
+  linuxPackage: LinuxPackage = "appimage",
 ): GithubCheckResult {
   const record = asRecord(payload);
   if (record === null) {
@@ -396,7 +440,7 @@ function interpret(
   }
 
   const assets = assetsOf(record);
-  const asset = pickAsset(assets, platform, arch);
+  const asset = pickAsset(assets, platform, arch, linuxPackage);
   if (asset === null) {
     const names = assets.map((entry) => entry.name).join(", ");
     throw new ReleaseInvalid(
@@ -475,7 +519,7 @@ export async function checkGithubRelease(
   }
 
   try {
-    return interpret(payload, options.currentVersion, options.platform, options.arch);
+    return interpret(payload, options.currentVersion, options.platform, options.arch, options.linuxPackage);
   } catch (error) {
     if (error instanceof ReleaseInvalid) return { kind: "invalid", reason: error.message };
     return { kind: "invalid", reason: reasonOf(error) };
@@ -492,6 +536,8 @@ export interface LocalTarget {
   readonly executablePath?: string;
   /** True when the running executable (and its directory) can be replaced. */
   readonly executableWritable?: boolean;
+  /** Linux install format; defaults to the portable AppImage. */
+  readonly linuxPackage?: LinuxPackage;
 }
 
 /** What the app should do next; `notes` is user-facing and never a slogan. */
@@ -504,7 +550,7 @@ export interface UpdatePlan {
 
 /** True when this target swaps its own file instead of running an installer. */
 function isAppImageTarget(target: LocalTarget): boolean {
-  return target.platform === "linux";
+  return target.platform === "linux" && (target.linuxPackage ?? "appimage") === "appimage";
 }
 
 /**
@@ -581,6 +627,21 @@ export function planGithubUpdate(result: GithubCheckResult, target: LocalTarget)
         verified,
         "The AppImage carries no GPG signature: a matching digest proves GitHub served these bytes, not that they were built from this repository.",
       ],
+    };
+  }
+
+  if (target.platform === "linux") {
+    const format = target.linuxPackage ?? "appimage";
+    const install =
+      format === "deb"
+        ? "Install it with `sudo apt install ./<file>` (or `dpkg -i`); the package manager replaces the installed version. The signed updater feed carries the .deb too, so the in-app updater can do this with a password prompt."
+        : format === "rpm"
+          ? "Install it with `sudo dnf install ./<file>` (or `rpm -U`); the package manager replaces the installed version. The signed updater feed carries the .rpm too, so the in-app updater can do this with a password prompt."
+          : "This is the Arch PKGBUILD/.SRCINFO tarball (the AUR package source), not a .pkg.tar.zst: extract it and run `makepkg -si`, or update through your AUR helper once roan-bin is published there. The Tauri updater cannot install this format, so this download is the update path.";
+    return {
+      action: "manual",
+      url: asset.url,
+      notes: [`Roan ${latest} is available: ${asset.name}${size}.`, install, verified],
     };
   }
 

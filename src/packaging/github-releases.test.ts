@@ -9,6 +9,7 @@ import {
   GITHUB_API_BASE,
   assetFileName,
   checkGithubRelease,
+  detectLinuxPackage,
   downloadAndVerify,
   pickAsset,
   planGithubUpdate,
@@ -709,5 +710,42 @@ describe("stripTagPrefix", () => {
     assert.equal(stripTagPrefix("v0.1.1"), "0.1.1");
     assert.equal(stripTagPrefix("V0.1.1"), "0.1.1");
     assert.equal(stripTagPrefix("0.1.1"), "0.1.1");
+  });
+});
+
+describe("linux package formats", () => {
+  const assets = [
+    ASSET("Roan-0.1.1-x86_64.AppImage"),
+    ASSET("Roan-0.1.1-x86_64.deb"),
+    ASSET("Roan-0.1.1-x86_64.rpm"),
+    ASSET("Roan-0.1.1-x86_64-pacman.tar.gz"),
+  ];
+  it("picks the asset matching the installed format", () => {
+    assert.equal(pickAsset(assets, "linux", "x64")?.name, "Roan-0.1.1-x86_64.AppImage");
+    assert.equal(pickAsset(assets, "linux", "x64", "deb")?.name, "Roan-0.1.1-x86_64.deb");
+    assert.equal(pickAsset(assets, "linux", "x64", "rpm")?.name, "Roan-0.1.1-x86_64.rpm");
+    assert.equal(pickAsset(assets, "linux", "x64", "pacman")?.name, "Roan-0.1.1-x86_64-pacman.tar.gz");
+  });
+  it("detects the format from override, AppImage env, and os-release", () => {
+    assert.equal(detectLinuxPackage({ override: "rpm", osRelease: 'ID=arch\n' }), "rpm");
+    assert.equal(detectLinuxPackage({ appImageEnv: "/home/u/Roan.AppImage", osRelease: 'ID=arch\n' }), "appimage");
+    assert.equal(detectLinuxPackage({ osRelease: 'ID=arch\nID_LIKE=arch\n' }), "pacman");
+    assert.equal(detectLinuxPackage({ osRelease: 'ID=fedora\n' }), "rpm");
+    assert.equal(detectLinuxPackage({ osRelease: 'ID=ubuntu\nID_LIKE=debian\n' }), "deb");
+    assert.equal(detectLinuxPackage({}), "appimage");
+  });
+  it("plans deb/rpm/pacman as manual package installs, honestly", () => {
+    for (const [format, name, needle] of [
+      ["deb", "Roan-0.1.1-x86_64.deb", /apt install/],
+      ["rpm", "Roan-0.1.1-x86_64.rpm", /dnf install/],
+      ["pacman", "Roan-0.1.1-x86_64-pacman.tar.gz", /makepkg -si/],
+    ] as const) {
+      const plan = planGithubUpdate(
+        { kind: "update", current: "0.1.0", latest: "0.1.1", notes: "", asset: ASSET(name) },
+        { platform: "linux", arch: "x64", linuxPackage: format },
+      );
+      assert.equal(plan.action, "manual");
+      assert.match(plan.notes.join("\n"), needle);
+    }
   });
 });

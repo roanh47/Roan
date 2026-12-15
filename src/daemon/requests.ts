@@ -59,6 +59,8 @@ import { renderConversationHtml } from "../chain/export-html.js";
 import { VERSION } from "../version.js";
 import { setFullDiskAccess } from "../tools.js";
 import { checkGithubAndPrepareUpdate } from "../packaging/update-flow.js";
+import { detectLinuxPackage } from "../packaging/github-releases.js";
+import { readFileSync } from "node:fs";
 import { exportChain } from "../chain/export.js";
 import { inboundWebhookStatus, removeInboundSecret, setInboundSecret } from "../webhooks/config.js";
 import { restoreChainBackup } from "./restore.js";
@@ -479,10 +481,26 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         // Every platform asks its own release, and the answer is whatever the
         // release really says: no update, an update, or why it could not tell.
         const target = process.env["ROAN_PLATFORM"] ?? process.platform;
+        const linuxPackage =
+          target === "linux"
+            ? detectLinuxPackage({
+                override: process.env["ROAN_LINUX_PACKAGE"],
+                appImageEnv: process.env["APPIMAGE"],
+                executablePath: process.execPath,
+                osRelease: (() => {
+                  try {
+                    return readFileSync("/etc/os-release", "utf8");
+                  } catch {
+                    return "";
+                  }
+                })(),
+              })
+            : undefined;
         const result = await checkGithubAndPrepareUpdate({
           currentVersion: VERSION,
           platform: target,
           arch: process.arch,
+          ...(linuxPackage === undefined ? {} : { linuxPackage }),
           ...(kind === "update_download" ? { dir: join(paths.home, "updates") } : { download: false }),
         });
         reply({ check: result.check, plan: result.plan, download: result.download });
@@ -2472,7 +2490,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         } = {};
         if (data["theme"] !== undefined) {
           if (!isThemeSetting(data["theme"])) {
-            reply({ ok: false, error: "theme must be dark, light or system" });
+            reply({ ok: false, error: "theme must be a Catppuccin flavour (latte, frappe, macchiato or mocha)" });
             return;
           }
           patch.theme = data["theme"];
@@ -2486,7 +2504,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         }
         if (data["accent"] !== undefined) {
           if (!isAccentSetting(data["accent"])) {
-            reply({ ok: false, error: "accent must be green, blue, purple, orange or rose" });
+            reply({ ok: false, error: "accent must be a Catppuccin accent (rosewater, flamingo, pink, mauve, red, maroon, peach, yellow, green, teal, sky, sapphire, blue or lavender)" });
             return;
           }
           patch.accent = data["accent"];

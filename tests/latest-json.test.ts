@@ -10,9 +10,15 @@ describe("make-latest-json", () => {
   it("names the updater asset per Tauri platform", () => {
     assert.deepEqual(updaterAssets("0.2.0"), {
       "windows-x86_64": "Roan-0.2.0-x64.msi",
+      "windows-x86_64-msi": "Roan-0.2.0-x64.msi",
       "darwin-aarch64": "Roan-0.2.0-arm64.app.tar.gz",
       "linux-x86_64": "Roan-0.2.0-x86_64.AppImage",
+      "linux-x86_64-appimage": "Roan-0.2.0-x86_64.AppImage",
+      "linux-x86_64-deb": "Roan-0.2.0-x86_64.deb",
+      "linux-x86_64-rpm": "Roan-0.2.0-x86_64.rpm",
     });
+    // No pacman/AUR, APK or dmg entry: the updater cannot install those.
+    assert.equal(Object.keys(updaterAssets("0.2.0")).some((k) => /pacman|android/.test(k)), false);
   });
 
   it("builds the Tauri feed from signed artifacts and skips the rest", () => {
@@ -34,13 +40,13 @@ describe("make-latest-json", () => {
     assert.equal(feed.version, "0.2.0");
     assert.equal(feed.notes, "Notes.");
     assert.equal(feed.pub_date, "2026-12-15T00:00:00Z");
-    assert.deepEqual(Object.keys(feed.platforms), ["windows-x86_64"]);
+    assert.deepEqual(Object.keys(feed.platforms), ["windows-x86_64", "windows-x86_64-msi"]);
     assert.equal(feed.platforms["windows-x86_64"].signature, "c2lnbmF0dXJl");
     assert.equal(
       feed.platforms["windows-x86_64"].url,
       "https://github.com/roanh47/Roan/releases/download/v0.2.0/Roan-0.2.0-x64.msi",
     );
-    assert.equal(skipped.length, 2);
+    assert.equal(skipped.length, 5);
     assert.match(skipped.join("\n"), /linux-x86_64: no .*\.sig/);
     assert.match(skipped.join("\n"), /darwin-aarch64: no Roan-0\.2\.0-arm64\.app\.tar\.gz/);
   });
@@ -54,6 +60,6 @@ describe("make-latest-json", () => {
       readFile: () => "  \n",
     });
     assert.deepEqual(feed.platforms, {});
-    assert.equal(skipped.length, 3);
+    assert.equal(skipped.length, 7);
   });
 });

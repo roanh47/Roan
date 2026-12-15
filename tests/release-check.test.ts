@@ -88,7 +88,12 @@ describe("check-release: Tauri config and workflows", () => {
     productName: "Roan",
     identifier: "dev.roan",
     build: { frontendDist: "../web/dist", beforeBuildCommand: "npm --prefix web run build" },
-    bundle: { active: true, createUpdaterArtifacts: true, icon: ["icons/icon.png"] },
+    bundle: {
+      active: true,
+      createUpdaterArtifacts: true,
+      targets: ["msi", "dmg", "app", "deb", "rpm", "pacman", "appimage"],
+      icon: ["icons/icon.png"],
+    },
     plugins: {
       updater: {
         pubkey: "key",
@@ -116,8 +121,10 @@ describe("check-release: Tauri config and workflows", () => {
       {
         release:
           'tags:\n      - "v*"\nRoan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg ' +
-          "Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}.apk make-latest-json.mjs scripts/gone.mjs",
-        dry: "workflow_dispatch:\npermissions:\n  contents: read\n",
+          "Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm " +
+          "Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk make-latest-json.mjs scripts/gone.mjs " +
+          "--bundles msi --bundles deb,rpm,pacman,appimage @tauri-apps/cli@^2.13",
+        dry: "workflow_dispatch:\npermissions:\n  contents: read\n--bundles msi --bundles deb,rpm,pacman,appimage @tauri-apps/cli@^2.13\n",
         ci: "npm run check:release check:deps scan:secrets fetch-depth: 0 npm audit npm ci perf:budget",
       },
       (script: string) => script !== "scripts/gone.mjs",

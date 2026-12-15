@@ -22,7 +22,7 @@
         "visible": true,
         "decorations": true,
         "theme": "Dark",
-        "backgroundColor": "#0B0D10"
+        "backgroundColor": "#1e1e2e"
       }
     ],
     "security": {
@@ -31,7 +31,15 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "msi",
+      "dmg",
+      "app",
+      "deb",
+      "rpm",
+      "pacman",
+      "appimage"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "One agent, several machines",
     "icon": [
@@ -45,7 +53,23 @@
     "android": {
       "minSdkVersion": 24
     },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "macOS": {
+      "dmg": {
+        "windowSize": {
+          "width": 420,
+          "height": 320
+        },
+        "appPosition": {
+          "x": 210,
+          "y": 160
+        },
+        "applicationFolderPosition": {
+          "x": 1200,
+          "y": 1200
+        }
+      }
+    }
   },
   "plugins": {
     "updater": {

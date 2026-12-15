@@ -16,11 +16,18 @@
  *   node scripts/make-latest-json.mjs --version 0.1.9 --dir release \
  *     [--repo roanh47/Roan] [--notes "…"] [--out release/latest.json]
  *
+ * The updater plugin resolves `{os}-{arch}-{installer}` first and the
+ * bare `{os}-{arch}` second, so Linux carries one entry per install
+ * format (AppImage/deb/rpm) plus the bare AppImage entry old installs
+ * read; handing a deb install an AppImage would fail its install step.
+ * Formats the plugin cannot install are deliberately absent: the Arch
+ * pacman/AUR tarball (a PKGBUILD source archive for makepkg), the
+ * Android APK (the system package installer owns it) and the macOS dmg
+ * itself (its `.app.tar.gz` is the updater artifact). Those update by
+ * downloading the new package from the same GitHub release.
  * A platform whose artifact or `.sig` is absent is omitted with a
- * warning (macOS is the known unknown: whether the dmg bundle target
- * also emits the `.app.tar.gz` updater artifact is unverified until a
- * real release run). Zero platforms is an error: publishing an empty
- * feed would tell every install there is nothing, forever.
+ * warning. Zero platforms is an error: publishing an empty feed would
+ * tell every install there is nothing, forever.
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -31,8 +38,12 @@ import { pathToFileURL } from "node:url";
 export function updaterAssets(version) {
   return {
     "windows-x86_64": `Roan-${version}-x64.msi`,
+    "windows-x86_64-msi": `Roan-${version}-x64.msi`,
     "darwin-aarch64": `Roan-${version}-arm64.app.tar.gz`,
     "linux-x86_64": `Roan-${version}-x86_64.AppImage`,
+    "linux-x86_64-appimage": `Roan-${version}-x86_64.AppImage`,
+    "linux-x86_64-deb": `Roan-${version}-x86_64.deb`,
+    "linux-x86_64-rpm": `Roan-${version}-x86_64.rpm`,
   };
 }
 

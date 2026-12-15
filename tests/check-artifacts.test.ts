@@ -30,12 +30,15 @@ describe("check-artifacts.sh", () => {
     "Roan-0.2.0-x64.msi",
     "Roan-0.2.0-arm64.dmg",
     "Roan-0.2.0-x86_64.AppImage",
+    "Roan-0.2.0-x86_64.deb",
+    "Roan-0.2.0-x86_64.rpm",
+    "Roan-0.2.0-x86_64-pacman.tar.gz",
     "Roan-0.2.0.apk",
     "latest.json",
   ];
 
-  it("accepts the four installers plus the feed, updater artifacts allowed", () => {
-    const { status, out } = runCheck([...installers, "Roan-0.2.0-x86_64.AppImage.sig"]);
+  it("accepts the seven installers plus the feed, updater artifacts allowed", () => {
+    const { status, out } = runCheck([...installers, "Roan-0.2.0-x86_64.AppImage.sig", "Roan-0.2.0-x86_64.deb.sig", "Roan-0.2.0-x86_64.rpm.sig"]);
     assert.equal(status, 0, out);
     assert.match(out, /OK:/);
   });
@@ -48,7 +51,7 @@ describe("check-artifacts.sh", () => {
       "Roan-0.2.0.apk",
     ]);
     assert.equal(status, 1, out);
-    assert.match(out, /missing expected asset\(s\):\n  - Roan-0\.2\.0-x64\.msi\n  - latest\.json/);
+    assert.match(out, /missing expected asset\(s\):\n  - Roan-0\.2\.0-x64\.msi\n(?:  - .*\n)*  - latest\.json/);
     assert.match(out, /unexpected asset\(s\).*\n  \+ Roan-0\.2\.0-x64\.exe/);
   });
 

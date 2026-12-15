@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Assert that a GitHub release carries the four installers and the
+# Assert that a GitHub release carries the seven installers and the
 # updater feed release.yml publishes, with exact names and nothing else.
 # The signed updater artifacts (.sig files, the macOS .app.tar.gz) are
 # allowed but not required here: a platform whose bundler emitted none
@@ -46,6 +46,9 @@ expected=(
   "Roan-${version}-x64.msi"
   "Roan-${version}-arm64.dmg"
   "Roan-${version}-x86_64.AppImage"
+  "Roan-${version}-x86_64.deb"
+  "Roan-${version}-x86_64.rpm"
+  "Roan-${version}-x86_64-pacman.tar.gz"
   "Roan-${version}.apk"
   "latest.json"
 )
@@ -57,6 +60,8 @@ allowed=(
   "Roan-${version}-arm64.app.tar.gz"
   "Roan-${version}-arm64.app.tar.gz.sig"
   "Roan-${version}-x86_64.AppImage.sig"
+  "Roan-${version}-x86_64.deb.sig"
+  "Roan-${version}-x86_64.rpm.sig"
 )
 
 # --- Fetch the release assets ----------------------------------------------
@@ -114,5 +119,5 @@ if [ "$status" -ne 0 ]; then
   exit 1
 fi
 
-echo "OK: the four installers and latest.json are present, updater artifacts allowed, no strays"
+echo "OK: the seven installers and latest.json are present, updater artifacts allowed, no strays"
 exit 0

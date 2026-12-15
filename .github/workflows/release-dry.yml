@@ -1,6 +1,6 @@
 name: Release dry run
 
-# Manual dry run of the release pipeline: builds the same four artifacts as
+# Manual dry run of the release pipeline: builds the same seven artifacts as
 # release.yml, uploads them as workflow artifacts, and publishes nothing.
 # No tag check, no GitHub release, no gh release calls.
 on:
@@ -76,7 +76,7 @@ jobs:
 
       - name: Build Tauri app and MSI installer
         shell: bash
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --bundles msi --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles msi --verbose
 
       - name: Collect the installer
         shell: bash
@@ -88,6 +88,7 @@ jobs:
           msi="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' | head -n 1)"
           test -n "$msi" || { echo "::error::WiX produced no .msi"; exit 1; }
           cp "$msi" "out/Roan-${APP_VERSION}-x64.msi"
+          if find out -name '*.exe' | grep -q .; then echo "::error::an .exe reached the Windows artifact; MSI only"; exit 1; fi
           ls -l out
 
       - uses: actions/upload-artifact@v4
@@ -148,7 +149,7 @@ jobs:
       - name: Build Tauri app and DMG (ad-hoc signed)
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --target aarch64-apple-darwin --bundles dmg --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --target aarch64-apple-darwin --bundles dmg --verbose
 
       - name: Collect the DMG
         env:
@@ -170,7 +171,7 @@ jobs:
 
   # ------------------------------------------------------------------ Linux --
   linux:
-    name: Linux x86_64 (.AppImage)
+    name: Linux x86_64 (.AppImage, .deb, .rpm, pacman/AUR)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -184,7 +185,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libgtk-3-dev patchelf libfuse2 file xdg-utils
+            libgtk-3-dev patchelf libfuse2 file xdg-utils fakeroot rpm
 
       - uses: actions/setup-node@v4
         with:
@@ -219,25 +220,35 @@ jobs:
           npm run build
           node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
 
-      - name: Build Tauri app and AppImage
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --bundles appimage --verbose
+      - name: Build Tauri app and Linux packages
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles deb,rpm,pacman,appimage --verbose
 
-      - name: Collect the AppImage
+      - name: Collect the Linux packages
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
           mkdir -p out
-          appimg="$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
-          test -n "$appimg" || { echo "::error::AppImage bundler produced no .AppImage"; exit 1; }
-          cp "$appimg" "out/Roan-${APP_VERSION}-x86_64.AppImage"
+          collect() {
+            found="$(find "src-tauri/target/release/bundle/$1" -maxdepth 1 -name "$2" | head -n 1)"
+            test -n "$found" || { echo "::error::bundler produced no $2 in bundle/$1"; exit 1; }
+            cp "$found" "out/$3"
+          }
+          collect appimage '*.AppImage' "Roan-${APP_VERSION}-x86_64.AppImage"
           chmod +x "out/Roan-${APP_VERSION}-x86_64.AppImage"
+          collect deb '*.deb' "Roan-${APP_VERSION}-x86_64.deb"
+          collect rpm '*.rpm' "Roan-${APP_VERSION}-x86_64.rpm"
+          collect pacman '*.tar.gz' "Roan-${APP_VERSION}-x86_64-pacman.tar.gz"
           ls -l out
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
-          path: out/Roan-*-x86_64.AppImage
+          path: |
+            out/Roan-*-x86_64.AppImage
+            out/Roan-*-x86_64.deb
+            out/Roan-*-x86_64.rpm
+            out/Roan-*-x86_64-pacman.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -315,12 +326,12 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Generate the Android project
-        run: npx --yes @tauri-apps/cli@^2 android init --ci
+        run: npx --yes @tauri-apps/cli@^2.13 android init --ci
 
       - name: Generate launcher icons for Android
         run: |
           set -euo pipefail
-          npx --yes @tauri-apps/cli@^2 icon src-tauri/icons/icon-1024.png
+          npx --yes @tauri-apps/cli@^2.13 icon src-tauri/icons/icon-1024.png
           RES=src-tauri/gen/android/app/src/main/res
           mkdir -p "$RES/values"
           cp -R src-tauri/icons/mipmap-* "$RES"/ 2>/dev/null || true
@@ -346,7 +357,7 @@ jobs:
           cat src-tauri/gen/android/app/roan-keep.pro
 
       - name: Build release APK
-        run: npx --yes @tauri-apps/cli@^2 android build --apk --ci
+        run: npx --yes @tauri-apps/cli@^2.13 android build --apk --ci
 
       # Signed with the release key, exactly as release.yml does, so the apk
       # from a dry run installs over the published app.
@@ -380,10 +391,10 @@ jobs:
           retention-days: 7
 
   # ------------------------------------------------------- Verify the bundle --
-  # Downloads what was uploaded and asserts the four expected files are there.
+  # Downloads what was uploaded and asserts the seven expected files are there.
   # Publishes nothing.
   verify:
-    name: Verify four artifacts
+    name: Verify seven artifacts
     needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
@@ -394,11 +405,11 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Assert exactly the four release files exist
+      - name: Assert exactly the seven release files exist
         run: |
           set -euo pipefail
           version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.AppImage Roan-${version}.apk"
+          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.AppImage Roan-${version}-x86_64.deb Roan-${version}-x86_64.rpm Roan-${version}-x86_64-pacman.tar.gz Roan-${version}.apk"
           echo "Downloaded:"
           ls -lR artifacts
           for f in $expected; do
@@ -410,4 +421,5 @@ jobs:
               *) echo "::error::unexpected artifact $(basename "$f")"; exit 1 ;;
             esac
           done
-          echo "All four artifacts present: $expected"
+          if find artifacts -name '*.exe' | grep -q .; then echo "::error::an .exe artifact exists; Windows is MSI only"; exit 1; fi
+          echo "All seven artifacts present: $expected"

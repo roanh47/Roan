@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
  * So this suite pins the whole chain, not just the final list:
  *   1. every build job uploads one artifact: its installer plus, on
  *      desktop, the signed updater artifact and signature, exact paths;
- *   2. the release job consumes exactly those four artifacts;
- *   3. the release publishes the four installers plus the updater
+ *   2. the release job consumes exactly those four platform artifacts;
+ *   3. the release publishes the seven installers plus the updater
  *      feed (latest.json) and the signed artifacts it points at;
  *   4. publishing globs only the pruned release directory, whose
  *      allow-list step deleted everything else first, so a new
@@ -204,7 +204,7 @@ const BUILD_JOBS = ["windows", "macos", "linux", "android"] as const;
 /** The version placeholder the workflow uses in artifact and asset names. */
 const VERSION_EXPR = "${{ env.APP_VERSION }}";
 
-/** The four release files, keyed by the job that builds each one. */
+/** The release files, keyed by the job that builds each one. */
 const EXPECTED = {
   windows: {
     artifact: "windows-x64",
@@ -222,12 +222,27 @@ const EXPECTED = {
   linux: {
     artifact: "linux-x86_64",
     file: `Roan-${VERSION_EXPR}-x86_64.AppImage`,
-    extra: [`Roan-${VERSION_EXPR}-x86_64.AppImage.sig`],
+    extra: [
+      `Roan-${VERSION_EXPR}-x86_64.AppImage.sig`,
+      `Roan-${VERSION_EXPR}-x86_64.deb`,
+      `Roan-${VERSION_EXPR}-x86_64.deb.sig`,
+      `Roan-${VERSION_EXPR}-x86_64.rpm`,
+      `Roan-${VERSION_EXPR}-x86_64.rpm.sig`,
+      `Roan-${VERSION_EXPR}-x86_64-pacman.tar.gz`,
+    ],
   },
   android: { artifact: "android-apk", file: `Roan-${VERSION_EXPR}.apk`, extra: [] },
 } as const;
 
-const EXPECTED_FILES = BUILD_JOBS.map((job) => EXPECTED[job].file);
+const EXPECTED_FILES = [
+  EXPECTED.windows.file,
+  EXPECTED.macos.file,
+  EXPECTED.linux.file,
+  `Roan-${VERSION_EXPR}-x86_64.deb`,
+  `Roan-${VERSION_EXPR}-x86_64.rpm`,
+  `Roan-${VERSION_EXPR}-x86_64-pacman.tar.gz`,
+  EXPECTED.android.file,
+];
 
 /** The cleanup step runs in a shell, where the same version is `${APP_VERSION}`. */
 const EXPECTED_SHELL_FILES = EXPECTED_FILES.map(
@@ -328,7 +343,7 @@ test("the published release is the pruned directory plus the generated feed", ()
   assert.match(String(cleanup.run), /make-latest-json\.mjs --version/);
 });
 
-test("a cleanup step strips anything that is not one of the four files", () => {
+test("a cleanup step strips anything that is not one of the seven files", () => {
   const cleanup = steps(workflow.jobs.release).find(
     (step) => typeof step.run === "string" && step.run.includes("expected="),
   );
@@ -345,7 +360,7 @@ test("a cleanup step strips anything that is not one of the four files", () => {
     .split(/\s+/)
     .filter((name) => name !== "");
 
-  assert.equal(listed.length, 4, "the allow-list must name exactly four files");
+  assert.equal(listed.length, 7, "the allow-list must name exactly seven files");
   assert.deepEqual([...listed].sort(), [...EXPECTED_SHELL_FILES].sort());
 
   // The allow-list is only meaningful if strays are actually removed and

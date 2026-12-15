@@ -10,7 +10,7 @@
  *      exist, carries the updater endpoint/key, and the desktop config
  *      names the daemon sidecar;
  *   3. the workflows only call scripts that exist, publish exactly the
- *      four installers plus the updater feed, and the dry-run twin
+ *      seven installers plus the updater feed, and the dry-run twin
  *      publishes nothing.
  *
  * It does not build anything and does not prove a bundle launches;
@@ -24,11 +24,14 @@ import { pathToFileURL } from "node:url";
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
-/** The four installer names, as the publish job's allow-list spells them. */
+/** The seven installer names, as the publish job's allow-list spells them. */
 export const INSTALLERS = [
   "Roan-${APP_VERSION}-x64.msi",
   "Roan-${APP_VERSION}-arm64.dmg",
   "Roan-${APP_VERSION}-x86_64.AppImage",
+  "Roan-${APP_VERSION}-x86_64.deb",
+  "Roan-${APP_VERSION}-x86_64.rpm",
+  "Roan-${APP_VERSION}-x86_64-pacman.tar.gz",
   "Roan-${APP_VERSION}.apk",
 ];
 
@@ -137,6 +140,14 @@ export function tauriProblems(conf, desktopConf, iconExists) {
     problems.push("tauri.conf.json build.devUrl is set; production must use frontendDist only");
   }
   if (conf.bundle?.active !== true) problems.push("tauri.conf.json bundle.active is not true");
+  const targets = conf.bundle?.targets;
+  const wanted = ["msi", "dmg", "app", "deb", "rpm", "pacman", "appimage"];
+  if (!Array.isArray(targets) || wanted.some((t) => !targets.includes(t))) {
+    problems.push(`tauri.conf.json bundle.targets must list ${wanted.join(", ")} explicitly`);
+  }
+  if (Array.isArray(targets) && targets.includes("nsis")) {
+    problems.push("tauri.conf.json bundle.targets includes nsis; Windows ships MSI only, no .exe");
+  }
   if (conf.bundle?.createUpdaterArtifacts !== true) {
     problems.push("tauri.conf.json bundle.createUpdaterArtifacts must be true or latest.json has nothing to sign");
   }
@@ -166,6 +177,16 @@ export function workflowProblems({ release, dry, ci }, scriptExists) {
   for (const installer of INSTALLERS) {
     if (!release.includes(installer)) {
       problems.push(`release.yml publish allow-list is missing ${installer}`);
+    }
+  }
+  for (const [name, text] of [["release.yml", release], ["release-dry.yml", dry]]) {
+    if (!text.includes("--bundles msi")) problems.push(`${name} must build Windows with --bundles msi only`);
+    if (/--bundles[^\n]*\bnsis\b/i.test(text)) problems.push(`${name} builds nsis; Windows ships MSI only, no .exe`);
+    if (!text.includes("--bundles deb,rpm,pacman,appimage")) {
+      problems.push(`${name} must build Linux with --bundles deb,rpm,pacman,appimage`);
+    }
+    if (!text.includes("@tauri-apps/cli@^2.13")) {
+      problems.push(`${name} must use @tauri-apps/cli@^2.13 or newer (the pacman bundle target)`);
     }
   }
   if (!release.includes("make-latest-json.mjs")) {

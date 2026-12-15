@@ -73,7 +73,7 @@ jobs:
 
       - name: Build Tauri app and MSI installer
         shell: bash
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --bundles msi --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles msi --verbose
 
       - name: Collect exactly one artifact
         shell: bash
@@ -83,6 +83,8 @@ jobs:
           msi="$(find src-tauri/target/release/bundle/msi -maxdepth 1 -name '*.msi' | head -n 1)"
           test -n "$msi" || { echo "::error::WiX produced no .msi"; exit 1; }
           cp "$msi" "out/Roan-${APP_VERSION}-x64.msi"
+          # MSI only: an NSIS .exe must never reach the release.
+          if find out -name '*.exe' | grep -q .; then echo "::error::an .exe reached the Windows artifact; MSI only"; exit 1; fi
           # The updater signature, when the bundler signed the MSI: the
           # publish job turns it into latest.json for the in-app updater.
           sig="$(find src-tauri/target/release/bundle -name '*.msi.sig' | head -n 1)"
@@ -154,7 +156,7 @@ jobs:
       - name: Build Tauri app and DMG (ad-hoc signed)
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --target aarch64-apple-darwin --bundles dmg --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --target aarch64-apple-darwin --bundles dmg --verbose
 
       - name: Collect exactly one artifact
         run: |
@@ -188,7 +190,7 @@ jobs:
 
   # ------------------------------------------------------------------ Linux --
   linux:
-    name: Linux x86_64 (.AppImage)
+    name: Linux x86_64 (.AppImage, .deb, .rpm, pacman/AUR)
     runs-on: ubuntu-22.04
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -201,7 +203,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libgtk-3-dev patchelf libfuse2 file xdg-utils
+            libgtk-3-dev patchelf libfuse2 file xdg-utils fakeroot rpm
 
       - uses: actions/setup-node@v4
         with:
@@ -236,19 +238,31 @@ jobs:
           npm run build
           node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
 
-      - name: Build Tauri app and AppImage
-        run: npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.desktop.conf.json --bundles appimage --verbose
+      # AppImage stays: it is the portable build and the bare linux-x86_64
+      # updater entry old installs read. deb/rpm are system packages whose
+      # signed builds also enter latest.json under linux-x86_64-deb/-rpm.
+      # pacman produces the PKGBUILD/.SRCINFO tarball for the AUR (Arch's
+      # native .pkg.tar.zst is built from it by makepkg); the updater
+      # cannot install that format, so it updates by download + makepkg.
+      - name: Build Tauri app and Linux packages
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles deb,rpm,pacman,appimage --verbose
 
-      - name: Collect exactly one artifact
+      - name: Collect the Linux packages
         run: |
           set -euo pipefail
           mkdir -p out
-          appimg="$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
-          test -n "$appimg" || { echo "::error::AppImage bundler produced no .AppImage"; exit 1; }
-          cp "$appimg" "out/Roan-${APP_VERSION}-x86_64.AppImage"
+          collect() {
+            found="$(find "src-tauri/target/release/bundle/$1" -maxdepth 1 -name "$2" | head -n 1)"
+            test -n "$found" || { echo "::error::bundler produced no $2 in bundle/$1"; exit 1; }
+            cp "$found" "out/$3"
+            if [ -f "$found.sig" ]; then cp "$found.sig" "out/$3.sig"; else echo "::warning::no $3.sig; that format will be absent from latest.json"; fi
+          }
+          collect appimage '*.AppImage' "Roan-${APP_VERSION}-x86_64.AppImage"
           chmod +x "out/Roan-${APP_VERSION}-x86_64.AppImage"
-          sig="$(find src-tauri/target/release/bundle -name '*.AppImage.sig' | head -n 1)"
-          if [ -n "$sig" ]; then cp "$sig" "out/Roan-${APP_VERSION}-x86_64.AppImage.sig"; else echo "::warning::no .AppImage.sig; Linux in-app update will be absent from latest.json"; fi
+          collect deb '*.deb' "Roan-${APP_VERSION}-x86_64.deb"
+          collect rpm '*.rpm' "Roan-${APP_VERSION}-x86_64.rpm"
+          collect pacman '*.tar.gz' "Roan-${APP_VERSION}-x86_64-pacman.tar.gz"
+          rm -f "out/Roan-${APP_VERSION}-x86_64-pacman.tar.gz.sig"
           rm -rf src-tauri/target/release/bundle
           ls -l out
 
@@ -258,6 +272,11 @@ jobs:
           path: |
             out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage
             out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage.sig
+            out/Roan-${{ env.APP_VERSION }}-x86_64.deb
+            out/Roan-${{ env.APP_VERSION }}-x86_64.deb.sig
+            out/Roan-${{ env.APP_VERSION }}-x86_64.rpm
+            out/Roan-${{ env.APP_VERSION }}-x86_64.rpm.sig
+            out/Roan-${{ env.APP_VERSION }}-x86_64-pacman.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -336,12 +355,12 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Generate the Android project
-        run: npx --yes @tauri-apps/cli@^2 android init --ci
+        run: npx --yes @tauri-apps/cli@^2.13 android init --ci
 
       - name: Generate launcher icons for Android
         run: |
           set -euo pipefail
-          npx --yes @tauri-apps/cli@^2 icon src-tauri/icons/icon-1024.png
+          npx --yes @tauri-apps/cli@^2.13 icon src-tauri/icons/icon-1024.png
           RES=src-tauri/gen/android/app/src/main/res
           mkdir -p "$RES/values"
           cp -R src-tauri/icons/mipmap-* "$RES"/ 2>/dev/null || true
@@ -367,7 +386,7 @@ jobs:
           cat src-tauri/gen/android/app/roan-keep.pro
 
       - name: Build release APK
-        run: npx --yes @tauri-apps/cli@^2 android build --apk --ci
+        run: npx --yes @tauri-apps/cli@^2.13 android build --apk --ci
 
       - name: Sign the APK with the release key and prove it
         run: |
@@ -398,7 +417,7 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------- Release --
-  # Publishes the four installers plus the updater feed (latest.json)
+  # Publishes the seven installers plus the updater feed (latest.json)
   # and the signed updater artifacts it points at.
   release:
     name: Publish release
@@ -431,7 +450,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}.apk"
+          expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk"
           for f in *; do
             case " $expected " in
               *" $f "*) ;;
@@ -461,6 +480,12 @@ jobs:
           name: Roan ${{ github.ref_name }}
           body: |
             Roan ${{ env.APP_VERSION }} — every device is a node: the app starts its own daemon, on the phone in-process on libnode, on the desktop as a sidecar. Model and key travel with the chain.
+
+            Windows is MSI only (no NSIS .exe). Linux: AppImage (portable),
+            .deb, .rpm, and the Arch pacman/AUR PKGBUILD tarball. In-app
+            updates come from latest.json (MSI, macOS .app.tar.gz, AppImage,
+            .deb, .rpm); Arch and Android update by downloading the new
+            package from this release.
 
             Unsigned builds: macOS shows a Gatekeeper prompt on first open
             (right click -> Open). The APK is signed with Roan's own key and

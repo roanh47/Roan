@@ -76,6 +76,7 @@ export async function checkGithubAndPrepareUpdate(
     ...(options.executableWritable === undefined
       ? {}
       : { executableWritable: options.executableWritable }),
+    ...(options.linuxPackage === undefined ? {} : { linuxPackage: options.linuxPackage }),
   };
   const plan = planGithubUpdate(check, target);
 
