@@ -1,14 +1,48 @@
 import { promises as fs } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import type { Tool } from "./types.js";
 import { ensureBundledPlugins } from "./plugins/index.js";
 import { toolSurface } from "./tools/surface.js";
 import { defineBrowserTool } from "./browser/provider.js";
-import { defaultPolicy, pathAccessViolation } from "./tools/policy.js";
+import { defaultPolicy, isInsideWorkspace, pathAccessViolation } from "./tools/policy.js";
 import { createFileTools } from "./tools/file-tools.js";
 import { createGitTools } from "./tools/git-tools.js";
 import { runShell as runHardenedShell } from "./tools/exec.js";
 import { detectSandbox, wrapShellCommand } from "./safety/sandbox.js";
+
+/**
+ * The agent home (`~/.Roan`), set by the daemon from its paths. Until then
+ * the same default the daemon itself uses applies, so the protection below
+ * holds even for a caller that never wired the setter.
+ */
+let agentHome: string | null = null;
+export function setAgentHome(home: string | null): void {
+  agentHome = home;
+}
+
+function currentHome(): string {
+  return agentHome ?? process.env["ROAN_HOME"] ?? path.join(homedir(), ".Roan");
+}
+
+/**
+ * Home-file write protection, enforced rather than prompted: the prompt
+ * already says the home is the owner's to change in the app (memory and
+ * skills have their own tools), but a prompt is not a boundary. A write
+ * inside the home is refused unless it lands in the two folders that exist
+ * for the agent's work — `workspace/` and `synced-workspace/`. Reading the
+ * home stays allowed; `secrets/` and friends are refused by the policy.
+ */
+function homeWriteViolation(target: string): string | null {
+  const home = currentHome();
+  if (!isInsideWorkspace(home, target)) return null;
+  if (isInsideWorkspace(path.join(home, "workspace"), target)) return null;
+  if (isInsideWorkspace(path.join(home, "synced-workspace"), target)) return null;
+  return (
+    `path "${target}" is inside the agent home ${home}, which file tools may not change; ` +
+    `use the memory tool, skill_propose, or the app, and put work in the workspace`
+  );
+}
 
 /**
  * Resolve a tool path against the working directory and let the policy decide.
@@ -23,6 +57,10 @@ function resolveInside(cwd: string, target: unknown, write = false): string {
   const policy = defaultPolicy(cwd, { fullDisk: fullDiskAccess });
   const violation = pathAccessViolation(policy, full, write);
   if (violation !== null) throw new Error(violation);
+  if (write) {
+    const homeViolation = homeWriteViolation(full);
+    if (homeViolation !== null) throw new Error(homeViolation);
+  }
   return full;
 }
 
@@ -64,7 +102,7 @@ export const writeFile: Tool = {
     required: ["path", "content"],
   },
   async run(args, ctx) {
-    const target = resolveInside(ctx.cwd, args["path"]);
+    const target = resolveInside(ctx.cwd, args["path"], true);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, String(args["content"] ?? ""), "utf8");
     const bytes = Buffer.byteLength(String(args["content"] ?? ""));
