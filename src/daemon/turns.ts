@@ -40,8 +40,7 @@ import { createSkillProposeTool } from "../skills/propose-tool.js";
 import { searchStoreMemories } from "../knowledge/search.js";
 import { createMemorySearchTool, createTodoTool } from "../tools/recall-tools.js";
 import { ProcessRegistry, finishedJobsNote } from "../tools/processes.js";
-import { distilMemories, memoryTexts } from "../memory/index.js";
-import { foldMemoryMd, writeMemoryMd } from "../context/memory-md.js";
+import { distilMemories, memoryCandidatePayload, memoryKnownTexts } from "../memory/index.js";
 import { planModeEnabled } from "./plan.js";
 import { createSteerInbox } from "../turn/index.js";
 import { MessageQueue } from "../side/queue.js";
@@ -1035,13 +1034,15 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     for (const result of ended) {
       if (result.exitCode !== 0) log(`hook turn_end failed (${String(result.exitCode)}): ${result.command}`);
     }
-    // Distil at most three durable facts from the finished session. A failed
-    // distil never breaks the turn; the fold is a no-op when nothing changed.
+    // Distil at most three durable facts from the finished session. They
+    // land in the review queue as candidates, synced but not remembered:
+    // only the owner's approval applies one. A failed distil never breaks
+    // the turn.
     try {
       const all = current.store.read(current.identity.chainId, 1, 100_000);
       const facts = await distilMemories(
         { session: sessionId, messages: sessionMessages(all, sessionId) },
-        memoryTexts(all),
+        memoryKnownTexts(all),
         async (prompt) => {
           // Nobody reads this live, so the background slot does it when set.
           const background = await auxProvider("background");
@@ -1058,11 +1059,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
           id: uuid(),
           node: current.identity.nodeId,
           type: "memory",
-          data: fact,
+          data: memoryCandidatePayload(fact, uuid()),
         });
         ctx.control?.broadcast({ t: "append", event });
       }
-      await writeMemoryMd(paths.home, foldMemoryMd(current.store.read(current.identity.chainId, 1, 100_000)));
     } catch (error) {
       log(`memory: distil failed: ${String(error)}`);
     }
