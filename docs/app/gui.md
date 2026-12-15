@@ -20,11 +20,15 @@ layout.css, i18n.ts, …) were deleted.
 - **Title bar** (`TitleBar.tsx`): chain/device identity, the model pill
   (opens the model sheet in one tap), the effort control, connection state.
 - **Rail** (`Rail.tsx`): the conversation drawer — new and temporary chats,
-  search over titles and transcript text, session rows as a tree (a branch
-  sits under the conversation it branched from) with rename, export, archive
-  and delete, an archived fold, approval-waiting badges per conversation, and
-  the Settings entry. On narrow screens it is a drawer; on wide ones it can
-  stay open.
+  search, session rows as a tree (a branch sits under the conversation it
+  branched from) with rename, export, archive and delete, an archived fold,
+  approval-waiting badges per conversation, and the Settings entry. On
+  narrow screens it is a drawer; on wide ones it can stay open. Search
+  covers titles, messages and attached file content, archived chats
+  included; each hit shows a snippet and its match count, and selecting
+  one opens that conversation scrolled to the matching message,
+  highlighted, expanding the transcript's earlier window as needed.
+  (Ctrl/Cmd+K is the command palette, not this search box.)
 - **Conversation** (`Conversation.tsx` + `Transcript.tsx`): the transcript,
   the live stream, approval cards scoped to their conversation, the ask-user
   card, the queue bar, and the composer.

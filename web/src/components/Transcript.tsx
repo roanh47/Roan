@@ -8,8 +8,11 @@ import { Markdown } from "./Markdown.js";
 import { normalizeUsage, type TokenUsage } from "../../../src/usage.js";
 import CostBadge from "./CostBadge.js";
 import { imagesOf, textAttachmentsOf } from "../../../src/chain/attachments.js";
+import { jumpWindowSize, targetRowIndex } from "../search.js";
 
 interface TranscriptProps {
+  /** A search hit's message to scroll to and highlight, stamped per jump. */
+  jumpTarget?: { seq: number; at: number } | null;
   events: readonly ChainEvent[];
   pending: readonly PendingMessage[];
   /** This device's node name, used to tell "you" from other devices. */
@@ -40,6 +43,7 @@ interface TranscriptProps {
 type ToolRow = {
   kind: "tool";
   key: string;
+  seq: number;
   name: string;
   args: string;
   output: string;
@@ -68,13 +72,14 @@ type Row =
       costUsd?: number;
     }
   | ToolRow
-  | { kind: "steps"; key: string; tools: ToolRow[] }
-  | { kind: "notice"; key: string; text: string }
+  | { kind: "steps"; key: string; seq: number; tools: ToolRow[] }
+  | { kind: "notice"; key: string; seq: number; text: string }
   /** What the model thought before it answered; folded shut until opened. */
-  | { kind: "thought"; key: string; text: string }
+  | { kind: "thought"; key: string; seq: number; text: string }
   | {
       kind: "approval";
       key: string;
+      seq: number;
       req: string;
       tool: string;
       reason: string | null;
@@ -82,10 +87,11 @@ type Row =
       preview: string | null;
       resolved: "allow" | "deny" | null;
     }
-  | { kind: "meta"; key: string; text: string };
+  | { kind: "meta"; key: string; seq: number; text: string };
 
 interface OpenTool {
   key: string;
+  seq: number;
   name: string;
   args: string;
 }
@@ -152,7 +158,7 @@ function groupSteps(rows: Row[]): Row[] {
     if (run.length < STEPS_GROUP_MIN) {
       out.push(...run);
     } else {
-      out.push({ kind: "steps", key: `steps-${run[0]?.key ?? "0"}`, tools: run });
+      out.push({ kind: "steps", key: `steps-${run[0]?.key ?? "0"}`, seq: run[0]?.seq ?? 0, tools: run });
     }
     run = [];
   };
@@ -201,7 +207,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
   // for its result and they are drawn as one line.
   const flush = (): void => {
     for (const tool of open) {
-      rows.push({ kind: "tool", key: tool.key, name: tool.name, args: tool.args, output: "", ok: null });
+      rows.push({ kind: "tool", key: tool.key, seq: tool.seq, name: tool.name, args: tool.args, output: "", ok: null });
     }
     open.length = 0;
   };
@@ -257,7 +263,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
       }
       case "tool_call": {
         const tool = toolOf(data);
-        open.push({ key: event.id, name: tool.name, args: tool.args });
+        open.push({ key: event.id, seq: event.seq, name: tool.name, args: tool.args });
         break;
       }
       case "tool_result": {
@@ -269,9 +275,9 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         const index = open.findIndex((item) => item.name === tool.name);
         if (index >= 0) {
           const call = open.splice(index, 1)[0] as OpenTool;
-          rows.push({ kind: "tool", key: call.key, name: call.name, args: call.args, output, ok });
+          rows.push({ kind: "tool", key: call.key, seq: call.seq, name: call.name, args: call.args, output, ok });
         } else {
-          rows.push({ kind: "tool", key: event.id, name: tool.name, args: "", output, ok });
+          rows.push({ kind: "tool", key: event.id, seq: event.seq, name: tool.name, args: "", output, ok });
         }
         break;
       }
@@ -283,12 +289,12 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         // A failed turn often writes the same error twice (the adapter and the
         // loop both report it). One line is the truth; two look like two bugs.
         if (last !== undefined && last.kind === "notice" && last.text === text) break;
-        rows.push({ kind: "notice", key: event.id, text });
+        rows.push({ kind: "notice", key: event.id, seq: event.seq, text });
         break;
       }
       case "session": {
         flush();
-        rows.push({ kind: "meta", key: event.id, text: "new chat" });
+        rows.push({ kind: "meta", key: event.id, seq: event.seq, text: "new chat" });
         break;
       }
       case "reasoning": {
@@ -296,7 +302,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         const text = textOf(data).trim();
         if (text.length === 0) break;
         flush();
-        rows.push({ kind: "thought", key: event.id, text });
+        rows.push({ kind: "thought", key: event.id, seq: event.seq, text });
         break;
       }
       case "approval_request": {
@@ -307,7 +313,7 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         const reason = typeof data?.reason === "string" && data.reason.length > 0 ? data.reason : null;
         const preview = typeof data?.preview === "string" && data.preview.length > 0 ? data.preview : null;
         const row: Extract<Row, { kind: "approval" }> = {
-          kind: "approval", key: event.id, req, tool, reason, preview, resolved: null,
+          kind: "approval", key: event.id, seq: event.seq, req, tool, reason, preview, resolved: null,
         };
         rows.push(row);
         indexApproval(row);
@@ -342,13 +348,14 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
         rows.push({
           kind: "meta",
           key: event.id,
+          seq: event.seq,
           text: label.length > 0 && label !== "checkpoint" ? `checkpoint · ${label}` : "checkpoint",
         });
         break;
       }
       case "workspace": {
         const path = isRecord(data) && typeof data["path"] === "string" ? data["path"] : "";
-        if (path.length > 0) rows.push({ kind: "meta", key: event.id, text: path });
+        if (path.length > 0) rows.push({ kind: "meta", key: event.id, seq: event.seq, text: path });
         break;
       }
       default:
@@ -364,6 +371,7 @@ export const TRANSCRIPT_WINDOW = 200;
 const TRANSCRIPT_STEP = 400;
 
 export function Transcript({
+  jumpTarget = null,
   events,
   pending,
   node,
@@ -390,6 +398,25 @@ export function Transcript({
   const shownRows = pinnedApprovals.length === 0 ? tail : [...pinnedApprovals, ...tail];
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+
+  // A search jump: grow the window until the target row is drawn, then
+  // scroll it into the middle and leave it highlighted. The stamp makes
+  // jumping to the same message twice work twice.
+  const targetIndex =
+    jumpTarget === null ? -1 : targetRowIndex(rows.map((row) => row.seq), jumpTarget.seq);
+  const targetKey = targetIndex >= 0 ? rows[targetIndex]?.key : undefined;
+  useEffect(() => {
+    if (jumpTarget === null || targetIndex < 0) return;
+    stick.current = false;
+    setWindowSize((size) => jumpWindowSize(rows.length, targetIndex, size));
+  }, [jumpTarget, targetIndex, rows.length]);
+  useEffect(() => {
+    if (jumpTarget === null || targetKey === undefined) return;
+    const element = scroller.current?.querySelector(`[data-row-key="${CSS.escape(targetKey)}"]`);
+    if (element instanceof HTMLElement && typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({ block: "center" });
+    }
+  }, [jumpTarget, targetKey, windowSize]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -442,6 +469,7 @@ export function Transcript({
             <RowView
               key={row.key}
               row={row}
+              target={row.key === targetKey}
               turn={turn}
               onRegenerate={onRegenerate}
               onCheckpoint={onCheckpoint}
@@ -466,6 +494,7 @@ export function Transcript({
 
 function RowView({
   row,
+  target = false,
   turn,
   onRegenerate,
   onCheckpoint,
@@ -475,6 +504,8 @@ function RowView({
   speakingText,
 }: {
   row: Row;
+  /** The message a search jump landed on: highlighted until the next jump. */
+  target?: boolean;
   turn: ReturnType<typeof openTurn>;
   onRegenerate?: (seq: number) => void;
   onCheckpoint?: () => void;
@@ -486,7 +517,7 @@ function RowView({
   switch (row.kind) {
     case "user":
       return (
-        <div className="bubble bubble--out">
+        <div className={target ? "bubble bubble--out transcript__target" : "bubble bubble--out"} data-row-key={row.key}>
           {row.images.map((entry, index) => (
             <img
               className="bubble__photo"
@@ -515,7 +546,7 @@ function RowView({
       );
     case "thought":
       return (
-        <details className="thought" style={{ color: "var(--faint)", fontSize: 13 }}>
+        <details className={target ? "thought transcript__target" : "thought"} data-row-key={row.key} style={{ color: "var(--faint)", fontSize: 13 }}>
           <summary style={{ cursor: "pointer" }}>Thought</summary>
           <div style={{ whiteSpace: "pre-wrap", padding: "6px 0 2px 12px", lineHeight: 1.45 }}>{row.text}</div>
         </details>
@@ -523,7 +554,8 @@ function RowView({
     case "approval":
       return (
         <div
-          className="approval"
+          className={target ? "approval transcript__target" : "approval"}
+          data-row-key={row.key}
           data-resolved={row.resolved ?? "open"}
           role="group"
           aria-label={row.resolved === null ? `Approval needed to use ${row.tool}` : `Approval for ${row.tool}: ${row.resolved}`}
@@ -561,7 +593,7 @@ function RowView({
       );
     case "assistant":
       return (
-        <div className="answer">
+        <div className={target ? "answer transcript__target" : "answer"} data-row-key={row.key}>
           {row.text.length > 0 ? (
             <Markdown source={row.text} />
           ) : (
@@ -614,10 +646,10 @@ function RowView({
         </div>
       );
     case "tool":
-      return <ToolView tool={row} />;
+      return <ToolView tool={row} target={target} />;
     case "steps":
       return (
-        <details className="tool tool--steps">
+        <details className={target ? "tool tool--steps transcript__target" : "tool tool--steps"} data-row-key={row.key}>
           <summary className="tool__line">
             <span className="tool__dot" aria-hidden="true" />
             <span className="tool__name">internal steps</span>
@@ -640,18 +672,22 @@ function RowView({
       );
     case "notice":
       return (
-        <p className="notice" role="alert">
+        <p className={target ? "notice transcript__target" : "notice"} data-row-key={row.key} role="alert">
           {row.text}
         </p>
       );
     case "meta":
-      return <p className="chatmeta">{row.text}</p>;
+      return (
+        <p className={target ? "chatmeta transcript__target" : "chatmeta"} data-row-key={row.key}>
+          {row.text}
+        </p>
+      );
   }
 }
 
-function ToolView({ tool }: { tool: ToolRow }): ReactElement {
+function ToolView({ tool, target = false }: { tool: ToolRow; target?: boolean }): ReactElement {
   return (
-    <details className="tool">
+    <details className={target ? "tool transcript__target" : "tool"} data-row-key={tool.key}>
       <summary className="tool__line">
         <span className={`tool__dot${tool.ok === false ? " tool__dot--bad" : ""}`} aria-hidden="true" />
         <span className="tool__name">{tool.name}</span>

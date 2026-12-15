@@ -9,6 +9,8 @@ export interface ConversationProps {
   /** The answer or reasoning stream that is arriving, if any. */
   stream: ChainSnapshot["stream"];
   activeSession: string | null;
+  /** A search hit's message to scroll to and highlight, stamped per jump. */
+  jumpTarget?: { seq: number; at: number } | null;
   onRegenerate: (seq: number) => void;
   onCheckpoint: () => void;
   onApprove: (req: string, allow: boolean) => void;
@@ -24,6 +26,7 @@ export function Conversation({
   node,
   stream,
   activeSession,
+  jumpTarget = null,
   onRegenerate,
   onCheckpoint,
   onApprove,
@@ -34,6 +37,7 @@ export function Conversation({
   return (
     <>
       <Transcript
+        jumpTarget={jumpTarget}
         events={events}
         pending={pending}
         node={node}

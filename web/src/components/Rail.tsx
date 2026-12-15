@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { TodoEntry } from "../../../src/chain/todos.js";
-import type { SessionSummary } from "../chain.js";
+import type { ChainEvent, SessionSummary } from "../chain.js";
+import { searchSessions } from "../search.js";
 import { sessionTree } from "../conversation.js";
 
 export interface RailProps {
@@ -11,8 +12,8 @@ export interface RailProps {
   activeSession: string | null;
   sessions: readonly SessionSummary[];
   archivedSessions: readonly SessionSummary[];
-  /** Lowercased transcript text per session, for search. */
-  sessionText: ReadonlyMap<string, string>;
+  /** The whole chain, so search can find what was said, archived included. */
+  events: readonly ChainEvent[];
   /** Approvals waiting per session; the card lives in that conversation. */
   pendingApprovals?: ReadonlyMap<string, number>;
   tasks: readonly TodoEntry[];
@@ -24,7 +25,8 @@ export interface RailProps {
   onTemporaryChat: () => void;
   onOpenTasks: () => void;
   onOpenSettings: () => void;
-  onSelect: (id: string) => void;
+  /** Opens a conversation; a search hit also names the message to jump to. */
+  onSelect: (id: string, targetSeq?: number) => void;
   onRename: (id: string, title: string) => void;
   onExport: (id: string) => void;
   onArchive: (id: string) => void;
@@ -44,7 +46,7 @@ export function Rail({
   activeSession,
   sessions,
   archivedSessions,
-  sessionText,
+  events,
   pendingApprovals,
   tasks,
   exportNote,
@@ -93,6 +95,8 @@ export function Rail({
   /** The chat being renamed, with its draft title; null when not editing. */
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const searching = query.trim().length > 0;
+  const hits = searching ? searchSessions(events, sessions, archivedSessions, query) : [];
   return (
     <>
       {menuOpen ? (
@@ -140,22 +144,45 @@ export function Rail({
         <input
           ref={searchRef}
           className="rail__search"
-          placeholder="Search chats  ·  Ctrl-K"
+          placeholder="Search chats and messages"
+          aria-label="Search chats and messages"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
 
         {exportNote !== null ? <p className="rail__exportnote">{exportNote}</p> : null}
         <div className="rail__sessions">
+          {searching ? (
+            hits.length === 0 ? (
+              <p className="rail__noresults" role="status">
+                No chats match “{query.trim()}”.
+              </p>
+            ) : (
+              <ul className="rail__list" aria-label="Search results">
+                {hits.map((hit) => (
+                  <li key={hit.sessionId}>
+                    <button
+                      type="button"
+                      className="rail__hit"
+                      onClick={() => onSelect(hit.sessionId, hit.targetSeq ?? undefined)}
+                    >
+                      <span className="rail__hithead">
+                        <span className="rail__hittitle">{hit.title}</span>
+                        {hit.archived ? <span className="rail__hitarchived">archived</span> : null}
+                        <span className="rail__hitcount">
+                          {hit.matchCount === 1 ? "1 match" : `${String(hit.matchCount)} matches`}
+                        </span>
+                      </span>
+                      <span className="rail__hitsnippet">{hit.snippet}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : (
+          <>
           <ul className="rail__list">
-            {sessionTree(sessions)
-              .filter(({ session }) => {
-                const needle = query.trim().toLowerCase();
-                if (needle.length === 0) return true;
-                if (session.title.toLowerCase().includes(needle)) return true;
-                return (sessionText.get(session.id) ?? "").includes(needle);
-              })
-              .map(({ session, depth }) => (
+            {sessionTree(sessions).map(({ session, depth }) => (
                 <li key={session.id} style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}>
                   {renaming !== null && renaming.id === session.id ? (
                     <input
@@ -261,9 +288,14 @@ export function Rail({
                   {archivedSessions.map((session) => (
                     <li key={session.id}>
                       <div className="rail__row">
-                        <span className="rail__session rail__session--archived" title={session.title}>
+                        <button
+                          type="button"
+                          className="rail__session rail__session--archived"
+                          title={`${session.title} — archived; open it`}
+                          onClick={() => onSelect(session.id)}
+                        >
                           {session.title}
-                        </span>
+                        </button>
                         <button
                           type="button"
                           className="rail__edit"
@@ -293,6 +325,8 @@ export function Rail({
               ) : null}
             </div>
           ) : null}
+          </>
+          )}
         </div>
 
         <button

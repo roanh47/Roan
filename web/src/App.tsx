@@ -24,7 +24,7 @@ import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
 import { pairingCodeFromLocation, redeemPairingCode, stripPairingCode } from "./pairing.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
-import { pendingApprovalsBySession, planModeFor, sentPrompts, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
+import { pendingApprovalsBySession, planModeFor, sentPrompts, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
 import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
@@ -50,9 +50,11 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const activeSession = snapshot.activeSession ?? snapshot.sessions.at(-1)?.id ?? null;
 
   const sessions = useMemo(
-    () => sessionsWithActive(snapshot.sessions, snapshot.activeSession),
-    [snapshot.sessions, snapshot.activeSession],
+    () => sessionsWithActive(snapshot.sessions, snapshot.activeSession, snapshot.archivedSessions),
+    [snapshot.sessions, snapshot.activeSession, snapshot.archivedSessions],
   );
+  /** The message a search hit asked to land on, with a stamp per jump. */
+  const [jump, setJump] = useState<{ session: string; seq: number; at: number } | null>(null);
 
   const planMode = useMemo(
     () => planModeFor(snapshot.events, activeSession),
@@ -168,10 +170,6 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     }
   }
 
-  const sessionText = useMemo(
-    () => sessionTextBySession(snapshot.events, snapshot.sessions),
-    [snapshot.events, snapshot.sessions],
-  );
   const nowTick = useNowTick(turn);
 
   // The daemon's own output, served by the app shell on loopback. This is the
@@ -476,6 +474,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             node={snapshot.node}
             stream={snapshot.stream}
             activeSession={activeSession}
+            jumpTarget={jump !== null && jump.session === activeSession ? jump : null}
             onRegenerate={regenerate}
             onCheckpoint={() => {
               const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
@@ -519,7 +518,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         activeSession={activeSession}
         sessions={sessions}
         archivedSessions={snapshot.archivedSessions}
-        sessionText={sessionText}
+        events={snapshot.events}
         pendingApprovals={pendingApprovals}
         tasks={tasks}
         exportNote={exportNote}
@@ -533,9 +532,12 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         }}
         onOpenTasks={() => setTodoOpen(true)}
         onOpenSettings={() => openSettings()}
-        onSelect={(id) => {
+        onSelect={(id, targetSeq) => {
           setEditing(null);
           client.selectSession(id);
+          setJump(
+            targetSeq === undefined ? null : { session: id, seq: targetSeq, at: Date.now() },
+          );
           setView("chat");
           setMenuOpen(false);
         }}

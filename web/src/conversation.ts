@@ -16,11 +16,15 @@ import type { ChainEvent, SessionSummary } from "./chain.js";
 export function sessionsWithActive(
   sessions: readonly SessionSummary[],
   activeSession: string | null,
+  archivedSessions: readonly SessionSummary[] = [],
 ): readonly SessionSummary[] {
   if (activeSession === null || sessions.some((entry) => entry.id === activeSession)) {
     return sessions;
   }
-  return [...sessions, { id: activeSession, title: "New chat", messages: 0 }];
+  // An archived chat opened from search keeps its real title; only a
+  // brand-new conversation the daemon has not named yet is synthesized.
+  const archived = archivedSessions.find((entry) => entry.id === activeSession);
+  return [...sessions, archived ?? { id: activeSession, title: "New chat", messages: 0 }];
 }
 
 /** Plan mode is per conversation; the newest plan_mode event for this one wins. */
@@ -113,23 +117,6 @@ export function visibleEvents(
     const until = owner === undefined ? undefined : inherited.get(owner);
     return until !== undefined && event.seq <= until;
   });
-}
-
-/** Search also finds what was said, not just what a chat is called. */
-export function sessionTextBySession(
-  events: readonly ChainEvent[],
-  sessions: readonly SessionSummary[],
-): Map<string, string> {
-  const blob = new Map<string, string>();
-  const firstSession = sessions[0]?.id ?? "";
-  for (const event of events) {
-    const data = event.data as { session?: unknown; text?: unknown } | null;
-    if (data === null || typeof data.text !== "string") continue;
-    const owner = typeof data.session === "string" ? data.session : firstSession;
-    if (owner.length === 0) continue;
-    blob.set(owner, (blob.get(owner) ?? "") + " " + data.text.toLowerCase());
-  }
-  return blob;
 }
 
 export interface SideAnswer {
