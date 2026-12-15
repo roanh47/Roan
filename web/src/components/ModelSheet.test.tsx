@@ -176,7 +176,7 @@ describe("ModelSheet", () => {
       high?.click();
     });
     expect(asked).toContainEqual({ kind: "effort", data: { effort: "high" } });
-    expect(high?.getAttribute("aria-pressed")).toBe("true");
+    expect(high?.getAttribute("aria-checked")).toBe("true");
   });
 
   it("a refused pick stays open and shows the reason", async () => {

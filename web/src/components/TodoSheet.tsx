@@ -41,12 +41,11 @@ export function TodoSheet({
         type="button"
         className="todo__check"
         aria-label={task.done ? `Reopen ${task.text}` : `Finish ${task.text}`}
-        aria-pressed={task.done}
         onClick={() => onToggle(task.id, !task.done)}
       >
         {task.done ? "✓" : task.doing ? "▶" : ""}
       </button>
-      <span className="todo__text">{task.text}</span>
+      <span className="todo__text">{task.text}{task.doing && !task.done ? <span className="sr-only"> (doing)</span> : null}</span>
       {!task.done && !task.doing ? (
         <button type="button" className="todo__move" aria-label={`Start ${task.text}`} onClick={() => onStart(task.id)}>
           Start

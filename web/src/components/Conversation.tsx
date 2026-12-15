@@ -38,8 +38,23 @@ export function Conversation({
   speakingText,
   emptyHint = null,
 }: ConversationProps): ReactElement {
+  const streaming =
+    stream !== null && (stream.session === null || stream.session === activeSession)
+      ? stream
+      : null;
   return (
     <>
+      {/* Announced once, not per streamed chunk: the finished answer
+          lands in the transcript log, which is the live region. The
+          element always exists so the composer's aria-describedby
+          never dangles. */}
+      <span className="sr-only" role="status" id="turn-status">
+        {streaming === null
+          ? ""
+          : streaming.kind === "reasoning"
+            ? "Roan is thinking"
+            : "Roan is answering"}
+      </span>
       <Transcript
         jumpTarget={jumpTarget}
         events={events}
@@ -54,24 +69,18 @@ export function Conversation({
         speakingText={speakingText}
         emptyHint={emptyHint}
       />
-      {stream !== null &&
-      (stream.session === null || stream.session === activeSession) ? (
+      {streaming !== null ? (
         <div
           className={
-            stream.kind === "reasoning"
+            streaming.kind === "reasoning"
               ? "live-answer live-answer--reasoning"
               : "live-answer"
           }
         >
-          {/* Announced once, not per streamed chunk: the finished answer
-              lands in the transcript log, which is the live region. */}
-          <span className="sr-only" role="status">
-            {stream.kind === "reasoning" ? "Roan is thinking" : "Roan is answering"}
-          </span>
-          {stream.kind === "reasoning" ? (
+          {streaming.kind === "reasoning" ? (
             <span className="live-answer__label">Thinking</span>
           ) : null}
-          {stream.text}
+          {streaming.text}
         </div>
       ) : null}
     </>

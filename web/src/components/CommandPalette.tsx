@@ -133,7 +133,7 @@ export function CommandPalette({
         <input
           ref={inputRef} className="commandpalette__query" type="text" style={inputStyle}
           value={query} placeholder={placeholder} aria-label="Search commands"
-          role="combobox" aria-expanded="true" aria-controls="commandpalette-list"
+          role="combobox" aria-expanded="true" aria-controls="commandpalette-list" aria-autocomplete="list"
           aria-activedescendant={active === undefined ? undefined : `commandpalette-option-${active.id}`}
           autoComplete="off" spellCheck={false}
           onChange={(event): void => { setQuery(event.target.value); setSelected(0); }}
@@ -145,7 +145,7 @@ export function CommandPalette({
             No matching commands.
           </p>
         ) : (
-          <ul className="commandpalette__list" id="commandpalette-list" role="listbox" style={listStyle}>
+          <ul className="commandpalette__list" id="commandpalette-list" role="listbox" aria-label="Commands" style={listStyle}>
             {filtered.map((action, index) => (
               <li
                 key={action.id} id={`commandpalette-option-${action.id}`}

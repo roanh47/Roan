@@ -103,6 +103,7 @@ export function TitleBar({
         type="button"
         className="titlebar__model"
         onClick={onOpenSheet}
+        aria-label={`Model: ${shownModel ?? "none selected"}${provider === undefined ? "" : ` via ${provider}`} — tap to switch`}
         title={`${provider ?? "no provider"} — tap to switch`}
       >
         {shownModel ?? "Select a model"}

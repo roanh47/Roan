@@ -684,6 +684,7 @@ export function Composer({
           className={menuOpen ? "composer__plus composer__plus--open" : "composer__plus"}
           aria-label="Add to the message"
           aria-expanded={menuOpen}
+          aria-controls={menuOpen ? "composer-add-menu" : undefined}
           disabled={disabled || offline}
           onClick={() => {
             setMenuOpen((open) => !open);
@@ -695,7 +696,7 @@ export function Composer({
       ) : null}
 
       {menuOpen ? (
-        <div className="composer__menu" role="group" aria-label="Add to the message">
+        <div className="composer__menu" id="composer-add-menu" role="group" aria-label="Add to the message">
           {client !== undefined && files !== null ? (
             <div className="composer__files">
               <span className="composer__menulabel">Workspace files</span>

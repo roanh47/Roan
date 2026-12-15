@@ -127,7 +127,7 @@ export function MermaidDiagram({ source }: { source: string }): ReactElement | n
   const summary = chart.nodes.map((node) => node.label).join(", ");
   return (
     <figure className="md__diagram" role="img" aria-label={`Diagram: ${summary}`}>
-      <svg viewBox={`0 0 ${String(width)} ${String(height)}`} className="md__diagram-svg">
+      <svg viewBox={`0 0 ${String(width)} ${String(height)}`} className="md__diagram-svg" aria-hidden="true" focusable="false">
         <defs>
           <marker id="roan-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 0 L 10 5 L 0 10 z" className="md__diagram-arrow" />

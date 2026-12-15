@@ -27,9 +27,9 @@ export function ControllingBar({
   if (state?.ok !== true || state.available !== true || state.allowed !== true) return null;
   const left = minutesLeft(state.expiresAt, now);
   return (
-    <div className="controllingbar" role="status" aria-label="Roan is controlling this device">
+    <div className="controllingbar" role="group" aria-label="Roan is controlling this device">
       <span className="dock__dot" aria-hidden="true" />
-      <span className="controllingbar__text">
+      <span className="controllingbar__text" role="status">
         Roan is controlling this device
         {left > 0 ? ` · ${String(left)} ${left === 1 ? "minute" : "minutes"} left` : ""}
       </span>

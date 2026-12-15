@@ -169,6 +169,7 @@ export function FileExplorer({
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState>({ state: "idle" });
   const requestToken = useRef(0);
+  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
 
   const wantedNode = pickedNode ?? node;
   const activeNodeId = nodes.some((entry) => entry.node === wantedNode)
@@ -303,13 +304,39 @@ export function FileExplorer({
             {isOpen ? (
               <div className="explorer__body">
                 <div className="explorer__browse">
-                  <div className="explorer__roots" role="tablist" aria-label="Roots">
-                    {folders.map((folder) => (
+                  <div
+                    className="explorer__roots"
+                    role="tablist"
+                    aria-label="Roots"
+                    onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+                      const delta =
+                        event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                      if (delta === 0 && event.key !== "Home" && event.key !== "End") return;
+                      event.preventDefault();
+                      const at = folders.findIndex((folder) => folder.root === activeRoot);
+                      const next =
+                        event.key === "Home"
+                          ? 0
+                          : event.key === "End"
+                            ? folders.length - 1
+                            : (at + delta + folders.length) % folders.length;
+                      const folder = folders[next];
+                      if (folder !== undefined) chooseRoot(folder.root);
+                      tabButtons.current[next]?.focus();
+                    }}
+                  >
+                    {folders.map((folder, folderIndex) => (
                       <button
                         key={folder.root}
+                        ref={(node) => {
+                          tabButtons.current[folderIndex] = node;
+                        }}
                         type="button"
                         role="tab"
+                        id={`explorer-tab-${folder.root}`}
+                        aria-controls="explorer-panel"
                         aria-selected={folder.root === activeRoot}
+                        tabIndex={folder.root === activeRoot ? 0 : -1}
                         className={
                           folder.root === activeRoot
                             ? "explorer__root explorer__root--active"
@@ -327,6 +354,7 @@ export function FileExplorer({
                     ))}
                   </div>
 
+                  <div role="tabpanel" id="explorer-panel" aria-labelledby={`explorer-tab-${activeRoot}`}>
                   <nav className="explorer__crumb" aria-label="Path">
                     <button
                       type="button"
@@ -364,6 +392,11 @@ export function FileExplorer({
                     className="explorer__rows"
                     role="group"
                     aria-label={`Files in ${cwd.length === 0 ? ROOT_LABEL[activeRoot] : cwd}`}
+                    aria-activedescendant={
+                      rows[activeCursor] === undefined
+                        ? undefined
+                        : `explorer-row-${String(activeCursor)}`
+                    }
                     tabIndex={0}
                     onKeyDown={onKeyDown}
                   >
@@ -377,7 +410,9 @@ export function FileExplorer({
                           <li key={row.path}>
                             <button
                               type="button"
+                              id={`explorer-row-${String(index)}`}
                               className={classes.join(" ")}
+                              aria-current={row.path === openPath ? "true" : undefined}
                               aria-label={row.kind === "dir" ? `Open folder ${row.path}` : `Open ${row.path}`}
                               onClick={() => {
                                 setCursor(index);
@@ -401,6 +436,7 @@ export function FileExplorer({
                       })}
                     </ul>
                   </div>
+                  </div>
                 </div>
 
                 {openPath !== null ? (
@@ -410,8 +446,8 @@ export function FileExplorer({
                       <span className="explorer__size">{previewMeta(preview, busy)}</span>
                     </div>
 
-                    {preview.state === "loading" ? <p className="explorer__empty">Reading…</p> : null}
-                    {preview.state === "error" ? <p className="explorer__status">{preview.message}</p> : null}
+                    {preview.state === "loading" ? <p className="explorer__empty" role="status">Reading…</p> : null}
+                    {preview.state === "error" ? <p className="explorer__status" role="alert">{preview.message}</p> : null}
                     {preview.state === "ready" ? (
                       preview.value.binary === true ? (
                         <p className="explorer__empty">Binary file — each device keeps its own copy.</p>

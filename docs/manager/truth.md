@@ -182,8 +182,20 @@ Rules of this list:
   objects are normalised centrally; tailnet/doctor/update replies
   are validated, sign-in/auth URLs must be http(s); the session-tree
   fold is iterative (a 20k-deep branch chain overflowed the stack).
-  A11y semantics fixes and counts are recorded with the batch's final
-  commit below. Not pushed; real screen reader unverified.
+  A11y semantics: effort/permission single-choice groups are real
+  radiogroups (roving tabindex, arrows), explorer roots a real tab
+  pattern (tabpanel, roving, arrows) with the file cursor announced
+  via aria-activedescendant, model list a listbox with selected/
+  current named, command palette listbox labelled, live regions no
+  longer nested inside buttons (rail approval/update badges, banner
+  and controlling bar restructured), the composer's dangling
+  aria-describedby now points at an always-present turn status,
+  transcript photos named, diagram drawings hidden behind their
+  figure label, meter values clamped, repeated Revoke buttons and
+  device live state named in words. Proof:
+  `web/src/malformed.dom.test.tsx` (malformed payloads render inert)
+  plus the existing a11y suites. Not pushed; real screen reader
+  unverified.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
@@ -496,7 +508,7 @@ were not changed.
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts`; `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence; round 5 batch B adds synced `setupGuideDismissed`, `modelConfigured` in state, `setup_guide` frame, and provider error recovery wording (bad key / missing model / unreachable, unreachable stays retryable) with unit tests in `src/daemon/settings.test.ts` + `src/providers/retry.test.ts` | setup guide + onboarding recovery UI landed in the same batch (`web/src/onboarding.ts`, `SetupGuide`, gated create/join, join recovery hints; web tests); pairing timeout/recovery + no-peers guidance and empty-state setup hint landed in the same batch; walked by `tests/walking-onboarding.test.ts` (default-not-configured, refused join, bad key, unreachable, pairing wrong/right/replay, synced dismissal, first turn against the stub); real-device first run still open |
 | S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket, whatever the page origin; filter + fetch) | native shell on a real device |
-| S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; `web/src/contrast.test.ts` (AA tokens, both themes/accents); `web/src/components/a11y.dom.test.tsx` (slash-menu keyboard, distinct names); aria/role usage; reduced-motion; round 6 batch E audit | no a11y device pass (screen reader, real phone) |
+| S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; `web/src/contrast.test.ts` (AA tokens, both themes/accents); `web/src/components/a11y.dom.test.tsx` (slash-menu keyboard, distinct names); `web/src/a11y.dom.test.tsx` (main-surface contract); round 9 batch B semantics audit (`web/src/malformed.dom.test.tsx`: radiogroup/tab/listbox patterns, live regions, nested-status removal, dangling aria-describedby fixed); aria/role usage; reduced-motion | no a11y device pass (screen reader, real phone) |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | PROVEN | `web/src/panels/JobsPanel.test.tsx`; `tests/walking-tools.test.ts` (S45/S46 frames) | — |
 | S46 | cron schedules fire turns | PROVEN | `tests/walking-cron.test.ts` (round 6: job saved by frame fires on a tick through the full daemon — claim events, titled conversations, prompts in the model requests, answers on the chain, one-shot switches itself off, second tick refires nothing); `src/daemon/cron-runner.test.ts` (claim event, two runners fire once); `web/src/panels/SchedulesPanel.test.tsx` | firing while the app is closed on a real phone/desktop unproven |

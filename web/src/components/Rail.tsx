@@ -160,13 +160,14 @@ export function Rail({
         <input
           ref={searchRef}
           className="rail__search"
+          type="search"
           placeholder="Search chats and messages"
           aria-label="Search chats and messages"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
 
-        {exportNote !== null ? <p className="rail__exportnote">{exportNote}</p> : null}
+        {exportNote !== null ? <p className="rail__exportnote" role="status">{exportNote}</p> : null}
         <div className="rail__sessions">
           {searching ? (
             hits.length === 0 ? (
@@ -243,14 +244,14 @@ export function Rail({
                         {session.pinned === true ? "⚑ " : ""}
                         {depth > 0 ? `↳ ${session.title}` : session.title}
                         {(pendingApprovals?.get(session.id) ?? 0) > 0 ? (
-                          <span
-                            className="rail__approval"
-                            role="status"
-                            aria-label={`${String(pendingApprovals?.get(session.id) ?? 0)} approval waiting in this chat`}
-                            title="An approval is waiting in this chat"
-                          >
-                            ● {String(pendingApprovals?.get(session.id) ?? 0)}
-                          </span>
+                          <>
+                            <span className="rail__approval" aria-hidden="true" title="An approval is waiting in this chat">
+                              ● {String(pendingApprovals?.get(session.id) ?? 0)}
+                            </span>
+                            <span className="sr-only">
+                              {` (${String(pendingApprovals?.get(session.id) ?? 0)} approval waiting in this chat)`}
+                            </span>
+                          </>
                         ) : null}
                       </button>
                       <button
@@ -314,12 +315,13 @@ export function Rail({
                 type="button"
                 className="rail__archivetoggle"
                 aria-expanded={showArchived}
+                aria-controls={showArchived ? "rail-archived-list" : undefined}
                 onClick={() => setShowArchived((value) => !value)}
               >
                 {showArchived ? "Hide archived" : `Archived (${String(archivedSessions.length)})`}
               </button>
               {showArchived ? (
-                <ul className="rail__list">
+                <ul className="rail__list" id="rail-archived-list">
                   {archivedSessions.map((session) => (
                     <li key={session.id}>
                       <div className="rail__row">
@@ -367,13 +369,17 @@ export function Rail({
         <button
           type="button"
           className={settingsActive ? "rail__footer rail__footer--active" : "rail__footer"}
+          aria-current={settingsActive ? "page" : undefined}
           onClick={onOpenSettings}
         >
           ⚙ Settings
           {updateAvailable === true ? (
-            <span className="rail__updatebadge" role="status">
-              Update
-            </span>
+            <>
+              <span className="rail__updatebadge" aria-hidden="true">
+                Update
+              </span>
+              <span className="sr-only"> (update available)</span>
+            </>
           ) : null}
         </button>
       </aside>

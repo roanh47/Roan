@@ -390,9 +390,11 @@ export function buildRows(events: readonly ChainEvent[], _local: string): Row[] 
       }
       case "compaction": {
         flush();
-        const covers = isRecord(data) && typeof data["covers"] === "number" ? data["covers"] : null;
-        const before = isRecord(data) && typeof data["tokensBefore"] === "number" ? data["tokensBefore"] : null;
-        const after = isRecord(data) && typeof data["tokensAfter"] === "number" ? data["tokensAfter"] : null;
+        const count = (value: unknown): number | null =>
+          typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+        const covers = isRecord(data) ? count(data["covers"]) : null;
+        const before = isRecord(data) ? count(data["tokensBefore"]) : null;
+        const after = isRecord(data) ? count(data["tokensAfter"]) : null;
         const parts = ["compacted"];
         if (covers !== null) parts.push(`${String(covers)} messages summarised`);
         if (before !== null && after !== null) {
@@ -576,7 +578,7 @@ function RowView({
               className="bubble__photo"
               key={`photo-${String(index)}`}
               src={`data:${entry.mime};base64,${entry.data}`}
-              alt=""
+              alt={`Attached photo ${String(index + 1)}`}
             />
           ))}
           {row.attachmentNames.map((name, index) => (
@@ -651,7 +653,7 @@ function RowView({
           {row.text.length > 0 ? (
             <Markdown source={row.text} />
           ) : (
-            <span className="answer__caret" aria-label="Roan is answering" />
+            <span className="answer__caret" role="status" aria-label="Roan is answering" />
           )}
           {row.usage !== undefined ? (
             <p className="answer__usage">
@@ -811,6 +813,7 @@ function CopyChip({ text, label = "Copy" }: { text: string; label?: string }): R
     <button
       type="button"
       className="answer__action"
+      aria-live="polite"
       onClick={() => {
         void navigator.clipboard?.writeText(text).then(
           () => {

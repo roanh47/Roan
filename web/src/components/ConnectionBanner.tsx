@@ -60,9 +60,9 @@ export function ConnectionBanner({ status, reason, issue, onRetry, onPairCode }:
   const why = typeof reason === "string" && reason.trim().length > 0 ? reason.trim() : null;
 
   return (
-    <div className="connbanner" role="status" aria-live="polite">
+    <div className="connbanner" role="region" aria-label="Daemon connection">
       <span className="connbanner__dot" aria-hidden="true" />
-      <span className="connbanner__text">
+      <span className="connbanner__text" role="status">
         <strong className="connbanner__headline">{issue === "auth" ? "Daemon refused this device" : "Daemon not connected"}</strong>
         <span className="connbanner__detail">{why === null ? detail : `${detail} · ${why}`}</span>
       </span>

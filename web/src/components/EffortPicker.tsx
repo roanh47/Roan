@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { useRef } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 
 /**
  * How hard the model thinks: low, normal or high. One picker for the
@@ -25,18 +26,47 @@ export function EffortPicker({
   /** Show the "Thinking effort" caption beside the pills (the sheet). */
   labelled?: boolean;
 }): ReactElement {
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  const selected = effort === null ? 0 : EFFORTS.indexOf(effort);
+  // One choice of three is a radiogroup, not three toggles: one Tab
+  // stop, arrows move and pick (the radio pattern screen readers expect).
+  function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
+    if (delta === 0 && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? EFFORTS.length - 1
+          : (selected + delta + EFFORTS.length) % EFFORTS.length;
+    const level = EFFORTS[next];
+    if (level !== undefined) onPick(level);
+    buttons.current[next]?.focus();
+  }
   return (
     <div
-      role="group"
+      role="radiogroup"
       aria-label="Thinking effort"
+      onKeyDown={onKeyDown}
       style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "calc(13px * var(--font-scale))" }}
     >
       {labelled ? <span style={{ color: "var(--faint)" }}>Thinking effort</span> : null}
-      {EFFORTS.map((level) => (
+      {EFFORTS.map((level, index) => (
         <button
           key={level}
+          ref={(node) => {
+            buttons.current[index] = node;
+          }}
           type="button"
-          aria-pressed={effort === level}
+          role="radio"
+          aria-checked={effort === level}
+          tabIndex={index === selected ? 0 : -1}
           onClick={() => onPick(level)}
           style={{
             padding: "8px 14px",

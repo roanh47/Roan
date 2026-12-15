@@ -79,7 +79,7 @@ export function SettingsView({
   return (
     <>
     {page === "menu" ? (
-        <section className="panel settings">
+        <nav className="panel settings" aria-label="Settings">
           <input
             className="settings__search"
             type="search"
@@ -123,12 +123,19 @@ export function SettingsView({
               </span>
             </button>
           ))}
+          {searching ? (
+            <p className="sr-only" role="status">
+              {found.rows.length + found.deep.length === 0
+                ? `No settings match ${query.trim()}`
+                : `${String(found.rows.length + found.deep.length)} settings match ${query.trim()}`}
+            </p>
+          ) : null}
           {searching && found.rows.length === 0 && found.deep.length === 0 ? (
-            <p className="panel__sub" role="status">
+            <p className="panel__sub">
               No settings match “{query.trim()}”.
             </p>
           ) : null}
-        </section>
+        </nav>
       ) : page === "providers" ? (
         <ProvidersPanel
           client={client}
