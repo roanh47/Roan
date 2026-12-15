@@ -275,6 +275,33 @@ evidence until this branch merges and is re-audited:
   peers, real browser CDP, desktop notifications/deep links/autostart,
   TTS/dictation, deferred tool schemas, Diff component mounting.
 
+### 1.7 Decision needed: conflict semantics (S50)
+
+When two nodes append at the same seq while partitioned, today both events
+are rebased and a conflict is reported, but the two stores can end in
+different order (`tests/integration/sync-two-nodes.test.ts`, skipped).
+Options for the owner, in increasing order of machinery:
+
+1. **Deterministic merge order.** Sort colliding events by a total order
+   every node computes identically (e.g. `(seq, lamport, nodeId, eventId)`)
+   and re-fold. No data loss, no user prompt; conversation order after a
+   partition may interleave oddly, and tool side effects already happened.
+   Needs: ordering key in the store, re-fold proof, unskip the test.
+2. **Freeze and ask.** On a hard conflict, stop appending on both nodes,
+   show both branches in the app, owner picks the surviving order (or keeps
+   both as branch sessions). Safest for trust, worst for "it just works";
+   a phone in a pocket can freeze the PC.
+3. **Branch sessions.** Each side's post-partition events become a branch
+   session (the C01/C04 machinery already exists); the chain keeps both,
+   nothing is reordered, the owner continues in either. Most honest model
+   of what happened; needs branch-on-conflict plumbing and UI copy.
+4. **Single-writer lease.** Prevent the collision: a turn needs a short
+   lease gossiped between nodes; partitioned nodes queue instead of
+   appending. Breaks offline turns on the phone — against the design.
+
+Recommendation recorded for the owner: option 3 if branch plumbing is
+cheap, else option 1. Not implemented; needs the owner's call.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).
