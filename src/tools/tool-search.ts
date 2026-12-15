@@ -32,6 +32,8 @@ export const CORE_TOOL_NAMES: ReadonlySet<string> = new Set([
   "ask_user",
   "todo",
   "run_on_node",
+  "process",
+  "delegate",
   "tool_search",
 ]);
 
