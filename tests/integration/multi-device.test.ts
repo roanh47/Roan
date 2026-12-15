@@ -396,11 +396,13 @@ it(
         attachments: [{ name: "notes.txt", content: "attachment body that must survive" }],
         images: [{ mime: "image/png", data: photo }],
       });
-      const blob = Buffer.alloc(600_000);
+      // Sized to stay a multi-chunk blob without filling a small tmpfs:
+      // the simulation root lives under os.tmpdir() like every harness here.
+      const blob = Buffer.alloc(200_000);
       for (let i = 0; i < blob.length; i += 1) blob[i] = (i * 31 + 7) % 251;
       const blobHash = hashBuffer(blob);
       await writeFile(join(a.workspace, "big.bin"), blob);
-      for (const part of blobChunks(blob)) {
+      for (const part of blobChunks(blob, 64 * 1024)) {
         a.append("blob", { hash: blobHash, path: "big.bin", ...part });
       }
       a.append("workspace", { op: "put", path: "big.bin", blobHash, bytes: blob.length });
@@ -424,6 +426,7 @@ it(
       // every event exactly once, contiguous, attachment and blob intact.
       mesh.link("d", "b");
       await mesh.settle("d to finish catching up through b");
+      assert.deepEqual(d.errors, [], "interrupted catch-up is not a sync error");
       assertExactConvergence(mesh.nodes);
       const landed = await readFile(join(d.workspace, "big.bin"));
       assert.equal(landed.length, blob.length);
@@ -438,7 +441,6 @@ it(
       assert.deepEqual((attached.data as { images?: unknown }).images, [
         { mime: "image/png", data: photo },
       ]);
-      assert.deepEqual(d.errors, [], "interrupted catch-up is not a sync error");
     });
   },
 );
