@@ -50,6 +50,16 @@ Rules of this list:
   import, MCP resources/prompts, chart rendering, permission-mode presets.
   Inbound webhook frames are `webhook_inbound_*` (the outbound config kept
   `webhook_config_*`/`webhook_secret_*`).
+- Local gate on `muse-build` after round 9 (2026-12-15): typecheck,
+  build, 1,846 unit, 230 source, 14 integration (1 skipped: conflict
+  semantics, owner decision), 478 web, web build, ownership check
+  (820 files), check:docs, check:deps, check:release, scan:secrets,
+  perf:budget (15/15) — all green on the merged tree. Batches A–F
+  merged (property tests, UI fuzz/a11y, preview/mermaid hardening,
+  backup/migration drills, security threat model + pen tests, DX/test
+  speed); not pushed. Real devices, Tailscale peers, native shells,
+  live model, real screen reader and real browser rendering remain
+  unverified.
 - Round 5 batch B on `r5-b` (2026-12-15, onboarding for laptop+phone, no
   server): setup guide (model → second device → first message) derived
   from synced state with a synced dismissal, gated create/join with join
