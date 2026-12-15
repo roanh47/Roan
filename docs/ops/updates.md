@@ -104,7 +104,7 @@ person reads:
 | Platform | Action | What the app does | What it cannot do alone |
 | --- | --- | --- | --- |
 | Linux | `download` | Verifies the AppImage, then replaces the running file in place when that file is writable | Nothing, when the file is writable. When it is not (`/opt`, root-owned), the new file must be started from wherever it was saved |
-| Windows | `download` | Verifies the `.exe` and hands it over to be opened | Run the NSIS installer: it must be opened and confirmed, and it will replace the installed version |
+| Windows | `download` | Verifies the `.msi` and hands it over to be opened | Run the MSI installer: it must be opened and confirmed, and `msiexec` replaces the installed version in place |
 | macOS | `download` | Verifies the `.dmg` and hands it over to be opened | Mount the image, copy `Roan.app` into `Applications` and get past Gatekeeper |
 | Android | `manual` | Verifies the APK and hands the file to the system package installer | Replace its own package. Android always shows its own install confirmation |
 
@@ -123,12 +123,14 @@ Two honest caveats:
 - The file must be writable by the user running it. When it is not, the plan says
   so and the user starts the new file from where it was saved (`chmod +x`).
 
-### Windows (NSIS `.exe`)
+### Windows (MSI)
 
-The download is an installer image, not a replacement file. This module fetches
-and verifies it; the user opens it and the NSIS installer replaces the installed
-version. Nothing in the app runs the installer silently, and nothing pretends
-the update is applied once the download finishes.
+The download is an installer package, not a replacement file. This module
+fetches and verifies it; the user opens it and `msiexec` replaces the
+installed version in place. Nothing in the app runs the installer
+silently, and nothing pretends the update is applied once the download
+finishes. (The picker still accepts a legacy `.exe` name from old
+releases; nothing builds one.)
 
 The installer is not Authenticode-signed today, so SmartScreen warns on first
 run ("More info" → "Run anyway"). A signed build removes the warning; it does
@@ -197,8 +199,8 @@ wherever the update is described.
 
 ## Checklist for a release that ships updates
 
-- [ ] `package.json`, `src-tauri/tauri.conf.json`, `src/version.ts` and the
-      workflow's `APP_VERSION` name the same version.
+- [ ] `npm run check:release` passes: all eleven version copies agree,
+      and `CHANGELOG.md` was regenerated for the range.
 - [ ] The release is published, not a draft, and not marked prerelease.
 - [ ] The asset names still match the table above
       (`npx tsx --test tests/release-assets.test.ts`).

@@ -53,6 +53,8 @@ single status list.
 
 Three documents carry the detail:
 
+- [CHANGELOG.md](CHANGELOG.md) — generated from commit subjects
+  (`npm run changelog`); regenerate it before a release.
 - [docs/api.md](docs/api.md) — the control port frame by frame, read from
   `control.ts` / `control-protocol.ts` / `main.ts`, plus the SDK's subset.
 - [docs/a2a.md](docs/a2a.md) — why there is no agent-to-agent protocol here, and
@@ -244,7 +246,7 @@ runs in a foreground service; on desktop it stops when the window closes.
 | Remote tools between nodes | **working** — `run_on_node` over `tool_req`/`tool_res` |
 | Desktop app (msi/dmg/AppImage) | **working** — Tauri shell, daemon as a sidecar; all three built by CI; real Windows/macOS launches not proven yet |
 | Phone app (apk) | **working** — daemon in the apk via `libnode`, foreground service; the start on a real phone is not proven yet |
-| Distribution (binaries, npm) | **partial** — v0.1.9 published with msi, dmg, AppImage and apk; no npm package |
+| Distribution (binaries, npm) | **partial** — v0.1.9 published with msi, dmg, AppImage and apk; the `roan` CLI bin installs from a checkout or packed tarball (`cli/README.md`), but there is no npm registry package |
 
 What each part proves, and what is still open, is in
 [docs/manager/truth.md](docs/manager/truth.md).

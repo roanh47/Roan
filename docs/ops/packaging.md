@@ -34,11 +34,16 @@ as one JS file run in-process on libnode.
 ## 2. What a release is
 
 A tag of the form `v<version>`, where `<version>` matches `version` in
-`src-tauri/tauri.conf.json` (currently 0.1.9, and every copy agrees:
-`package.json`, `web/package.json`, `Cargo.toml`, `src/version.ts`, the
-workflow's `APP_VERSION`). Four files hang off it — one Windows, one macOS,
-one Linux, one APK — named `Roan-<version>-<arch>.<ext>` (APK without arch)
-and nothing else; the publish job deletes strays and fails on a missing file.
+`src-tauri/tauri.conf.json` (currently 0.1.9, and every copy agrees —
+`npm run check:release` proves all eleven: both `package.json` files,
+both lockfiles, `Cargo.toml`, `Cargo.lock`, `src/version.ts` and the
+workflow's `APP_VERSION` included). Four installers hang off it — one
+Windows, one macOS, one Linux, one APK — named
+`Roan-<version>-<arch>.<ext>` (APK without arch), plus the Tauri updater
+feed `latest.json` and the signed updater artifacts it points at
+(`.sig` files, the macOS `.app.tar.gz`). The publish job deletes any
+other stray and fails on a missing installer or an unsigned feed. The
+published v0.1.9 predates the feed and carries only the four installers.
 
 | Platform | Artifact | Produced by |
 | --- | --- | --- |
@@ -101,63 +106,52 @@ GitHub publishes per asset, verified by the in-app updater on download; the
 updater artifacts themselves are minisign-signed for the Tauri updater.
 
 An AppImage also does not put anything in the application menu. A user who
-wants a launcher entry needs one written to
-`~/.local/share/applications/`, with the correct absolute path to wherever they
-put the file. That entry is what the desktop-entry helper generates; installing
-it remains a manual step, or a job for a real package format.
+wants a launcher entry writes one to `~/.local/share/applications/` by
+hand, with the correct absolute path to wherever they put the file (the
+desktop-entry helper that generated one was deleted as unreachable in
+round 3); a real package format would own this instead.
 
 Manual steps: decide whether to sign, publish the checksum, install the desktop
 entry, and test on a distribution that is not the build machine — different
 WebKitGTK versions are the usual surprise.
 
-## 6. The helpers in `src/packaging/`
+## 6. The helpers that exist
 
-These modules compute release metadata. Each is a plain function over data: a
-version in, a string or object out. They do not run a build, do not open a
-network connection, do not read or hold a key, and do not sign or upload
-anything.
+`src/packaging/` holds exactly three modules, all on the live update
+path. The metadata helpers an earlier version of this page listed
+(icons, checksums, winget, desktop-entry, notarize, appimage, msix,
+release-checklist, release-manifest, changelog) were deleted in round 3
+as unreachable duplicates; git history keeps them, and nothing should
+describe them as present.
 
-| Module | What it produces |
+| Module | What it does |
 | --- | --- |
-| `semver.ts` | strict `major.minor.patch` parsing, bumping and formatting |
-| `icons.ts` | the size matrix per platform, the sizes missing from a set, canonical file names |
-| `checksums.ts` | SHA-256 for a list of paths, and `sha256sum`-compatible text |
-| `winget.ts` | a winget manifest object, plus double-quoted YAML for it |
-| `desktop-entry.ts` | a `.desktop` file: name, exec line, icon, category |
-| `notarize.ts` | the sign → zip → submit → staple plan as argument vectors |
+| `semver.ts` | strict `major.minor.patch[-prerelease]` parsing and comparison |
 | `github-releases.ts` | the update check, asset picking, planning and verified download |
-| `update-flow.ts` / `update-feed.ts` / `updater.ts` | one-call update preparation; the Tauri updater feed shape |
-| `appimage.ts`, `bundle-download.ts`, `changelog.ts`, `msix.ts`, `release-checklist.ts`, `release-manifest.ts` | AppImage handling, bundle download, changelog, MSIX shape, release checklist/manifest |
+| `update-flow.ts` | one call that does all of it for the daemon's update requests |
 
-A few of them mirror values that already exist elsewhere: the manifest
-identifier matches `identifier` in `tauri.conf.json` (`dev.roan`), which is
-already publisher-and-app shaped, and the desktop category matches
-`bundle.category` (`DeveloperTool`). The helpers are where those values are
-meant to be read from one place rather than retyped.
+Release-time generation lives in `scripts/`, not in the daemon:
 
-Nothing here decides a version. `semver.ts` parses, bumps and formats; it does
-not read the config files. The copies currently agree at 0.1.9
-(`tauri.conf.json`, `Cargo.toml`, `package.json`, `web/package.json`,
-`src/version.ts`, workflow `APP_VERSION`), and the publish job fails unless
-the tag is exactly `v` plus the `tauri.conf.json` version — but bumping every
-copy is still a hand step.
+| Script | What it does |
+| --- | --- |
+| `check-release.mjs` (`npm run check:release`) | every version copy agrees; Tauri config points at the real bundle, icons and updater feed; workflows only call scripts that exist; the dry run publishes nothing |
+| `make-latest-json.mjs` | builds the updater feed from the bundler's `.sig` files; fails when nothing was signed |
+| `changelog.mjs` (`npm run changelog`) | generates `CHANGELOG.md` from commit subjects in a range, verbatim |
+| `build-sidecar.mjs` | bundles the daemon into the single executable the desktop shell spawns |
+| `check-artifacts.sh` | after a release, asserts the published assets are the four installers plus `latest.json` (updater artifacts allowed, strays not) |
 
-`checksums.ts` reports a file it could not read instead of throwing, so a caller
-can see the full set and decide whether a package may ship. `winget.ts` validates
-its input and fails loudly, because winget rejects a bad identifier at
-submission time. `notarize.ts` takes the *names* of credential environment
-variables and emits a literal `$NAME` for the shell to expand — it never reads,
-echoes or stores the values.
-
-All of the modules above are in the tree, most with tests. The update path
-(`github-releases.ts` + `update-flow.ts`) is live behind the daemon's
-`update_check`/`update_download` requests and the About screen's update card;
-the rest are metadata helpers the release process may call.
+Nothing here decides a version. The copies currently agree at 0.1.9 and
+`check:release` (in CI and in the publish job) fails when they drift,
+but bumping every copy is still a hand step. The manifest identifier
+matches `identifier` in `tauri.conf.json` (`dev.roan`) and the desktop
+category matches `bundle.category` (`DeveloperTool`).
 
 ## 7. What a person does, in order
 
 1. Pick the version and apply it to every copy by hand — the config, the
-   manifests, and the tag.
+   manifests, both lockfiles and the tag — then run
+   `npm run check:release` and regenerate `CHANGELOG.md`
+   (`node scripts/changelog.mjs --from <last-tag> --out CHANGELOG.md`).
 2. Build the bundle: `npm --prefix web run build`, then build the shell on each
    target platform.
 3. Sign, if and only if a certificate is in hand. This is the step that cannot
@@ -182,10 +176,12 @@ workflow's `APP_VERSION`, which must be bumped with the rest. A
   the exception: release-signed with the permanent key, cert-checked in CI.
 - **No store listings.** No Microsoft Store, Mac App Store, Flathub or Snap
   entry exists. Distribution is a file the user downloads.
-- **No Tauri updater feed.** `tauri.conf.json` names a `latest.json` endpoint
-  and bundles are updater-signed, but the release publishes no feed, so the
-  in-app update path is the GitHub-releases check (`docs/ops/updates.md`),
-  which downloads and verifies but does not silently install.
+- **Updater feed unproven live.** `tauri.conf.json` names a `latest.json`
+  endpoint and the release workflow now generates and publishes the feed
+  from the bundler's `.sig` files (`docs/ops/updates.md`), but no release
+  since that landed has proven it end to end — v0.1.9 predates it, and
+  whether the macOS dmg target emits the `.app.tar.gz` updater artifact
+  is unknown until a real run.
 - **No device proof for the desktop artifacts.** The MSI and DMG have never
   been launched on real Windows/macOS; the AppImage has a headless smoke run
   (`docs/ops/release.md`).

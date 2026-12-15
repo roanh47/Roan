@@ -33,9 +33,10 @@ artifacts are built and published, the device proof is open
 - **macOS** — ad-hoc signed, no Developer ID and no notarisation ticket.
   Gatekeeper refuses the first launch; right-click `Roan.app` → Open → Open,
   or allow it under System Settings → Privacy & Security.
-- **Linux** — the AppImage has no embedded GPG signature. The integrity check
-  is the SHA-256 GitHub publishes per asset, which the in-app updater verifies
-  on download.
+- **Linux** — the AppImage has no embedded GPG signature. The in-app
+  updater verifies the minisign signature in the published `latest.json`
+  feed; a manual download's integrity check is the SHA-256 GitHub
+  publishes per asset.
 - **Android** — signed with Roan's own permanent release key, checked in CI
   against `signing/android-cert-sha256.txt` before publishing, so updates
   install in place. It is not a Play Store build; Play Protect may flag it as
@@ -47,10 +48,19 @@ report.
 
 ## Linux launcher entry
 
-An AppImage adds nothing to the application menu. The `.desktop` helper in
-`src/packaging/desktop-entry.ts` generates an entry, but writing it to
-`~/.local/share/applications/` — with the absolute path to wherever the
-AppImage sits — is still manual.
+An AppImage adds nothing to the application menu, and no helper writes
+an entry for you. By hand, as `~/.local/share/applications/roan.desktop`
+with the absolute path to wherever the AppImage sits:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Roan
+Exec=/home/<user>/Roan-<version>-x86_64.AppImage
+Icon=roan
+Categories=Development;
+Terminal=false
+```
 
 ## Where `~/.Roan` lives
 

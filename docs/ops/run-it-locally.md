@@ -8,9 +8,11 @@ is the developer path.
 ## Build
 
 ```sh
-npm install
+npm ci              # root dependencies, from the lockfile
 npm run build       # tsc -p tsconfig.json, writes dist/
 npm run typecheck   # tsc --noEmit, when you only want errors
+npm --prefix web ci && npm --prefix web run build   # web/dist, the UI the daemon serves
+npm run check:release   # version copies, Tauri config, workflow/script references
 ```
 
 `package.json` says Node >=22, but `src/chain/store.ts` imports `node:sqlite`,
@@ -81,10 +83,11 @@ npm run build   # tests execute dist/, so build first
 npm test        # node --test dist/**/*.test.js
 ```
 
-At the round-2 gate (2026-12-15, recounted for this page): 1,744 unit tests
-(`npm test` over `dist/`), 152 source/walking tests
-(`npx tsx --test tests/*.test.ts`), 6 integration tests plus 1 skipped
-(conflict semantics), and 195 web tests (`npm --prefix web test`). No test
+Counts move every round; the current gate numbers live in
+`docs/manager/truth.md` ("Where the line is"). The suites are unit
+(`npm test` over `dist/`), source/walking (`npx tsx --test tests/*.test.ts`),
+integration (`npx tsx --test tests/integration/*.test.ts`, 1 skipped:
+conflict semantics) and web (`npm --prefix web test`). No test
 touches the network or a real key; provider tests use
 `src/testing/stub-provider.ts`. More in `docs/ops/testing.md` (harness) and
 `docs/daemon.md` (protocol).
