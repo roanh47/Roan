@@ -88,6 +88,8 @@ import type { ComputerDriver } from "../computer/actions.js";
 import type { GrantStore } from "../computer/grant.js";
 import type { RemoveOutcome } from "./control.js";
 import type { CronRunner } from "./cron-runner.js";
+import type { BackupRunner } from "./backup-runner.js";
+import { parseBackupPatch } from "./backup-settings.js";
 import type { EnvSync } from "./env-sync.js";
 import type { Replication } from "./replication.js";
 import type { Turns } from "./turns.js";
@@ -118,6 +120,7 @@ export interface ControlDeps
   readonly workspace: WorkspaceSync;
   readonly replication: Replication;
   readonly cron: CronRunner;
+  readonly backup: BackupRunner;
   readonly stopDaemon: (reason: string) => Promise<void>;
   readonly memory: MemoryStore;
   readonly skills: SkillLibrary;
@@ -180,6 +183,7 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
     workspace,
     replication,
     cron,
+    backup,
     stopDaemon,
     memory,
     skills,
@@ -1251,6 +1255,35 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           }
         }
         reply({ ok: true, path, html: htmlPath, shared, count: 1 });
+        return;
+      }
+      if (kind === "backup_settings" || kind === "backup_status" || kind === "backup_now") {
+        // The schedule is a synced setting; the bundles are this device's
+        // own copies. Without fields this is a question; with fields the
+        // schedule is saved and published like every setting (rule 9).
+        if (kind === "backup_now") {
+          try {
+            const info = backup.backupNow();
+            reply({ ok: true, ...info, status: backup.status() });
+          } catch (error) {
+            reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+        if (kind === "backup_settings" && (data["enabled"] !== undefined || data["schedule"] !== undefined || data["keep"] !== undefined)) {
+          try {
+            const patch = parseBackupPatch({
+              ...(data["enabled"] !== undefined ? { enabled: data["enabled"] } : {}),
+              ...(data["schedule"] !== undefined ? { schedule: data["schedule"] } : {}),
+              ...(data["keep"] !== undefined ? { keep: data["keep"] } : {}),
+            });
+            await saveShared({ backup: patch });
+          } catch (error) {
+            reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+        }
+        reply({ ok: true, ...backup.status() });
         return;
       }
       if (kind === "restore_backup") {

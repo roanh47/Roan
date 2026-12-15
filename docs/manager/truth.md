@@ -868,3 +868,18 @@ Every new setting is synced (rule 9); no new dependency.
   chain/sessions/config, tampered restore moves nothing),
   `src/daemon/restore.test.ts`. Restore on Windows with the db open remains
   unverified, as before.
+- Scheduled backups: synced `backup` setting (default on, `daily 03:30`,
+  keep 7; repeating cron rhythms only, one-shot refused, only a literal
+  `false` disables) in `src/daemon/backup-settings.ts`, scheduler riding
+  the cron runner's 30s tick (`backupTick` in `src/daemon/cron-runner.ts`,
+  `src/daemon/backup-runner.ts`; no chain claim — every device backs up
+  its own copy, newest bundle is the last-run record, catch-up is one
+  bundle, retention prunes only readable bundles). Frames
+  `backup_settings`/`backup_status`/`backup_now`; Backups card on
+  Settings → Sync with schedule presets, keep count, latest bundle and
+  the treat-as-secret warning; settings search deep items. Proof:
+  `src/daemon/backup-runner.test.ts` (parse/patch/due/round-trip, tick
+  first/wait/due/manual/prune/off), `web/src/panels/BackupCard.test.tsx`.
+  Cross-device arrival of the schedule is the ordinary env sync,
+  unverified on two devices here; a very large chain's first-tick bundle
+  cost is unmeasured.

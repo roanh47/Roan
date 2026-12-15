@@ -33,6 +33,7 @@ import { PlatformCard } from "../panels/PlatformCard.js";
 import { PairingCard } from "../panels/PairingCard.js";
 import { WebhookCard } from "../panels/WebhookCard.js";
 import { RestoreCard } from "../panels/RestoreCard.js";
+import { BackupCard } from "../panels/BackupCard.js";
 import { PermissionModeCard } from "../panels/PermissionModeCard.js";
 import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
@@ -208,6 +209,7 @@ export function SettingsView({
       ) : page === "devices" ? (
         <>
           <DevicesPage snapshot={snapshot} client={client} />
+          <BackupCard client={client} />
           <RestoreCard client={client} />
           <PairingCard client={client} />
           <PlatformCard client={client} />

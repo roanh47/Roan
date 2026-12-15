@@ -167,7 +167,8 @@ bubble clears on the echo instead of showing the message twice.
 
 The request kinds (`src/daemon/requests.ts` plus `connector-frames.ts`):
 
-`access`, `audit_list`, `auxiliary`, `cancel_turn`, `checkpoints_list`, `compact`,
+`access`, `audit_list`, `auxiliary`, `backup_now`, `backup_settings`,
+`backup_status`, `cancel_turn`, `checkpoints_list`, `compact`,
 `context_meter`,
 `command_remove`, `command_save`, `computer_allow`, `computer_state`,
 `computer_stop`, `connection_sign_in`, `connection_token_clear`,

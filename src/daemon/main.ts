@@ -4,6 +4,7 @@ import { createDaemonState, dialHosts } from "./state.js";
 import { createEnvSync } from "./env-sync.js";
 import { createControlHandlers } from "./requests.js";
 import { createCronRunner } from "./cron-runner.js";
+import { createBackupRunner } from "./backup-runner.js";
 import { createReplication } from "./replication.js";
 import { createTurns } from "./turns.js";
 import { createWorkspaceSync } from "./workspace-sync.js";
@@ -390,7 +391,12 @@ async function main(): Promise<void> {
     compactPreview,
     compactApply,
   } = turns;
-  const cron = createCronRunner(ctx, { startSession, runMessage });
+  const backup = createBackupRunner(ctx);
+  const cron = createCronRunner(ctx, {
+    startSession,
+    runMessage,
+    backupTick: () => backup.tickBackup(),
+  });
 
   // Both loops start here, after their definitions, for a chain that already exists.
   if (ctx.session !== null) {
@@ -460,6 +466,7 @@ async function main(): Promise<void> {
     workspace,
     replication,
     cron,
+    backup,
     stopDaemon,
     memory,
     skills,

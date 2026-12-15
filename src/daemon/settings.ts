@@ -10,6 +10,11 @@ import {
 } from "./voice-settings.js";
 import { parsePermissionMode, type PermissionMode } from "../tools/permission-mode.js";
 import {
+  DEFAULT_BACKUP_SETTINGS,
+  parseBackupSettings,
+  type BackupSettings,
+} from "./backup-settings.js";
+import {
   DEFAULT_NOTIFICATION_PREFS,
   parseNotificationPrefs,
   type NotificationPrefs,
@@ -26,7 +31,7 @@ import {
   type ToolRateLimitSettings,
 } from "../safety/rate-limit.js";
 
-export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode };
+export type { VoiceSettings, ToolRateLimitSettings, ModelRef, NotificationPrefs, PermissionMode, BackupSettings };
 
 /**
  * Owner-granted capabilities. Every flag defaults to off; a hand-edited config
@@ -153,6 +158,11 @@ export interface Settings {
    * setting; a dangerous shell line asks in all three.
    */
   readonly permissionMode: PermissionMode;
+  /**
+   * Scheduled chain+config backups: the schedule is synced like every
+   * setting, the bundles are each device's own copy. On by default.
+   */
+  readonly backup: BackupSettings;
 }
 
 const DEFAULTS: Settings = {
@@ -179,6 +189,7 @@ const DEFAULTS: Settings = {
   voice: DEFAULT_VOICE_SETTINGS,
   toolRateLimit: DEFAULT_TOOL_RATE_LIMIT,
   permissionMode: "open",
+  backup: DEFAULT_BACKUP_SETTINGS,
 };
 
 /** Conversation → end time; anything that is not a finite number is dropped. */
@@ -242,6 +253,7 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       voice: parseVoiceSettings(parsed["voice"]),
       toolRateLimit: parseToolRateLimit(parsed["toolRateLimit"]),
       permissionMode: parsePermissionMode(parsed["permissionMode"]),
+      backup: parseBackupSettings(parsed["backup"]),
     };
   } catch {
     return DEFAULTS;

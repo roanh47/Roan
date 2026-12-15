@@ -125,6 +125,14 @@ place. Bundles are owner-only (0700/0600): the chain carries the env and the
 config carries the model key (rule 7), so a bundle is a secret. Backups are
 local to this device; every device keeps its own copy.
 
+Backups are scheduled by default (`backup` in the synced config: on,
+`daily 03:30`, keep the newest 7). The schedule is a synced setting set on
+the Backups card in Settings → Sync — change it on the phone and every
+device follows — while each device writes its own bundles on the cron
+runner's tick, catching up with one bundle after time off and pruning to
+the keep count. A device with no bundle yet backs up on its first tick.
+One-shot schedules are refused; the rhythm must repeat.
+
 Settings → Sync exports the whole chain as JSONL with a sidecar manifest
 (`chain-<stamp>.jsonl.manifest.json`, same checks) verified on export, and
 the Restore card there (or `roan restore <path>`) brings a bundle folder, a
