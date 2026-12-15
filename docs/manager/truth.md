@@ -883,3 +883,22 @@ Every new setting is synced (rule 9); no new dependency.
   Cross-device arrival of the schedule is the ordinary env sync,
   unverified on two devices here; a very large chain's first-tick bundle
   cost is unmeasured.
+- Corrupted-store recovery: boot sweeps partial-write temp files into
+  `state/quarantine/<stamp>/`, opens `chain.db` with SQLite
+  `integrity_check` (`EventStore.integrity`) + `verifyStore`, and recovers
+  a missing/zero-byte/truncated/corrupt/empty-under-identity database
+  from the newest verified bundle or manifested export for the same
+  chain; with no verified backup it refuses to start (never silent
+  empty) naming the quarantine and the peer-resync/bundle ways back.
+  Corrupt `config.json` is quarantined and restored from the chain env
+  snapshot, then the bundle; `loadSettings` throws on corrupt config
+  instead of returning defaults. `cron.json` saves atomically. Doctor
+  reports backup state + SQLite problems. Proof:
+  `src/daemon/recovery.test.ts` (healthy, garbage/truncated/missing/
+  zero-byte db, manifested-export source, refuse-without-backup twice,
+  config from chain/bundle/refuse, loadSettings, partial sweep),
+  `tests/walking-backup.test.ts` (drill: schedule frame → backup_now →
+  move on → tampered bundle refused → restore → chain/sessions/config
+  verified on disk; export sidecar). Unverified: recovery when the db
+  file is locked open by another process on Windows, and a real
+  peer-resync rejoin after quarantine (guidance only, existing join).

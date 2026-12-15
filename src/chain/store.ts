@@ -477,6 +477,23 @@ export class EventStore {
     }));
   }
 
+  /**
+   * SQLite's own integrity check: an empty list is a healthy file.
+   * Anything else names the damage (a truncated page, a torn write) —
+   * the recovery path quarantines on this, it never guesses past it.
+   */
+  integrity(): string[] {
+    this.assertOpen();
+    const rows = this.db.prepare("PRAGMA integrity_check").all();
+    const problems: string[] = [];
+    for (const row of rows) {
+      const value = row["integrity_check"];
+      if (typeof value === "string" && value !== "ok") problems.push(value);
+      else if (typeof value !== "string") problems.push("integrity_check returned a non-text row");
+    }
+    return problems;
+  }
+
   close(): void {
     if (this.closed) {
       return;

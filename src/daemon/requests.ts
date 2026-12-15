@@ -1763,16 +1763,28 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         if (ctx.session !== null) {
           const current = ctx.session;
           const report = verifyStore(current.store, current.identity.chainId);
+          const sqliteProblems = current.store.integrity();
           chainCheck = {
-            ok: report.ok,
+            ok: report.ok && sqliteProblems.length === 0,
             count: report.count,
             head: report.head,
-            problems: report.problems.map((problem) => `${problem.code} at seq ${String(problem.seq)}`),
+            problems: [
+              ...report.problems.map((problem) => `${problem.code} at seq ${String(problem.seq)}`),
+              ...sqliteProblems.map((problem) => `sqlite: ${problem}`),
+            ],
           };
           summaryLines = formatSummary(
             summarize(current.store.read(current.identity.chainId, 1, 100_000)),
           );
         }
+        const backupStatus = backup.status();
+        const backupLines = [
+          `backup: ${backupStatus.enabled ? `scheduled (${backupStatus.schedule}, keep ${String(backupStatus.keep)})` : "scheduled backups off"}` +
+            `, ${String(backupStatus.count)} bundle(s) on this device` +
+            (backupStatus.latest === null
+              ? ", none yet"
+              : `, latest ${backupStatus.latest.createdAt} (${String(backupStatus.latest.count)} events)`),
+        ];
         const checkLines =
           chainCheck === null
             ? ["chainCheck: no chain on this device yet"]
@@ -1786,7 +1798,8 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
           health,
           diagnostics,
           chainCheck,
-          text: [formatDiagnostics(diagnostics), ...checkLines].join("\n"),
+          backup: backupStatus,
+          text: [formatDiagnostics(diagnostics), ...checkLines, ...backupLines].join("\n"),
         });
         return;
       }

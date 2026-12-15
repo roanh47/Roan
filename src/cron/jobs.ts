@@ -1,4 +1,5 @@
 import { promises as fs } from "node:fs";
+import { writeFileAtomic } from "../chain/atomic-file.js";
 import { join } from "node:path";
 import { formatOnce, nextRunAt, parseSchedule, type Schedule } from "./schedule.js";
 
@@ -119,7 +120,9 @@ export async function loadCron(home: string): Promise<CronJob[]> {
 
 /** Writes the job list back to `cron.json`, the file that travels. */
 export async function saveCron(home: string, jobs: readonly CronJob[]): Promise<void> {
-  await fs.writeFile(join(home, "cron.json"), JSON.stringify({ jobs }, null, 2), "utf8");
+  // Atomic: a crash mid-save must not leave a torn schedule that the
+  // loader then reads as "no jobs".
+  await writeFileAtomic(join(home, "cron.json"), `${JSON.stringify({ jobs }, null, 2)}\n`, 0o644);
 }
 
 /**

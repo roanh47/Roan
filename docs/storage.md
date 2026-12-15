@@ -149,3 +149,21 @@ when the backup is the same chain. Other devices are untouched. One exported
 conversation (markdown or JSONL) imports separately, as a new chat in the
 current chain. Chain exports are written atomically, so a crash never leaves
 a half export that looks whole.
+
+## Corruption recovery
+
+At boot, before anything trusts the disk, the daemon sweeps partial writes
+(temp files an atomic write left behind are quarantined under
+`state/quarantine/<stamp>/`, never deleted), opens `state/chain.db` with
+SQLite's integrity check plus chain verification, and makes `config.json`
+readable whole. A missing, zero-byte, truncated or corrupt chain database
+under an existing identity is quarantined and recovered from the newest
+verified backup bundle — or a manifested export — for the same chain. With
+no verified backup the daemon refuses to start rather than come up on an
+empty chain: the error names the quarantine and the ways back (copy a
+verified bundle into `backups/` and restart, or park the identity and
+rejoin from a peer invite so the chain resyncs). A corrupt config is
+quarantined and restored from the chain's synced env snapshot first, then
+the newest bundle; `loadSettings` itself refuses a corrupt config instead
+of silently returning defaults. The doctor report names the backup state
+and any SQLite integrity problems.
