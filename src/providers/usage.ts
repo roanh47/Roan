@@ -11,9 +11,9 @@
  */
 import { findModel } from "./lookup.js";
 
-/** Non-finite counts would poison a price, so they count as zero. */
+/** Non-finite or negative counts would poison a price, so they count as zero. */
 function safeCount(value: number): number {
-  return Number.isFinite(value) ? value : 0;
+  return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 /** Rounds to 6 decimals and normalises negative zero. */

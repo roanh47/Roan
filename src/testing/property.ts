@@ -40,9 +40,8 @@ export class Rng {
 
   /** One element of a non-empty list. */
   pick<T>(items: readonly T[]): T {
-    const item = items[this.int(0, items.length - 1)];
-    if (item === undefined) throw new Error("Rng.pick: empty list");
-    return item;
+    if (items.length === 0) throw new Error("Rng.pick: empty list");
+    return items[this.int(0, items.length - 1)] as T;
   }
 
   /** A shuffled copy; the input is never mutated. */

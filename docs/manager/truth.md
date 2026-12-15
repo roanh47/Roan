@@ -196,6 +196,13 @@ Rules of this list:
   iteration and monotonicity in now; verified under six timezones
   including 30/45-minute DST zones. Bug fixed: `formatOnce` did not
   zero-pad years under 1000, producing a spec `parseSchedule` rejects.
+  Cost pricing (`src/providers/usage.property.test.ts`): unknown
+  price is null exactly, known prices are exact to the 6-decimal
+  rounding, monotone, linear under scaling/splitting, cache read <
+  input < cache write; provider usage shapes normalise identically
+  and idempotently, session totals commute/split, the status line
+  parses back. Bug fixed: a negative token count priced as negative
+  USD; bad counts now count as zero, as in `src/usage.ts`.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
