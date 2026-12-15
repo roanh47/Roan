@@ -18,8 +18,15 @@
  *
  * The updater plugin resolves `{os}-{arch}-{installer}` first and the
  * bare `{os}-{arch}` second, so Linux carries one entry per install
- * format (AppImage/deb/rpm) plus the bare AppImage entry old installs
- * read; handing a deb install an AppImage would fail its install step.
+ * format the plugin can install (deb/rpm) and no bare `linux-x86_64`
+ * entry; handing a deb install an rpm (or vice versa) would fail its
+ * install step.
+ *
+ * Migration: AppImage is no longer built, so old AppImage installs get
+ * no updater entry in this feed (neither the bare `linux-x86_64` nor
+ * `linux-x86_64-appimage`) and cannot update in-app. They must manually
+ * install the deb, rpm, or pacman package from the GitHub release once;
+ * deb/rpm installs then update in-app as before.
  * Formats the plugin cannot install are deliberately absent: the Arch
  * pacman/AUR tarball (a PKGBUILD source archive for makepkg), the
  * Android APK (the system package installer owns it) and the macOS dmg
@@ -40,8 +47,6 @@ export function updaterAssets(version) {
     "windows-x86_64": `Roan-${version}-x64.msi`,
     "windows-x86_64-msi": `Roan-${version}-x64.msi`,
     "darwin-aarch64": `Roan-${version}-arm64.app.tar.gz`,
-    "linux-x86_64": `Roan-${version}-x86_64.AppImage`,
-    "linux-x86_64-appimage": `Roan-${version}-x86_64.AppImage`,
     "linux-x86_64-deb": `Roan-${version}-x86_64.deb`,
     "linux-x86_64-rpm": `Roan-${version}-x86_64.rpm`,
   };

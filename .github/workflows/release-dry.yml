@@ -1,8 +1,11 @@
 name: Release dry run
 
-# Manual dry run of the release pipeline: builds the same seven artifacts as
-# release.yml, uploads them as workflow artifacts, and publishes nothing.
-# No tag check, no GitHub release, no gh release calls.
+# Manual dry run: builds the same six artifacts as release.yml as unsigned
+# test builds, uploads them as workflow artifacts, and publishes nothing.
+# No signing secrets are read: desktop updater artifacts are disabled and
+# the APK is the Gradle debug-signed build. These artifacts are for testing
+# only and will not install over a signed release. Real releases use
+# release.yml, which requires the signing secrets and fails without them.
 on:
   workflow_dispatch:
 
@@ -12,10 +15,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   NODE_VERSION: "22"
-  # The config names an updater key, so every bundle is signed for the updater
-  # and the build stops without the private half. Same secrets as release.yml.
-  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 concurrency:
   group: release-dry-${{ github.ref }}
@@ -65,7 +64,7 @@ jobs:
           test -f web/dist/index.html || { echo "::error::web/dist/index.html is missing - the app would open blank"; exit 1; }
           node -e "const c=require('./src-tauri/tauri.conf.json'); if(c.build && c.build.devUrl){console.error('::error::build.devUrl is set; production must use frontendDist only');process.exit(1)}"
 
-      # The same steps as release.yml, so a dry run says something about a release.
+      # Same build steps as release.yml, minus updater signing.
       - name: Build the agent as one executable
         shell: bash
         run: |
@@ -76,7 +75,7 @@ jobs:
 
       - name: Build Tauri app and MSI installer
         shell: bash
-        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles msi --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}' --bundles msi --verbose
 
       - name: Collect the installer
         shell: bash
@@ -149,7 +148,7 @@ jobs:
       - name: Build Tauri app and DMG (ad-hoc signed)
         env:
           APPLE_SIGNING_IDENTITY: "-"
-        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --target aarch64-apple-darwin --bundles dmg --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}' --target aarch64-apple-darwin --bundles dmg --verbose
 
       - name: Collect the DMG
         env:
@@ -171,7 +170,7 @@ jobs:
 
   # ------------------------------------------------------------------ Linux --
   linux:
-    name: Linux x86_64 (.AppImage, .deb, .rpm, pacman/AUR)
+    name: Linux x86_64 (.deb, .rpm, pacman/AUR)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -180,12 +179,12 @@ jobs:
         id: version
         run: echo "value=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
 
-      - name: Install WebKitGTK and AppImage tooling
+      - name: Install WebKitGTK and Linux packaging tooling
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libgtk-3-dev patchelf libfuse2 file xdg-utils fakeroot rpm
+            libgtk-3-dev patchelf file xdg-utils fakeroot rpm
 
       - uses: actions/setup-node@v4
         with:
@@ -221,7 +220,7 @@ jobs:
           node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
 
       - name: Build Tauri app and Linux packages
-        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles deb,rpm,pacman,appimage --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --config '{"bundle":{"createUpdaterArtifacts":false}}' --bundles deb,rpm,pacman --verbose
 
       - name: Collect the Linux packages
         env:
@@ -234,8 +233,6 @@ jobs:
             test -n "$found" || { echo "::error::bundler produced no $2 in bundle/$1"; exit 1; }
             cp "$found" "out/$3"
           }
-          collect appimage '*.AppImage' "Roan-${APP_VERSION}-x86_64.AppImage"
-          chmod +x "out/Roan-${APP_VERSION}-x86_64.AppImage"
           collect deb '*.deb' "Roan-${APP_VERSION}-x86_64.deb"
           collect rpm '*.rpm' "Roan-${APP_VERSION}-x86_64.rpm"
           collect pacman '*.tar.gz' "Roan-${APP_VERSION}-x86_64-pacman.tar.gz"
@@ -245,7 +242,6 @@ jobs:
         with:
           name: linux-x86_64
           path: |
-            out/Roan-*-x86_64.AppImage
             out/Roan-*-x86_64.deb
             out/Roan-*-x86_64.rpm
             out/Roan-*-x86_64-pacman.tar.gz
@@ -256,11 +252,6 @@ jobs:
   android:
     name: Android (.apk)
     runs-on: ubuntu-22.04
-    env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -356,31 +347,25 @@ jobs:
             > src-tauri/gen/android/app/roan-keep.pro
           cat src-tauri/gen/android/app/roan-keep.pro
 
-      - name: Build release APK
-        run: npx --yes @tauri-apps/cli@^2.13 android build --apk --ci
+      # Debug build: Gradle signs it with the standard debug key, so it
+      # installs for testing without any repo signing secret. It will not
+      # install over a release-signed Roan; uninstall that first.
+      - name: Build debug APK (debug-signed, test only)
+        run: npx --yes @tauri-apps/cli@^2.13 android build --apk --debug --ci
 
-      # Signed with the release key, exactly as release.yml does, so the apk
-      # from a dry run installs over the published app.
-      - name: Sign the APK with the release key and prove it
+      - name: Collect the debug APK
         env:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          test -n "${ANDROID_KEYSTORE_BASE64:-}" || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set"; exit 1; }
-          mkdir -p out "$RUNNER_TEMP/signing"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.jks"
+          echo "::warning::dry-run APK is debug-signed for testing only; it will not install over a release-signed Roan"
+          mkdir -p out
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)"
-          apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i release | head -n 1 || true)"
-          test -n "$apk" || { echo "::error::Gradle produced no release .apk"; exit 1; }
-          "$BT/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/signing/aligned.apk"
-          "$BT/apksigner" sign --ks "$RUNNER_TEMP/signing/release.jks" --ks-key-alias "$ANDROID_KEY_ALIAS" --ks-pass "pass:$ANDROID_KEYSTORE_PASSWORD" --key-pass "pass:$ANDROID_KEY_PASSWORD" --out "out/Roan-${APP_VERSION}.apk" "$RUNNER_TEMP/signing/aligned.apk"
+          apk="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i debug | head -n 1 || true)"
+          test -n "$apk" || { echo "::error::Gradle produced no debug .apk"; exit 1; }
+          cp "$apk" "out/Roan-${APP_VERSION}.apk"
           "$BT/apksigner" verify "out/Roan-${APP_VERSION}.apk"
-          got="$("$BT/apksigner" verify --print-certs "out/Roan-${APP_VERSION}.apk" | grep -i 'SHA-256 digest' | head -n 1 | awk '{print $NF}' | tr 'A-F' 'a-f')"
-          want="$(grep -v '^#' signing/android-cert-sha256.txt | tr -d '[:space:]')"
-          echo "apk signing cert: $got"
-          echo "pinned cert:      $want"
-          test "$got" = "$want" || { echo "::error::the APK is signed with a different key than signing/android-cert-sha256.txt"; exit 1; }
           ls -l out
 
       - uses: actions/upload-artifact@v4
@@ -391,10 +376,10 @@ jobs:
           retention-days: 7
 
   # ------------------------------------------------------- Verify the bundle --
-  # Downloads what was uploaded and asserts the seven expected files are there.
+  # Downloads what was uploaded and asserts the six expected files are there.
   # Publishes nothing.
   verify:
-    name: Verify seven artifacts
+    name: Verify six artifacts
     needs: [windows, macos, linux, android]
     runs-on: ubuntu-latest
     steps:
@@ -405,11 +390,11 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Assert exactly the seven release files exist
+      - name: Assert exactly the six release files exist
         run: |
           set -euo pipefail
           version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.AppImage Roan-${version}-x86_64.deb Roan-${version}-x86_64.rpm Roan-${version}-x86_64-pacman.tar.gz Roan-${version}.apk"
+          expected="Roan-${version}-x64.msi Roan-${version}-arm64.dmg Roan-${version}-x86_64.deb Roan-${version}-x86_64.rpm Roan-${version}-x86_64-pacman.tar.gz Roan-${version}.apk"
           echo "Downloaded:"
           ls -lR artifacts
           for f in $expected; do
@@ -422,4 +407,4 @@ jobs:
             esac
           done
           if find artifacts -name '*.exe' | grep -q .; then echo "::error::an .exe artifact exists; Windows is MSI only"; exit 1; fi
-          echo "All seven artifacts present: $expected"
+          echo "All six artifacts present: $expected"

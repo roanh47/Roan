@@ -91,7 +91,7 @@ describe("check-release: Tauri config and workflows", () => {
     bundle: {
       active: true,
       createUpdaterArtifacts: true,
-      targets: ["msi", "dmg", "app", "deb", "rpm", "pacman", "appimage"],
+      targets: ["msi", "dmg", "app", "deb", "rpm", "pacman"],
       icon: ["icons/icon.png"],
     },
     plugins: {
@@ -121,10 +121,13 @@ describe("check-release: Tauri config and workflows", () => {
       {
         release:
           'tags:\n      - "v*"\nRoan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg ' +
-          "Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm " +
+          "Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm " +
           "Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk make-latest-json.mjs scripts/gone.mjs " +
-          "--bundles msi --bundles deb,rpm,pacman,appimage @tauri-apps/cli@^2.13",
-        dry: "workflow_dispatch:\npermissions:\n  contents: read\n--bundles msi --bundles deb,rpm,pacman,appimage @tauri-apps/cli@^2.13\n",
+          "--bundles msi --bundles deb,rpm,pacman @tauri-apps/cli@^2.13 " +
+          "Require updater signing secrets Require Android signing secrets " +
+          "TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD ANDROID_KEYSTORE_BASE64 " +
+          "ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD",
+        dry: "workflow_dispatch:\npermissions:\n  contents: read\n--bundles msi --bundles deb,rpm,pacman @tauri-apps/cli@^2.13 createUpdaterArtifacts false android build --apk --debug\n",
         ci: "npm run check:release check:deps scan:secrets fetch-depth: 0 npm audit npm ci perf:budget",
       },
       (script: string) => script !== "scripts/gone.mjs",

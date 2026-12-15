@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Roan locally on the server: the Linux AppImage first, then the apk.
+# Builds Roan locally on the server: the Linux .deb first, then the apk.
 #
 # Meant for a version that may not go to GitHub yet. The files land in
 # local/builds and are served through Filebrowser.
@@ -25,12 +25,12 @@ npm ci --no-audit --no-fund >/dev/null
 npm run build | tail -2
 node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
 
-echo "== AppImage"
-npx tauri build --config src-tauri/tauri.desktop.conf.json --bundles appimage 2>&1 | tail -20
-APPIMG="$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n 1)"
-cp "$APPIMG" "$OUT/Roan-${VERSION}-x86_64.AppImage"
-chmod +x "$OUT/Roan-${VERSION}-x86_64.AppImage"
-[ -f "$APPIMG.sig" ] && cp "$APPIMG.sig" "$OUT/Roan-${VERSION}-x86_64.AppImage.sig"
+echo "== deb"
+npx tauri build --config src-tauri/tauri.desktop.conf.json --bundles deb 2>&1 | tail -20
+DEB="$(find src-tauri/target/release/bundle/deb -maxdepth 1 -name '*.deb' | head -n 1)"
+[ -n "$DEB" ] || { echo "error: bundler produced no .deb" >&2; exit 1; }
+cp "$DEB" "$OUT/Roan-${VERSION}-x86_64.deb"
+if [ -f "$DEB.sig" ]; then cp "$DEB.sig" "$OUT/Roan-${VERSION}-x86_64.deb.sig"; fi
 
 echo "== apk"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"

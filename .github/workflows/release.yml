@@ -1,6 +1,11 @@
 name: Release
 
 # Build every release artifact in CI. Nothing here runs on a developer machine.
+# A real release requires signing secrets (TAURI_SIGNING_PRIVATE_KEY,
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD, ANDROID_KEYSTORE_BASE64,
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD);
+# every build job fails loudly without them. Unsigned test artifacts come
+# from release-dry.yml instead.
 # Triggers on a version tag push, e.g. `git tag v0.0.1 && git push origin v0.0.1`.
 on:
   push:
@@ -30,6 +35,12 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Require updater signing secrets
+        shell: bash
+        run: |
+          test -n "${TAURI_SIGNING_PRIVATE_KEY:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+          test -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
@@ -115,6 +126,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Require updater signing secrets
+        shell: bash
+        run: |
+          test -n "${TAURI_SIGNING_PRIVATE_KEY:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+          test -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -190,7 +207,7 @@ jobs:
 
   # ------------------------------------------------------------------ Linux --
   linux:
-    name: Linux x86_64 (.AppImage, .deb, .rpm, pacman/AUR)
+    name: Linux x86_64 (.deb, .rpm, pacman/AUR)
     runs-on: ubuntu-22.04
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -198,12 +215,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install WebKitGTK and AppImage tooling
+      - name: Require updater signing secrets
+        shell: bash
+        run: |
+          test -n "${TAURI_SIGNING_PRIVATE_KEY:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+          test -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+
+      - name: Install WebKitGTK and Linux packaging tooling
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            libgtk-3-dev patchelf libfuse2 file xdg-utils fakeroot rpm
+            libgtk-3-dev patchelf file xdg-utils fakeroot rpm
 
       - uses: actions/setup-node@v4
         with:
@@ -238,14 +261,13 @@ jobs:
           npm run build
           node scripts/build-sidecar.mjs x86_64-unknown-linux-gnu
 
-      # AppImage stays: it is the portable build and the bare linux-x86_64
-      # updater entry old installs read. deb/rpm are system packages whose
-      # signed builds also enter latest.json under linux-x86_64-deb/-rpm.
-      # pacman produces the PKGBUILD/.SRCINFO tarball for the AUR (Arch's
-      # native .pkg.tar.zst is built from it by makepkg); the updater
-      # cannot install that format, so it updates by download + makepkg.
+      # deb/rpm are system packages whose signed builds enter latest.json
+      # under linux-x86_64-deb/-rpm. pacman produces the PKGBUILD/.SRCINFO
+      # tarball for the AUR (Arch's native .pkg.tar.zst is built from it by
+      # makepkg); the updater cannot install that format, so it updates by
+      # download + makepkg.
       - name: Build Tauri app and Linux packages
-        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles deb,rpm,pacman,appimage --verbose
+        run: npx --yes @tauri-apps/cli@^2.13 build --config src-tauri/tauri.desktop.conf.json --bundles deb,rpm,pacman --verbose
 
       - name: Collect the Linux packages
         run: |
@@ -257,8 +279,6 @@ jobs:
             cp "$found" "out/$3"
             if [ -f "$found.sig" ]; then cp "$found.sig" "out/$3.sig"; else echo "::warning::no $3.sig; that format will be absent from latest.json"; fi
           }
-          collect appimage '*.AppImage' "Roan-${APP_VERSION}-x86_64.AppImage"
-          chmod +x "out/Roan-${APP_VERSION}-x86_64.AppImage"
           collect deb '*.deb' "Roan-${APP_VERSION}-x86_64.deb"
           collect rpm '*.rpm' "Roan-${APP_VERSION}-x86_64.rpm"
           collect pacman '*.tar.gz' "Roan-${APP_VERSION}-x86_64-pacman.tar.gz"
@@ -270,8 +290,6 @@ jobs:
         with:
           name: linux-x86_64
           path: |
-            out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage
-            out/Roan-${{ env.APP_VERSION }}-x86_64.AppImage.sig
             out/Roan-${{ env.APP_VERSION }}-x86_64.deb
             out/Roan-${{ env.APP_VERSION }}-x86_64.deb.sig
             out/Roan-${{ env.APP_VERSION }}-x86_64.rpm
@@ -296,6 +314,18 @@ jobs:
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Require updater signing secrets
+        shell: bash
+        run: |
+          test -n "${TAURI_SIGNING_PRIVATE_KEY:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+          test -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD secret is not set; a real release requires updater signing (use release-dry for unsigned test artifacts)"; exit 1; }
+      - name: Require Android signing secrets
+        shell: bash
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            test -n "${!name:-}" || { echo "::error::$name secret is not set; a real release requires the Android release key (use release-dry for a debug-signed test APK)"; exit 1; }
+          done
 
       - uses: actions/setup-node@v4
         with:
@@ -417,7 +447,7 @@ jobs:
           retention-days: 7
 
   # ---------------------------------------------------------------- Release --
-  # Publishes the seven installers plus the updater feed (latest.json)
+  # Publishes the six installers plus the updater feed (latest.json)
   # and the signed updater artifacts it points at.
   release:
     name: Publish release
@@ -450,7 +480,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release
-          expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.AppImage Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk"
+          expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}.apk"
           for f in *; do
             case " $expected " in
               *" $f "*) ;;
@@ -481,11 +511,10 @@ jobs:
           body: |
             Roan ${{ env.APP_VERSION }} — every device is a node: the app starts its own daemon, on the phone in-process on libnode, on the desktop as a sidecar. Model and key travel with the chain.
 
-            Windows is MSI only (no NSIS .exe). Linux: AppImage (portable),
-            .deb, .rpm, and the Arch pacman/AUR PKGBUILD tarball. In-app
-            updates come from latest.json (MSI, macOS .app.tar.gz, AppImage,
-            .deb, .rpm); Arch and Android update by downloading the new
-            package from this release.
+            Windows is MSI only (no NSIS .exe). Linux: .deb, .rpm, and the
+            Arch pacman/AUR PKGBUILD tarball. In-app updates come from
+            latest.json (MSI, macOS .app.tar.gz, .deb, .rpm); Arch and
+            Android update by downloading the new package from this release.
 
             Unsigned builds: macOS shows a Gatekeeper prompt on first open
             (right click -> Open). The APK is signed with Roan's own key and

@@ -29,7 +29,6 @@ describe("check-artifacts.sh", () => {
   const installers = [
     "Roan-0.2.0-x64.msi",
     "Roan-0.2.0-arm64.dmg",
-    "Roan-0.2.0-x86_64.AppImage",
     "Roan-0.2.0-x86_64.deb",
     "Roan-0.2.0-x86_64.rpm",
     "Roan-0.2.0-x86_64-pacman.tar.gz",
@@ -37,8 +36,8 @@ describe("check-artifacts.sh", () => {
     "latest.json",
   ];
 
-  it("accepts the seven installers plus the feed, updater artifacts allowed", () => {
-    const { status, out } = runCheck([...installers, "Roan-0.2.0-x86_64.AppImage.sig", "Roan-0.2.0-x86_64.deb.sig", "Roan-0.2.0-x86_64.rpm.sig"]);
+  it("accepts the six installers plus the feed, updater artifacts allowed", () => {
+    const { status, out } = runCheck([...installers, "Roan-0.2.0-x86_64.deb.sig", "Roan-0.2.0-x86_64.rpm.sig"]);
     assert.equal(status, 0, out);
     assert.match(out, /OK:/);
   });
@@ -47,7 +46,7 @@ describe("check-artifacts.sh", () => {
     const { status, out } = runCheck([
       "Roan-0.2.0-x64.exe",
       "Roan-0.2.0-arm64.dmg",
-      "Roan-0.2.0-x86_64.AppImage",
+      "Roan-0.2.0-x86_64.deb",
       "Roan-0.2.0.apk",
     ]);
     assert.equal(status, 1, out);

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 /**
  * The release pipeline is the only thing that decides what a user downloads.
- * A stray bundler output (an .msi next to the .exe, a .deb next to the
+ * A stray bundler output (an .msi next to the .exe, a .deb next to an
  * AppImage, a dSYM zip, a checksums file) is a support problem: people pick
  * the wrong one and file bugs about a build we never tested.
  *
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
  *   1. every build job uploads one artifact: its installer plus, on
  *      desktop, the signed updater artifact and signature, exact paths;
  *   2. the release job consumes exactly those four platform artifacts;
- *   3. the release publishes the seven installers plus the updater
+ *   3. the release publishes the six installers plus the updater
  *      feed (latest.json) and the signed artifacts it points at;
  *   4. publishing globs only the pruned release directory, whose
  *      allow-list step deleted everything else first, so a new
@@ -221,10 +221,8 @@ const EXPECTED = {
   },
   linux: {
     artifact: "linux-x86_64",
-    file: `Roan-${VERSION_EXPR}-x86_64.AppImage`,
+    file: `Roan-${VERSION_EXPR}-x86_64.deb`,
     extra: [
-      `Roan-${VERSION_EXPR}-x86_64.AppImage.sig`,
-      `Roan-${VERSION_EXPR}-x86_64.deb`,
       `Roan-${VERSION_EXPR}-x86_64.deb.sig`,
       `Roan-${VERSION_EXPR}-x86_64.rpm`,
       `Roan-${VERSION_EXPR}-x86_64.rpm.sig`,
@@ -238,7 +236,6 @@ const EXPECTED_FILES = [
   EXPECTED.windows.file,
   EXPECTED.macos.file,
   EXPECTED.linux.file,
-  `Roan-${VERSION_EXPR}-x86_64.deb`,
   `Roan-${VERSION_EXPR}-x86_64.rpm`,
   `Roan-${VERSION_EXPR}-x86_64-pacman.tar.gz`,
   EXPECTED.android.file,
@@ -343,7 +340,7 @@ test("the published release is the pruned directory plus the generated feed", ()
   assert.match(String(cleanup.run), /make-latest-json\.mjs --version/);
 });
 
-test("a cleanup step strips anything that is not one of the seven files", () => {
+test("a cleanup step strips anything that is not one of the six files", () => {
   const cleanup = steps(workflow.jobs.release).find(
     (step) => typeof step.run === "string" && step.run.includes("expected="),
   );
@@ -360,7 +357,7 @@ test("a cleanup step strips anything that is not one of the seven files", () => 
     .split(/\s+/)
     .filter((name) => name !== "");
 
-  assert.equal(listed.length, 7, "the allow-list must name exactly seven files");
+  assert.equal(listed.length, 6, "the allow-list must name exactly six files");
   assert.deepEqual([...listed].sort(), [...EXPECTED_SHELL_FILES].sort());
 
   // The allow-list is only meaningful if strays are actually removed and

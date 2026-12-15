@@ -12,20 +12,21 @@ describe("make-latest-json", () => {
       "windows-x86_64": "Roan-0.2.0-x64.msi",
       "windows-x86_64-msi": "Roan-0.2.0-x64.msi",
       "darwin-aarch64": "Roan-0.2.0-arm64.app.tar.gz",
-      "linux-x86_64": "Roan-0.2.0-x86_64.AppImage",
-      "linux-x86_64-appimage": "Roan-0.2.0-x86_64.AppImage",
       "linux-x86_64-deb": "Roan-0.2.0-x86_64.deb",
       "linux-x86_64-rpm": "Roan-0.2.0-x86_64.rpm",
     });
     // No pacman/AUR, APK or dmg entry: the updater cannot install those.
-    assert.equal(Object.keys(updaterAssets("0.2.0")).some((k) => /pacman|android/.test(k)), false);
+    // No bare linux-x86_64 or appimage entry either: Linux ships deb/rpm
+    // packages only, named with their format suffix.
+    assert.equal(Object.keys(updaterAssets("0.2.0")).some((k) => /pacman|android|appimage/.test(k)), false);
+    assert.equal("linux-x86_64" in updaterAssets("0.2.0"), false);
   });
 
   it("builds the Tauri feed from signed artifacts and skips the rest", () => {
     const files = new Set([
       "release/Roan-0.2.0-x64.msi",
       "release/Roan-0.2.0-x64.msi.sig",
-      "release/Roan-0.2.0-x86_64.AppImage",
+      "release/Roan-0.2.0-x86_64.deb",
       // No .sig for Linux, no macOS artifact at all.
     ]);
     const { feed, skipped } = buildLatestJson({
@@ -46,8 +47,8 @@ describe("make-latest-json", () => {
       feed.platforms["windows-x86_64"].url,
       "https://github.com/roanh47/Roan/releases/download/v0.2.0/Roan-0.2.0-x64.msi",
     );
-    assert.equal(skipped.length, 5);
-    assert.match(skipped.join("\n"), /linux-x86_64: no .*\.sig/);
+    assert.equal(skipped.length, 3);
+    assert.match(skipped.join("\n"), /linux-x86_64-deb: no .*\.sig/);
     assert.match(skipped.join("\n"), /darwin-aarch64: no Roan-0\.2\.0-arm64\.app\.tar\.gz/);
   });
 
@@ -60,6 +61,6 @@ describe("make-latest-json", () => {
       readFile: () => "  \n",
     });
     assert.deepEqual(feed.platforms, {});
-    assert.equal(skipped.length, 7);
+    assert.equal(skipped.length, 5);
   });
 });
