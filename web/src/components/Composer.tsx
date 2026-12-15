@@ -63,7 +63,7 @@ const COMPOSER_PILL: CSSProperties = {
   borderRadius: 999,
   background: "transparent",
   color: "var(--faint)",
-  fontSize: 12,
+  fontSize: "calc(12px * var(--font-scale))",
   fontWeight: 600,
   lineHeight: 1,
   letterSpacing: "0.02em",
@@ -74,8 +74,8 @@ const PLAN_PILL: CSSProperties = { ...COMPOSER_PILL };
 
 const PLAN_PILL_ON: CSSProperties = {
   ...PLAN_PILL,
-  borderColor: "rgba(126, 226, 184, 0.45)",
-  background: "rgba(126, 226, 184, 0.14)",
+  borderColor: "color-mix(in srgb, var(--accent) 45%, transparent)",
+  background: "color-mix(in srgb, var(--accent) 14%, transparent)",
   color: "var(--accent)",
 };
 
@@ -403,7 +403,7 @@ export function Composer({
             borderRadius: 16,
             background: "#12151a",
             boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
-            fontSize: 12.5,
+            fontSize: "calc(12.5px * var(--font-scale))",
             lineHeight: 1.4,
           }}
         >
@@ -415,11 +415,11 @@ export function Composer({
             style={{
               flex: "none",
               padding: "6px 12px",
-              border: "1px solid rgba(126, 226, 184, 0.45)",
+              border: "1px solid color-mix(in srgb, var(--accent) 45%, transparent)",
               borderRadius: 999,
-              background: "rgba(126, 226, 184, 0.14)",
+              background: "color-mix(in srgb, var(--accent) 14%, transparent)",
               color: "var(--accent)",
-              fontSize: 12,
+              fontSize: "calc(12px * var(--font-scale))",
               fontWeight: 600,
               whiteSpace: "nowrap",
               cursor: "pointer",

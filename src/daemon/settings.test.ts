@@ -109,6 +109,31 @@ describe("theme", () => {
   });
 });
 
+describe("appearance: text size and accent", () => {
+  it("default to normal text and the green accent, and round-trip", async () => {
+    const paths = pathsAt("appearance");
+    const before = await loadSettings(paths);
+    assert.equal(before.fontSize, "normal");
+    assert.equal(before.accent, "green");
+
+    const saved = await saveSettings(paths, { fontSize: "large", accent: "blue" });
+    assert.equal(saved.fontSize, "large");
+    assert.equal(saved.accent, "blue");
+    assert.equal((await loadSettings(paths)).fontSize, "large");
+    assert.equal((await loadSettings(paths)).accent, "blue");
+  });
+
+  it("refuses values outside the closed sets, and a hand-edited config falls back", async () => {
+    const paths = pathsAt("appearance-bad");
+    await assert.rejects(saveSettings(paths, { fontSize: "huge" }), /small, normal, large or xlarge/);
+    await assert.rejects(saveSettings(paths, { accent: "neon" }), /green, blue, purple, orange or rose/);
+    writeFileSync(paths.configFile, JSON.stringify({ fontSize: 42, accent: null }));
+    const settings = await loadSettings(paths);
+    assert.equal(settings.fontSize, "normal");
+    assert.equal(settings.accent, "green");
+  });
+});
+
 describe("roleModels", () => {
   it("defaults to no pins and round-trips through saveSettings", async () => {
     const paths = pathsAt("roles");

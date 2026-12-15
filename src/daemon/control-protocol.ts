@@ -82,6 +82,8 @@ export interface DaemonState {
   readonly provider?: string;
   /** How the app should look: dark, light or system. */
   readonly theme?: "dark" | "light" | "system";
+  readonly fontSize?: "small" | "normal" | "large" | "xlarge";
+  readonly accent?: "green" | "blue" | "purple" | "orange" | "rose";
   readonly sessions?: readonly {
     readonly id: string;
     readonly title: string;

@@ -37,6 +37,26 @@ export function isThemeSetting(value: unknown): value is ThemeSetting {
   return value === "dark" || value === "light" || value === "system";
 }
 
+/** How large the app's text is: a setting, so it is the same on every device. */
+export type FontSizeSetting = "small" | "normal" | "large" | "xlarge";
+
+export function isFontSizeSetting(value: unknown): value is FontSizeSetting {
+  return value === "small" || value === "normal" || value === "large" || value === "xlarge";
+}
+
+/** The accent colour family; green is the one the app shipped with. */
+export type AccentSetting = "green" | "blue" | "purple" | "orange" | "rose";
+
+export function isAccentSetting(value: unknown): value is AccentSetting {
+  return (
+    value === "green" ||
+    value === "blue" ||
+    value === "purple" ||
+    value === "orange" ||
+    value === "rose"
+  );
+}
+
 export interface Settings {
   readonly baseUrl: string;
   readonly model: string;
@@ -70,6 +90,10 @@ export interface Settings {
   readonly deviceOnly: boolean;
   /** dark, light, or follow the operating system. */
   readonly theme: ThemeSetting;
+  /** Text size in the app; synced like the theme (rule 9). */
+  readonly fontSize: FontSizeSetting;
+  /** Accent colour family in the app; synced like the theme (rule 9). */
+  readonly accent: AccentSetting;
   /**
    * Computer use permissions: conversation id → the moment it ends, in
    * milliseconds. Synced, so a permission given on one device counts on the
@@ -109,6 +133,8 @@ const DEFAULTS: Settings = {
   roleModels: {},
   deviceOnly: false,
   theme: "system",
+  fontSize: "normal",
+  accent: "green",
   computerGrants: {},
   notifications: true,
   autostart: false,
@@ -164,6 +190,8 @@ export async function loadSettings(paths: RoanPaths): Promise<Settings> {
       roleModels: parseRoleModels(parsed["roleModels"]),
       deviceOnly: parsed["deviceOnly"] === true,
       theme: isThemeSetting(parsed["theme"]) ? parsed["theme"] : DEFAULTS.theme,
+      fontSize: isFontSizeSetting(parsed["fontSize"]) ? parsed["fontSize"] : DEFAULTS.fontSize,
+      accent: isAccentSetting(parsed["accent"]) ? parsed["accent"] : DEFAULTS.accent,
       computerGrants: parseComputerGrants(parsed["computerGrants"]),
       notifications: parsed["notifications"] !== false,
       autostart: parsed["autostart"] === true,

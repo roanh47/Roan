@@ -525,7 +525,7 @@ function RowView({
                 : `${row.tool} — denied`}
           </span>
           {row.preview !== null && row.resolved === null ? (
-            <span className="approval__preview" style={{ display: "block", whiteSpace: "pre-wrap", fontSize: 12, opacity: 0.8 }}>
+            <span className="approval__preview" style={{ display: "block", whiteSpace: "pre-wrap", fontSize: "calc(12px * var(--font-scale))", opacity: 0.8 }}>
               {row.preview}
             </span>
           ) : null}

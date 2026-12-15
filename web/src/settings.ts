@@ -42,7 +42,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string][] = [
   ["plugins", "Plugins", "what loaded on this device, and what failed"],
   ["workspace", "Workspace", "files shared across devices"],
   ["git", "Git", "the workspace repository: changes, and a commit"],
-  ["appearance", "Appearance", "dark, light, or follow the system"],
+  ["appearance", "Appearance", "theme, text size and accent colour"],
   ["doctor", "Doctor", "what this device and the chain look like"],
   ["import", "Import", "bring instructions over from other agents"],
   ["schedules", "Schedules", "tasks that run later"],

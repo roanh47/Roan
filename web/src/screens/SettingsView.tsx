@@ -145,7 +145,7 @@ export function SettingsView({
           }}
         />
       ) : page === "appearance" ? (
-        <AppearancePage client={client} current={snapshot.theme} />
+        <AppearancePage client={client} current={snapshot.theme} fontSize={snapshot.fontSize} accent={snapshot.accent} />
       ) : page === "doctor" ? (
         <DoctorCard client={client} />
       ) : page === "import" ? (

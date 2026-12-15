@@ -83,7 +83,7 @@ export function Diff({ diff, title = "Changes" }: DiffProps): ReactElement {
           padding: "6px 12px",
           borderBottom: `1px solid ${colors.lineSoft}`,
           color: colors.faint,
-          fontSize: 11,
+          fontSize: "calc(11px * var(--font-scale))",
           letterSpacing: "0.04em",
         }}
       >
@@ -95,7 +95,7 @@ export function Diff({ diff, title = "Changes" }: DiffProps): ReactElement {
           maxHeight: 420,
           padding: "6px 0",
           fontFamily: "var(--mono)",
-          fontSize: 11.5,
+          fontSize: "calc(11.5px * var(--font-scale))",
           lineHeight: 1.5,
         }}
       >

@@ -59,7 +59,7 @@ const badge: CSSProperties = {
   border: `1px solid ${cssVar("line")}`,
   borderRadius: radii.pill,
   color: cssVar("muted"),
-  fontSize: 10,
+  fontSize: "calc(10px * var(--font-scale))",
   letterSpacing: "0.04em",
   textTransform: "uppercase",
   whiteSpace: "nowrap",
@@ -67,7 +67,7 @@ const badge: CSSProperties = {
 
 const count: CSSProperties = {
   fontFamily: fonts.mono,
-  fontSize: 11,
+  fontSize: "calc(11px * var(--font-scale))",
   color: cssVar("faint"),
   whiteSpace: "nowrap",
 };

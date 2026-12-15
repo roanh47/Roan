@@ -80,7 +80,7 @@ export function JobsPanel({ client }: { client: ChainClient }): ReactElement {
               ) : null}
             </span>
             {open === job.id ? (
-              <pre style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
+              <pre style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "calc(12.5px * var(--font-scale))", lineHeight: 1.45 }}>
                 {job.output.trim().length > 0 ? job.output : "No output yet."}
               </pre>
             ) : null}

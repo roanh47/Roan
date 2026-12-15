@@ -1,3 +1,8 @@
+import { isAccentSetting, isFontSizeSetting } from "./appearance.js";
+import type { AccentSetting, FontSizeSetting } from "./appearance.js";
+
+export type { AccentSetting, FontSizeSetting };
+
 /** How hard the model is asked to think before answering; saved in the config. */
 export type EffortLevel = "low" | "normal" | "high";
 
@@ -84,6 +89,8 @@ export interface DaemonStateFrame {
     model?: string;
     provider?: string;
     theme?: "dark" | "light" | "system";
+    fontSize?: FontSizeSetting;
+    accent?: AccentSetting;
     peers?: string[];
     nodes?: { node: string; name: string; host: string; port: number }[];
     sessions?: { id: string; title: string; messages: number; ephemeral?: boolean; branchOf?: { session: string; seq: number } }[];
@@ -269,6 +276,9 @@ export interface ChainSnapshot {
   connectionIssue: "auth" | null;
   /** How the app looks: dark, light or system. */
   theme: "dark" | "light" | "system";
+  /** Text size and accent colour, synced like the theme. */
+  fontSize: FontSizeSetting;
+  accent: AccentSetting;
   /** The model this device answers with. */
   model?: string;
   /** The provider that model belongs to, as the daemon configured it. */
@@ -591,6 +601,8 @@ export function parseFrame(raw: unknown): ServerFrame | null {
     const provider = typeof data.provider === "string" ? data.provider : undefined;
     const theme =
       data.theme === "dark" || data.theme === "light" || data.theme === "system" ? data.theme : undefined;
+    const fontSize = isFontSizeSetting(data.fontSize) ? data.fontSize : undefined;
+    const accent = isAccentSetting(data.accent) ? data.accent : undefined;
     const rawSync = data.sync;
     const rawPeers = (rawSync as { peers?: unknown } | null)?.peers;
     const syncPeers = Array.isArray(rawPeers)
@@ -662,6 +674,8 @@ export function parseFrame(raw: unknown): ServerFrame | null {
         ...(model !== undefined ? { model } : {}),
         ...(provider !== undefined ? { provider } : {}),
         ...(theme !== undefined ? { theme } : {}),
+        ...(fontSize !== undefined ? { fontSize } : {}),
+        ...(accent !== undefined ? { accent } : {}),
         activeSession,
       },
     };
@@ -862,6 +876,8 @@ export class ChainClient {
       queued: null,
       stream: null,
       theme: "system",
+      fontSize: "normal",
+      accent: "green",
     };
   }
 
@@ -1256,6 +1272,8 @@ export class ChainClient {
         ...(frame.data.model !== undefined ? { model: frame.data.model } : {}),
         ...(frame.data.provider !== undefined ? { provider: frame.data.provider } : {}),
         ...(frame.data.theme !== undefined ? { theme: frame.data.theme } : {}),
+        ...(frame.data.fontSize !== undefined ? { fontSize: frame.data.fontSize } : {}),
+        ...(frame.data.accent !== undefined ? { accent: frame.data.accent } : {}),
         // Follow the daemon's newest session only when this device has not
         // chosen one itself.
         ...(this.snapshot.activeSession === null && frame.data.activeSession

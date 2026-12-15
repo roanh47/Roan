@@ -750,3 +750,15 @@ Every new setting is synced (rule 9); no new dependency.
   `?pair=` code never rides into a bug report) instead of a blank page.
   Proof: `web/src/components/ErrorBoundary.test.tsx` (5 tests). A real
   crash in the Tauri/Android shell remains unverified.
+- Appearance text size + accent: synced `fontSize`
+  (small/normal/large/xlarge) and `accent` (green/blue/purple/orange/rose)
+  settings (`src/daemon/settings.ts`, closed sets, hand-edited values fall
+  back), written through `appearance_set` (theme included; `theme_set`
+  kept as the older name) via `saveShared`, so the choice publishes to the
+  chain at once — the old theme handler only saved the file and waited for
+  the env loop. The state frame carries both; the app applies
+  `--font-scale` (every font-size in `styles.css` and the inline styles is
+  `calc(Npx * var(--font-scale))`) and `data-accent` (accent token sets in
+  both themes; hard-coded green rgba values became `color-mix` on
+  `--accent`). Proof: `src/daemon/settings.test.ts` (appearance cases),
+  `web/src/appearance.test.ts`. Real-device rendering unverified.

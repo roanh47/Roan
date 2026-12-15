@@ -7,7 +7,7 @@ import { cronJobsProblem, loadCron } from "../cron/jobs.js";
 import { createIdentity, joinIdentity, loadIdentity, saveIdentity, type Identity } from "./identity.js";
 import { leaveChain } from "./leave.js";
 import { ANDROID_STORAGE_TARGETS, openStorageWindow, sharedStorageProbe } from "./storage-window.js";
-import { isThemeSetting, loadSettings } from "./settings.js";
+import { isAccentSetting, isFontSizeSetting, isThemeSetting, loadSettings } from "./settings.js";
 import { applyAutostartSetting } from "./login-item.js";
 import { parseVoiceSettings, publicVoiceSettings } from "./voice-settings.js";
 import { parseToolRateLimit } from "../safety/rate-limit.js";
@@ -1984,22 +1984,50 @@ export function createControlHandlers(ctx: DaemonContext, deps: ControlDeps): Co
         reply({ ok: true });
         return;
       }
-      if (kind === "theme_set") {
+      if (kind === "theme_set" || kind === "appearance_set") {
         // How the app looks is a setting like the model: it travels with the
-        // env, so changing it on the phone changes it on the PC too.
-        if (data["theme"] === undefined) {
-          reply({ ok: true, theme: ctx.settings.theme });
-          return;
+        // env, so changing it on the phone changes it on the PC too. Theme,
+        // text size and accent are one screen, so they are one request;
+        // `theme_set` stays as the older name for the same handler. Without
+        // values it is a question; with any subset it saves and publishes.
+        const patch: {
+          theme?: typeof ctx.settings.theme;
+          fontSize?: typeof ctx.settings.fontSize;
+          accent?: typeof ctx.settings.accent;
+        } = {};
+        if (data["theme"] !== undefined) {
+          if (!isThemeSetting(data["theme"])) {
+            reply({ ok: false, error: "theme must be dark, light or system" });
+            return;
+          }
+          patch.theme = data["theme"];
         }
-        const requested = typeof data["theme"] === "string" ? data["theme"] : "";
-        if (!isThemeSetting(requested)) {
-          reply({ ok: false, error: "theme must be dark, light or system" });
-          return;
+        if (data["fontSize"] !== undefined) {
+          if (!isFontSizeSetting(data["fontSize"])) {
+            reply({ ok: false, error: "fontSize must be small, normal, large or xlarge" });
+            return;
+          }
+          patch.fontSize = data["fontSize"];
         }
-        await saveSettings(paths, { theme: requested });
-        ctx.settings = await loadSettings(paths);
-        ctx.control?.sendState();
-        reply({ ok: true, theme: ctx.settings.theme });
+        if (data["accent"] !== undefined) {
+          if (!isAccentSetting(data["accent"])) {
+            reply({ ok: false, error: "accent must be green, blue, purple, orange or rose" });
+            return;
+          }
+          patch.accent = data["accent"];
+        }
+        if (Object.keys(patch).length > 0) {
+          // saveShared, not a bare save: the choice must reach the chain
+          // now, not whenever the env loop next notices the file.
+          await saveShared(patch);
+          ctx.control?.sendState();
+        }
+        reply({
+          ok: true,
+          theme: ctx.settings.theme,
+          fontSize: ctx.settings.fontSize,
+          accent: ctx.settings.accent,
+        });
         return;
       }
       if (kind === "effort") {

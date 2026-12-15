@@ -371,7 +371,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     subscribeForwarded: client.onDeepLink,
   });
 
-  useShellTheme(snapshot.theme);
+  useShellTheme(snapshot.theme, snapshot.fontSize, snapshot.accent);
 
   const paletteActions = useMemo<readonly CommandAction[]>(() => shellPaletteActions(), []);
 

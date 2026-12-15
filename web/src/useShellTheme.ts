@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { applyAppearance } from "./appearance.js";
+import type { AccentSetting, FontSizeSetting } from "./appearance.js";
 import type { ChainSnapshot } from "./chain.js";
 
 /**
@@ -6,7 +8,16 @@ import type { ChainSnapshot } from "./chain.js";
  * On Android the shell resolves "system" itself (it also paints the system
  * bars), and hands the answer over; elsewhere prefers-color-scheme decides.
  */
-export function useShellTheme(theme: ChainSnapshot["theme"]): void {
+export function useShellTheme(
+  theme: ChainSnapshot["theme"],
+  fontSize: FontSizeSetting = "normal",
+  accent: AccentSetting = "green",
+): void {
+  // Text size and accent ride the same synced settings as the theme; the
+  // stylesheet reads them off the root element.
+  useEffect(() => {
+    applyAppearance(document.documentElement, fontSize, accent);
+  }, [fontSize, accent]);
   const [shellTheme, setShellTheme] = useState<"light" | "dark" | null>(null);
 
   useEffect(() => {

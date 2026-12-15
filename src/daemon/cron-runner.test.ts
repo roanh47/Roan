@@ -44,6 +44,8 @@ test("two runners on one chain fire a due job once between them", async () => {
         auxiliary: NO_AUXILIARY,
         deviceOnly: false,
         theme: "system",
+        fontSize: "normal",
+        accent: "green",
         computerGrants: {},
         roleModels: {},
         notifications: true,

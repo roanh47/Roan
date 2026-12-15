@@ -140,7 +140,7 @@ export function ModelSheet({ client, provider, model, session = null, onClose }:
                     padding: "5px 12px",
                     border: "1px solid var(--line-soft)",
                     borderRadius: 999,
-                    background: effort === level ? "rgba(126, 226, 184, 0.14)" : "transparent",
+                    background: effort === level ? "color-mix(in srgb, var(--accent) 14%, transparent)" : "transparent",
                     color: effort === level ? "var(--accent)" : "inherit",
                     cursor: "pointer",
                   }}

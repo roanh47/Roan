@@ -76,7 +76,7 @@ export function LogsPanel({ url }: { url: string }): ReactElement {
       {text === null && status === null ? <p className="panel__sub">Loading…</p> : null}
       {text !== null && lines.length === 0 ? <p className="panel__empty">No lines match.</p> : null}
       {lines.length > 0 ? (
-        <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
+        <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", margin: 0, fontSize: "calc(12.5px * var(--font-scale))", lineHeight: 1.45 }}>
           {lines.slice(-400).join("\n")}
         </pre>
       ) : null}

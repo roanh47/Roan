@@ -3,7 +3,17 @@ import { chmod, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { RoanPaths } from "./paths.js";
 import { isEffortLevel, type EffortLevel } from "../providers/effort.js";
-import { isThemeSetting, loadSettings, parseComputerGrants, type Settings, type ThemeSetting } from "./settings.js";
+import {
+  isAccentSetting,
+  isFontSizeSetting,
+  isThemeSetting,
+  loadSettings,
+  parseComputerGrants,
+  type AccentSetting,
+  type FontSizeSetting,
+  type Settings,
+  type ThemeSetting,
+} from "./settings.js";
 import { parseAuxiliary, type AuxiliarySettings } from "./auxiliary.js";
 import { parseRoleModels, type RolePins } from "../providers/roles.js";
 import { parseVoiceSettings, type VoiceSettings } from "./voice-settings.js";
@@ -26,6 +36,8 @@ const SETTINGS_KEYS = [
   "roleModels",
   "deviceOnly",
   "theme",
+  "fontSize",
+  "accent",
   "computerGrants",
   "notifications",
   "autostart",
@@ -55,6 +67,8 @@ export interface SettingsPatch {
   deviceOnly?: boolean;
   /** dark, light, or follow the operating system. */
   theme?: ThemeSetting;
+  fontSize?: FontSizeSetting;
+  accent?: AccentSetting;
   /** The whole map; the caller adds or removes one conversation. */
   computerGrants?: Record<string, number>;
   notifications?: boolean;
@@ -125,6 +139,16 @@ function parsePatch(input: unknown): SettingsPatch {
     if (key === "theme") {
       if (!isThemeSetting(value)) throw new Error("theme must be dark, light or system");
       patch.theme = value;
+      continue;
+    }
+    if (key === "fontSize") {
+      if (!isFontSizeSetting(value)) throw new Error("fontSize must be small, normal, large or xlarge");
+      patch.fontSize = value;
+      continue;
+    }
+    if (key === "accent") {
+      if (!isAccentSetting(value)) throw new Error("accent must be green, blue, purple, orange or rose");
+      patch.accent = value;
       continue;
     }
     if (key === "notifications" || key === "autostart") {

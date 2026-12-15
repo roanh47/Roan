@@ -37,12 +37,12 @@ const rowStyle: CSSProperties = {
 };
 const rowActive: CSSProperties = { ...rowStyle, background: cssVar("lineSoft") };
 const hintStyle: CSSProperties = {
-  marginLeft: "auto", fontFamily: fonts.mono, fontSize: 11.5, color: cssVar("faint"),
+  marginLeft: "auto", fontFamily: fonts.mono, fontSize: "calc(11.5px * var(--font-scale))", color: cssVar("faint"),
 };
 const noteStyle: CSSProperties = {
-  margin: 0, padding: `${space.lg}px ${space.md}px`, textAlign: "center", fontSize: 13, color: cssVar("faint"),
+  margin: 0, padding: `${space.lg}px ${space.md}px`, textAlign: "center", fontSize: "calc(13px * var(--font-scale))", color: cssVar("faint"),
 };
-const footerStyle: CSSProperties = { margin: 0, fontSize: 11.5, color: cssVar("faint") };
+const footerStyle: CSSProperties = { margin: 0, fontSize: "calc(11.5px * var(--font-scale))", color: cssVar("faint") };
 
 export function CommandPalette({
   actions, onRun, onClose, placeholder = "Type a command…",

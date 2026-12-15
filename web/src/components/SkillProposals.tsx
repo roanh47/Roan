@@ -23,7 +23,7 @@ export function SkillProposals({ proposals, onAnswer }: SkillProposalsProps): Re
             <summary style={{ cursor: "pointer" }}>
               Roan wants to save a skill: <strong>{proposal.name}</strong> — {proposal.description}
             </summary>
-            <pre style={{ whiteSpace: "pre-wrap", margin: "8px 0 0", fontSize: 12.5, lineHeight: 1.45 }}>
+            <pre style={{ whiteSpace: "pre-wrap", margin: "8px 0 0", fontSize: "calc(12.5px * var(--font-scale))", lineHeight: 1.45 }}>
               {proposal.body}
             </pre>
           </details>

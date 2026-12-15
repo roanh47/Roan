@@ -39,7 +39,10 @@ layout.css, i18n.ts, …) were deleted.
 
 The palette has dark and light sides, chosen by the synced `theme` setting
 (dark, light or system) via `data-theme` on the root; `web/src/theme.ts` and
-`web/src/styles.css` hold the tokens.
+`web/src/styles.css` hold the tokens. The Appearance page also sets the
+synced text size (`fontSize`, applied as the `--font-scale` variable every
+font-size multiplies by) and accent colour (`accent`, applied as
+`data-accent`, which swaps only the accent tokens in both themes).
 
 ## Onboarding
 
