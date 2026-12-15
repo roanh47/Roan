@@ -28,6 +28,7 @@ import { createInboundWebhook } from "../src/daemon/webhook-inbound.js";
 import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
 import { createDaemonState } from "../src/daemon/state.js";
 import { createTurns } from "../src/daemon/turns.js";
+import { createAgentPrompt } from "../src/daemon/agent-prompt.js";
 import { auditFilePath, createPersistedAuditLog } from "../src/daemon/audit-store.js";
 import { DEFAULT_VOICE_SETTINGS } from "../src/daemon/voice-settings.js";
 import { DEFAULT_TOOL_RATE_LIMIT } from "../src/safety/rate-limit.js";
@@ -144,7 +145,12 @@ export async function startWalkingDaemon(
   // reload defaults and lose the stub provider mid-test.
   ctx.settings = await saveSettings(paths, { ...ctx.settings });
   const memory = new MemoryStore(paths.home);
-  const skills = new SkillLibrary(join(paths.home, "skills"));
+  // Like main: home skills and the project's skills/ in the synced
+  // workspace, home winning a clash (C51).
+  const skills = new SkillLibrary({
+    home: join(paths.home, "skills"),
+    project: join(paths.syncedWorkspace, "skills"),
+  });
   const processes = new ProcessRegistry();
   const minis = new MiniRegistry();
   const mcp = new McpRuntime(() => undefined, async () => null);
@@ -165,7 +171,9 @@ export async function startWalkingDaemon(
   });
   const audit = createPersistedAuditLog({ file: auditFilePath(paths.workspace) });
   const turns = createTurns(ctx, {
-    agentContext: { memory, skills, tools, prompt: async () => "You are Roan, in a walking test." },
+    // The real prompt assembly, not a stub: project instructions and
+    // project skills reach walked turns exactly as they reach real ones.
+    agentContext: { memory, skills, tools, prompt: createAgentPrompt(paths, memory, skills) },
     memory,
     skills,
     tools,
@@ -261,6 +269,10 @@ export async function startWalkingDaemon(
 
   const events = (): Event[] => store.read(CHAIN, 1, 100_000) as unknown as Event[];
   let requests = 0;
+  // Turns a `say` owes us. Prompt assembly reads files before turn_start
+  // lands, so "no turn open" alone can look idle while a said message is
+  // still on its way to becoming a turn.
+  let owedTurnEnds = 0;
   const daemon: WalkingDaemon = {
     stub,
     logs,
@@ -281,6 +293,7 @@ export async function startWalkingDaemon(
       return reply["data"] as T;
     },
     say: (text, session) => {
+      owedTurnEnds += 1;
       socket.send(
         JSON.stringify({
           t: "append",
@@ -302,7 +315,7 @@ export async function startWalkingDaemon(
       await until(() => {
         const open = events().filter((event) => event.type === "turn_start").length;
         const closed = events().filter((event) => event.type === "turn_end").length;
-        if (ctx.activeTurn !== null || open !== closed) {
+        if (ctx.activeTurn !== null || open !== closed || closed < owedTurnEnds) {
           idleSince = null;
           return null;
         }

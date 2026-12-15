@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { condense, condensePrompt, plainDigest, splitForCondensing, type PlainMessage } from "./condense.js";
+import { condense, condenseCacheKey, condensePrompt, plainDigest, splitForCondensing, type PlainMessage } from "./condense.js";
 
 const numbers = (count: number): number[] => Array.from({ length: count }, (_value, index) => index);
 
@@ -62,5 +62,23 @@ describe("the summary of the older part", () => {
     assert.equal(await condense([]), "");
     const prompt = condensePrompt(talk);
     for (const heading of ["## Goal", "## Decisions", "## Done", "## Open"]) assert.ok(prompt.includes(heading));
+  });
+});
+
+describe("the digest cache key", () => {
+  it("separates stretches with the same shape but different words", () => {
+    // Same count, same message lengths, different conversation: a
+    // length-only fingerprint would collide and serve the old summary.
+    const a: PlainMessage[] = [
+      { role: "user", content: "ship the tabs" },
+      { role: "assistant", content: "tabs are done" },
+    ];
+    const b: PlainMessage[] = [
+      { role: "user", content: "drop the tabs" },
+      { role: "assistant", content: "tabs are gone" },
+    ];
+    assert.notEqual(condenseCacheKey("s", a), condenseCacheKey("s", b));
+    assert.equal(condenseCacheKey("s", a), condenseCacheKey("s", [...a]));
+    assert.notEqual(condenseCacheKey("s", a), condenseCacheKey("other", a));
   });
 });

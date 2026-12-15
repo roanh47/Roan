@@ -58,7 +58,7 @@ import { createAuditLog, type AuditLog } from "../safety/audit-log.js";
 import { createLimiter, type Limiter } from "../safety/rate-limit.js";
 import { runMiniRoan } from "./mini.js";
 import { MiniRegistry, finishedMinisNote } from "./mini-registry.js";
-import { condense, type PlainMessage } from "../context/condense.js";
+import { condense, condenseCacheKey, type PlainMessage } from "../context/condense.js";
 import { planCompaction, tokensAfterCompaction } from "../context/compact.js";
 import { latestCompaction } from "../chain/compaction.js";
 import { createComputerTool, describeScreenPrompt } from "../computer/tool.js";
@@ -979,13 +979,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         // The older part of a long conversation, summarised once per step by
         // the background model and remembered until the boundary moves again.
         condenseOlder: async (older) => {
-          // Fingerprint the stretch, not just its length: after a manual
-          // compaction the same length can be different messages.
-          let fingerprint = older.length;
-          for (const message of older) {
-            fingerprint = (fingerprint * 31 + message.content.length) % 1_000_000_007;
-          }
-          const key = `${sessionId}:${String(older.length)}:${String(fingerprint)}`;
+          // Fingerprint the words, not just the lengths: after a manual
+          // compaction the same shape can be different messages, and the
+          // old summary must not be handed back for them.
+          const key = condenseCacheKey(sessionId, older);
           const known = sessionDigests.get(key);
           if (known !== undefined) return known;
           const written = await condense(older, async (ask) => {

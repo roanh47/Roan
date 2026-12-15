@@ -13,7 +13,7 @@ import { loadIdentity } from "./identity.js";
 import { openStoreWithRecovery, sweepPartialWrites } from "./recovery.js";
 import { recoverConfig } from "./recovery-config.js";
 import { ensurePaths, migrateLegacyHome, migrateStateSplit, resolvePaths } from "./paths.js";
-import { ensureBootstrapFiles, readGuideFile } from "./bootstrap.js";
+import { ensureBootstrapFiles } from "./bootstrap.js";
 import { loadSettings } from "./settings.js";
 import { startControlServer } from "./control.js";
 import { mayControl, mayLoadUi } from "./device-access.js";
@@ -28,7 +28,6 @@ import { loadPlugins } from "../plugins/index.js";
 import { contextTools } from "../tools/context-tools.js";
 import { MemoryStore } from "../context/memory.js";
 import { SkillLibrary } from "../context/skills.js";
-import { buildSystemPrompt } from "../context/prompt.js";
 import { publishEnv } from "./env-sync.js";
 import { join, resolve } from "node:path";
 import { type RelayOptions } from "./relay.js";
@@ -36,8 +35,7 @@ import { ProcessRegistry, createProcessTool } from "../tools/processes.js";
 import { loadOwnerPolicy } from "./owner-policy.js";
 import { setAgentHome, setFullDiskAccess } from "../tools.js";
 import { MiniRegistry } from "./mini-registry.js";
-import { placesPrompt } from "../context/places.js";
-import { loadProjectInstructions } from "../context/project.js";
+import { createAgentPrompt } from "./agent-prompt.js";
 import { loadConnectionSignIn, loadConnectionToken, saveConnectionSignIn } from "./connection-tokens.js";
 import { hasLegacyConnectors, migrateLegacyConnectors } from "./legacy-connectors.js";
 import { mcpServersFromEvents } from "../chain/gates.js";
@@ -62,13 +60,6 @@ import { setBrowserEndpointResolver } from "../browser/provider.js";
 
 /** The last stretch of the daemon's own output, served at `/log` on the port. */
 const LOG_RING_CHARS = 64 * 1024;
-
-const SYSTEM_PROMPT = [
-  "You are Roan, an agent running on one of the user's machines.",
-  "You work inside the user's folder and you have tools to read, write, search and run commands.",
-  "Read a file before you change it. Never invent file contents.",
-  "Run the build or the tests after changing something, and report what actually happened.",
-].join("\n");
 
 async function main(): Promise<void> {
   /**
@@ -274,24 +265,7 @@ async function main(): Promise<void> {
     memory,
     skills,
     tools,
-    prompt: async (cwd?: string) =>
-      buildSystemPrompt({
-        // Roan is told where things go on this device, with its real paths:
-        // nothing about a folder name says "this one is copied everywhere".
-        base: `${SYSTEM_PROMPT}\n\n${placesPrompt({
-          home: paths.home,
-          workspace: paths.workspace,
-          syncedWorkspace: paths.syncedWorkspace,
-        })}`,
-        soul: await readGuideFile(paths, "SOUL.md"),
-        rules: await readGuideFile(paths, "AGENTS.md"),
-        // The project's own AGENTS.md / CLAUDE.md from the synced
-        // workspace, nested from the turn's folder up to the root.
-        project: (await loadProjectInstructions(paths.syncedWorkspace, cwd ?? paths.syncedWorkspace)).text,
-        user: await memory.render("user"),
-        memory: await memory.render("memory"),
-        skills: await skills.index(),
-      }),
+    prompt: createAgentPrompt(paths, memory, skills),
   };
 
   // The login entry on this machine follows the synced switch, whatever

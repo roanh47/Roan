@@ -97,3 +97,28 @@ export async function condense(
   }
   return plainDigest(older);
 }
+
+/**
+ * The cache key for one condensed stretch. It fingerprints the words, not
+ * just their lengths: after a manual compaction (or an edit/branch) a
+ * stretch of the same length and the same message lengths can be entirely
+ * different messages, and a length-only key would hand back the old
+ * summary for them. FNV-1a over role and content is plenty for a cache
+ * key — a collision costs one wrong summary, never data.
+ */
+export function condenseCacheKey(sessionId: string, older: readonly PlainMessage[]): string {
+  let hash = 0x811c9dc5;
+  const mix = (text: string): void => {
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+  };
+  for (const message of older) {
+    mix(message.role);
+    mix("\0");
+    mix(message.content);
+    mix("\0");
+  }
+  return `${sessionId}:${String(older.length)}:${(hash >>> 0).toString(36)}`;
+}
