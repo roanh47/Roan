@@ -28,6 +28,14 @@ Rules of this list:
 - Local gate on `muse-build` after round 1 (2026-12-15): typecheck, build,
   1,690 unit, 141 source, 6 integration (1 skipped), 183 web, web build,
   ownership check. Baseline before the round: 1,625 unit, 177 web.
+- Round 2 batch B on `muse-r2-b` (2026-12-15, platform): desktop
+  notifications (S03), OS deep links (S19/S20), start-at-login (S04),
+  control-socket credential (A34). Gate: typecheck, build, 1,712 unit,
+  191 web, web build, CLI/SDK typecheck, ownership check, daemon smoke
+  (401 unauthenticated, open with token, token absent from log). No cargo
+  toolchain on the build machine: the Rust shell changes are uncompiled,
+  and native notification/deep-link/autostart delivery is unverified on
+  real Windows/macOS/Linux/Android.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
