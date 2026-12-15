@@ -213,12 +213,52 @@ export function vacantSession(
   return newest;
 }
 
-/** The events of one session, in order. */
+/** Where a session branched from, when its start event says so. */
+function branchOf(events: readonly Event[], session: string): { session: string; seq: number } | null {
+  for (const event of events) {
+    if (event.type !== "session") continue;
+    const data = asRecord(event.data);
+    if (str(data?.["id"]) !== session) continue;
+    const branch = asRecord(data?.["branchOf"]);
+    const parent = str(branch?.["session"]);
+    const seq = typeof branch?.["seq"] === "number" ? branch["seq"] : null;
+    return parent !== null && seq !== null ? { session: parent, seq } : null;
+  }
+  return null;
+}
+
+/**
+ * The events of one session, in order. A branch session also holds what it
+ * branched from: the parent's events up to the branch point come first, so a
+ * rewound or edited conversation continues from that point instead of
+ * starting with amnesia. The parent itself is untouched — append-only.
+ */
 export function sessionEvents(events: readonly Event[], session: string): Event[] {
+  return sessionEventsWithin(events, session, Number.POSITIVE_INFINITY, new Set());
+}
+
+function sessionEventsWithin(
+  events: readonly Event[],
+  session: string,
+  untilSeq: number,
+  seen: ReadonlySet<string>,
+): Event[] {
   const out: Event[] = [];
+  const branch = seen.has(session) ? null : branchOf(events, session);
+  if (branch !== null) {
+    out.push(
+      ...sessionEventsWithin(
+        events,
+        branch.session,
+        Math.min(untilSeq, branch.seq),
+        new Set([...seen, session]),
+      ),
+    );
+  }
   const started = new Set<string>();
   let current: string | null = null;
   for (const event of events) {
+    if (event.seq > untilSeq) continue;
     const data = asRecord(event.data);
     if (event.type === "session") {
       // Only the first mention of an id starts a stretch: a later archive or

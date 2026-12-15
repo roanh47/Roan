@@ -40,6 +40,7 @@ export interface GuardOptions {
     args: Record<string, unknown>,
     reason?: string,
     preview?: string,
+    signal?: AbortSignal,
   ) => Promise<ApprovalAnswer>;
   /** Fired right before the tool runs. A failure is the caller's to report. */
   readonly beforeTool?: (tool: string) => Promise<void>;
@@ -150,6 +151,7 @@ export function guardTool(tool: Tool, options: GuardOptions): Tool {
           args,
           reason,
           preview ?? undefined,
+          ctx.signal,
         );
         if (answer === "timeout") {
           record(args, "deny", `no approval arrived in time${reason === undefined ? "" : `: ${reason}`}`);

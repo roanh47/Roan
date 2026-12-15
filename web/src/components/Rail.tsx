@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import type { TodoEntry } from "../../../src/chain/todos.js";
 import type { SessionSummary } from "../chain.js";
+import { sessionTree } from "../conversation.js";
 
 export interface RailProps {
   menuOpen: boolean;
@@ -117,15 +118,15 @@ export function Rail({
         {exportNote !== null ? <p className="rail__exportnote">{exportNote}</p> : null}
         <div className="rail__sessions">
           <ul className="rail__list">
-            {sessions
-              .filter((session) => {
+            {sessionTree(sessions)
+              .filter(({ session }) => {
                 const needle = query.trim().toLowerCase();
                 if (needle.length === 0) return true;
                 if (session.title.toLowerCase().includes(needle)) return true;
                 return (sessionText.get(session.id) ?? "").includes(needle);
               })
-              .map((session) => (
-                <li key={session.id}>
+              .map(({ session, depth }) => (
+                <li key={session.id} style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}>
                   {renaming !== null && renaming.id === session.id ? (
                     <input
                       className="rail__rename"
@@ -156,9 +157,9 @@ export function Rail({
                         className="rail__session"
                         aria-current={session.id === activeSession ? "true" : undefined}
                         onClick={() => onSelect(session.id)}
-                        title={`${session.title} — ${String(session.messages)} messages`}
+                        title={`${session.title} — ${String(session.messages)} messages${depth > 0 ? " (branch)" : ""}`}
                       >
-                        {session.title}
+                        {depth > 0 ? `↳ ${session.title}` : session.title}
                       </button>
                       <button
                         type="button"

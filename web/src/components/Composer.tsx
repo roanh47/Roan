@@ -128,6 +128,16 @@ interface ComposerProps {
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
 
+/**
+ * The half-typed `@file` mention at the end of the draft, or null. The
+ * daemon expands a finished mention into the file's content; this is only
+ * how the owner finishes typing its path.
+ */
+export function mentionPartial(value: string): string | null {
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(value);
+  return match === null ? null : (match[1] ?? "");
+}
+
 /** What the disabled mic says, and why it says nothing else. */
 export const MIC_UNAVAILABLE_HINT =
   "Voice input needs a speech-to-text provider; none is set up on this device.";
@@ -166,6 +176,21 @@ export function Composer({
   const prefix = disabled ? null : slashPrefix(value);
   const offered = prefix !== null && dismissed !== value ? filterCommands(commands, prefix) : [];
   const slashOpen = prefix !== null && offered.length > 0;
+  // Typing `@` offers the workspace files; picking one finishes the mention
+  // the daemon will expand into that file's content.
+  const partial = disabled || client === undefined ? null : mentionPartial(value);
+  const offeredFiles =
+    partial !== null && dismissed !== value && files !== null
+      ? files.filter((file) => file.path.toLowerCase().includes(partial.toLowerCase())).slice(0, 8)
+      : [];
+  const mentionOpen = partial !== null && offeredFiles.length > 0;
+
+  useEffect(() => {
+    if (partial !== null && files === null) void openFiles();
+    // openFiles reads the client and the loaded list; both are stable enough
+    // that the partial changing is the only trigger that matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partial]);
 
   function completeCommand(name: string): void {
     setValue(`/${name} `);
@@ -254,6 +279,19 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (mentionOpen && !event.nativeEvent.isComposing) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDismissed(value);
+        return;
+      }
+      const first = offeredFiles[0];
+      if (event.key === "Tab" && first !== undefined) {
+        event.preventDefault();
+        pickMention(first.path);
+        return;
+      }
+    }
     if (slashOpen && prefix !== null && !event.nativeEvent.isComposing) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -285,6 +323,12 @@ export function Composer({
     if (client === undefined || files !== null) return;
     const answer = await client.request<{ files?: WorkspaceFile[]; error?: string }>("workspace_list");
     setFiles(answer.files ?? []);
+  }
+
+  function pickMention(path: string): void {
+    const shown = path.includes(" ") ? `@"${path}"` : `@${path}`;
+    setValue((current) => current.replace(/@[^\s@]*$/, `${shown} `));
+    input.current?.focus();
   }
 
   function pickFile(path: string): void {
@@ -351,6 +395,27 @@ export function Composer({
           >
             Approve plan
           </button>
+        </div>
+      ) : null}
+
+      {mentionOpen ? (
+        <div
+          className="composer__slash"
+          style={{ position: "absolute", left: 0, right: 0, bottom: "calc(100% + 8px)", zIndex: 2 }}
+          role="menu"
+          aria-label="Workspace files"
+        >
+          {offeredFiles.map((file) => (
+            <button
+              key={file.path}
+              type="button"
+              className="composer__menuitem"
+              onClick={() => pickMention(file.path)}
+            >
+              <span className="composer__menupath">@{file.path}</span>
+              <span className="composer__menusize">{String(Math.max(1, Math.round(file.bytes / 1024)))} kB</span>
+            </button>
+          ))}
         </div>
       ) : null}
 

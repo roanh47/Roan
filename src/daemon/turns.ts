@@ -22,6 +22,7 @@ import { ChainTodoList } from "../chain/todo-list.js";
 import { openSession } from "./session-open.js";
 import { foldGoals, goalContext } from "../chain/goals.js";
 import { resolveMessage } from "../chain/commands.js";
+import { expandFileMentions } from "./file-mentions.js";
 import { createSkillProposeTool } from "../skills/propose-tool.js";
 import { searchStoreMemories } from "../knowledge/search.js";
 import { createMemorySearchTool, createTodoTool } from "../tools/recall-tools.js";
@@ -180,7 +181,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   const APPROVAL_TIMEOUT_MS = 180_000;
   const pendingApprovals = new Map<
     string,
-    { tool: string; learn: boolean; resolve: (decision: ApprovalAnswer) => void }
+    { tool: string; learn: boolean; timer: NodeJS.Timeout; resolve: (decision: ApprovalAnswer) => void }
   >();
   /**
    * A `reason` means the question is about this one call (a dangerous shell
@@ -191,6 +192,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     args: Record<string, unknown>,
     reason?: string,
     preview?: string,
+    signal?: AbortSignal,
   ): Promise<ApprovalAnswer> => {
     if (ctx.session === null) return Promise.resolve("deny");
     const current = ctx.session;
@@ -203,16 +205,28 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     });
     ctx.control?.broadcast({ t: "append", event: request });
     return new Promise((resolve) => {
-      pendingApprovals.set(req, { tool, learn: reason === undefined, resolve });
-      setTimeout(() => {
-        if (pendingApprovals.delete(req)) resolve("timeout");
-      }, APPROVAL_TIMEOUT_MS);
+      // Stopping the turn must not leave it waiting on a card nobody will
+      // answer: the abort settles the question as a refusal, and the loop's
+      // own interrupt gate ends the turn right after.
+      const settle = (decision: ApprovalAnswer): void => {
+        const pending = pendingApprovals.get(req);
+        if (pending === undefined) return;
+        clearTimeout(pending.timer);
+        pendingApprovals.delete(req);
+        resolve(decision);
+      };
+      const timer = setTimeout(() => settle("timeout"), APPROVAL_TIMEOUT_MS);
+      timer.unref?.();
+      pendingApprovals.set(req, { tool, learn: reason === undefined, timer, resolve: settle });
+      if (signal !== undefined) {
+        if (signal.aborted) settle("deny");
+        else signal.addEventListener("abort", () => settle("deny"), { once: true });
+      }
     });
   };
   const answerApproval = (req: string, allow: boolean): { tool: string; learn: boolean } | null => {
     const pending = pendingApprovals.get(req);
     if (pending === undefined) return null;
-    pendingApprovals.delete(req);
     pending.resolve(allow ? "allow" : "deny");
     return { tool: pending.tool, learn: pending.learn };
   };
@@ -265,7 +279,10 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   };
 
   /** Puts one question to the owner's screens and waits for the answer. */
-  const askOwner = (request: { question: string; options: readonly string[] }): Promise<string | null> =>
+  const askOwner = (
+    request: { question: string; options: readonly string[] },
+    signal?: AbortSignal,
+  ): Promise<string | null> =>
     new Promise<string | null>((resolve) => {
       const id = uuid();
       const settle = (answer: string | null): void => {
@@ -278,6 +295,12 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       const timer = setTimeout(() => settle(null), ASK_TIMEOUT_MS);
       timer.unref?.();
       pendingAsks.set(id, { resolve: settle, timer });
+      // A stopped turn stops waiting for the answer too; without this the
+      // stop button did nothing until the question timed out minutes later.
+      if (signal !== undefined) {
+        if (signal.aborted) settle(null);
+        else signal.addEventListener("abort", () => settle(null), { once: true });
+      }
       ctx.control?.broadcast({ t: "ask_user", id, question: request.question, options: request.options });
     });
 
@@ -578,7 +601,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
   ): string | null => {
     if (ctx.session === null) return null;
     const current = ctx.session;
-    return openSession(
+    const opened = openSession(
       current.store,
       current.identity.chainId,
       current.identity.nodeId,
@@ -588,7 +611,12 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
         ...(branchOf === undefined ? {} : { branchOf }),
         ...(ephemeral === true ? { ephemeral: true } : {}),
       },
-    ).id;
+    );
+    // A branch the app never hears about is a conversation it cannot open:
+    // the start event and the refreshed drawer go out like a new chat's do.
+    if (opened.event !== null) ctx.control?.broadcast({ t: "append", event: opened.event });
+    ctx.control?.sendState();
+    return opened.id;
   };
 
   /** A new chat from the app: adopt an untouched one, otherwise start one. */
@@ -635,8 +663,18 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
     }
     // A slash command the chain defines becomes its prompt here: `text` in
     // the event is what the model reads, `typed` is what the owner wrote.
-    const resolved = resolveMessage(text, current.store.read(current.identity.chainId, 1, 100_000));
-    const prompt = resolved.prompt;
+    const eventsBefore = current.store.read(current.identity.chainId, 1, 100_000);
+    const resolved = resolveMessage(text, eventsBefore);
+    // An `@file` mention carries the file with it: expanded here, where the
+    // turn runs and the workspace is, with `typed` keeping the owner's line.
+    const mentioned = await expandFileMentions(resolved.prompt, {
+      roots: [paths.syncedWorkspace, paths.workspace],
+      node: current.identity.nodeId,
+      nodes: readNodes(eventsBefore),
+      allowOutside: ctx.settings.access.fullDisk,
+    });
+    const prompt = mentioned.prompt;
+    const typed = resolved.typed ?? (prompt !== text ? text : undefined);
     const stored = current.store.append(current.identity.chainId, {
       // The app's own event id, when it sent one: its pending bubble clears
       // the moment this echo arrives, instead of a second copy appearing.
@@ -645,7 +683,7 @@ export function createTurns(ctx: DaemonContext, deps: TurnsDeps): Turns {
       type: "message",
       data: {
         text: prompt,
-        ...(resolved.typed !== undefined ? { typed: resolved.typed } : {}),
+        ...(typed !== undefined ? { typed } : {}),
         session: sessionId,
         ...(image !== undefined ? { image } : {}),
         ...(sideOf === undefined ? {} : { sideOf }),

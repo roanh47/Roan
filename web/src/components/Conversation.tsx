@@ -12,7 +12,7 @@ export interface ConversationProps {
   onRegenerate: (seq: number) => void;
   onCheckpoint: () => void;
   onApprove: (req: string, allow: boolean) => void;
-  onEditMessage: (text: string) => void;
+  onEditMessage: (text: string, seq: number) => void;
 }
 
 /** The chat itself: the transcript, plus the answer that is still streaming. */

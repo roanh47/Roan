@@ -12,7 +12,8 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { COMPOSER_CONTROL_SIZE, Composer } from "./Composer.js";
+import { COMPOSER_CONTROL_SIZE, Composer, mentionPartial } from "./Composer.js";
+import type { ChainClient } from "../chain.js";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -70,5 +71,38 @@ describe("the composer's field in the DOM", () => {
     });
     expect(document.activeElement).toBe(textarea());
     expect(textarea().getAttribute("id")).toBe("composer-input");
+  });
+});
+
+describe("the @file mention menu", () => {
+  it("finds the half-typed mention at the end of the draft", () => {
+    expect(mentionPartial("read @notes/to")).toBe("notes/to");
+    expect(mentionPartial("read @notes/todo.md please")).toBeNull();
+    expect(mentionPartial("mail roan@example.com")).toBeNull();
+  });
+
+  it("offers workspace files and completes the mention on pick", async () => {
+    const client = {
+      request: async () => ({ files: [{ path: "notes/todo.md", bytes: 2048 }] }),
+    } as unknown as ChainClient;
+    await act(async () => {
+      root.render(
+        <Composer disabled={false} placeholder="Message Roan" onSend={() => undefined} client={client} />,
+      );
+    });
+    const field = textarea();
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(field, "read @notes/to");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const option = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("@notes/todo.md"),
+    );
+    expect(option).toBeDefined();
+    await act(async () => {
+      option?.click();
+    });
+    expect(textarea().value).toBe("read @notes/todo.md ");
   });
 });

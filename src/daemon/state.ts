@@ -99,6 +99,7 @@ export function createDaemonState(ctx: DaemonContext): {
               title: s.title,
               messages: s.messages,
               ...(s.ephemeral ? { ephemeral: true } : {}),
+              ...(s.branchOf !== undefined ? { branchOf: s.branchOf } : {}),
             })),
       archivedSessions:
         current === null

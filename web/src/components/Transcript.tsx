@@ -20,7 +20,7 @@ interface TranscriptProps {
   /** Answer a tool asking for permission; an allow is learned in the chain. */
   onApprove?: (req: string, allow: boolean) => void;
   /** Tap your own words to send them again, changed. */
-  onEditMessage?: (text: string) => void;
+  onEditMessage?: (text: string, seq: number) => void;
 }
 
 /**
@@ -42,7 +42,7 @@ type ToolRow = {
 };
 
 type Row =
-  | { kind: "user"; key: string; text: string; image?: { mime: string; data: string } }
+  | { kind: "user"; key: string; text: string; seq: number; image?: { mime: string; data: string } }
   | {
       kind: "assistant";
       key: string;
@@ -192,6 +192,7 @@ export function buildRows(events: readonly ChainEvent[], local: string): Row[] {
         rows.push({
           kind: event.node === local ? "user" : "user",
           key: event.id,
+          seq: event.seq,
           // A slash command is shown as it was typed; the model got the prompt.
           text: isRecord(data) && typeof data["typed"] === "string" ? data["typed"] : textOf(data),
           ...(image !== undefined &&
@@ -417,21 +418,26 @@ function RowView({
   onRegenerate?: (seq: number) => void;
   onCheckpoint?: () => void;
   onApprove?: (req: string, allow: boolean) => void;
-  onEditMessage?: (text: string) => void;
+  onEditMessage?: (text: string, seq: number) => void;
 }): ReactElement {
   switch (row.kind) {
     case "user":
       return (
-        <div
-          className="bubble bubble--out"
-          role={onEditMessage !== undefined ? "button" : undefined}
-          title={onEditMessage !== undefined ? "Tap to send this again, changed" : undefined}
-          onClick={onEditMessage !== undefined ? () => onEditMessage(row.text) : undefined}
-        >
+        <div className="bubble bubble--out">
           {row.image !== undefined ? (
             <img className="bubble__photo" src={`data:${row.image.mime};base64,${row.image.data}`} alt="" />
           ) : null}
           {row.text}
+          {onEditMessage !== undefined && turn === null ? (
+            <button
+              type="button"
+              className="answer__action"
+              title="Edit this message; sending branches the conversation from here"
+              onClick={() => onEditMessage(row.text, row.seq)}
+            >
+              Edit
+            </button>
+          ) : null}
         </div>
       );
     case "thought":

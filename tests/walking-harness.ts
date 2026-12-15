@@ -1,0 +1,266 @@
+/**
+ * A walking harness: the real daemon pieces a turn passes through — control
+ * socket, request frames, turn execution, tool guard, chain store — with only
+ * the model replaced by the stub provider and the peer loops left out.
+ * Frames go over a real WebSocket, exactly as the app sends them.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+
+import { EventStore } from "../src/chain/store.js";
+import { unavailableDriver } from "../src/computer/tool.js";
+import { settingsGrantStore } from "../src/computer/synced-grants.js";
+import { MemoryStore } from "../src/context/memory.js";
+import { SkillLibrary } from "../src/context/skills.js";
+import type { DaemonContext } from "../src/daemon/context.js";
+import { startControlServer } from "../src/daemon/control.js";
+import { McpRuntime } from "../src/daemon/mcp-runtime.js";
+import { MiniRegistry } from "../src/daemon/mini-registry.js";
+import { ensurePaths, resolvePaths, type RoanPaths } from "../src/daemon/paths.js";
+import { createControlHandlers } from "../src/daemon/requests.js";
+import { NO_AUXILIARY } from "../src/daemon/auxiliary.js";
+import { createDaemonState } from "../src/daemon/state.js";
+import { createTurns } from "../src/daemon/turns.js";
+import type { Event } from "../src/protocol/types.js";
+import { createStubProvider, type ScriptedResponse, type StubProvider } from "../src/testing/stub-provider.js";
+import { allTools } from "../src/tools.js";
+import { contextTools } from "../src/tools/context-tools.js";
+import { createProcessTool, ProcessRegistry } from "../src/tools/processes.js";
+
+export const CHAIN = "chain-walking";
+export const NODE = "node-walking";
+
+export interface WalkingDaemon {
+  readonly stub: StubProvider;
+  readonly paths: RoanPaths;
+  readonly store: EventStore;
+  readonly frames: readonly Record<string, unknown>[];
+  /** Every chain event, oldest first. */
+  events(): Event[];
+  /** Seeds one chain event directly, as an earlier turn or device left it. */
+  seed(type: Event["type"], data: unknown): Event;
+  /** Sends one app frame over the socket. */
+  send(frame: Record<string, unknown>): void;
+  /** Sends a request frame and waits for its reply. */
+  request<T = Record<string, unknown>>(kind: string, data?: Record<string, unknown>): Promise<T>;
+  /** Sends a message frame, as the composer does. */
+  say(text: string, session?: string): void;
+  /** Waits until a pushed frame matches; frames already seen count. */
+  waitFrame(match: (frame: Record<string, unknown>) => boolean, what: string): Promise<Record<string, unknown>>;
+  /** Waits until the chain holds an event matching. */
+  waitEvent(match: (event: Event) => boolean, what: string): Promise<Event>;
+  /** Waits until no turn is open on the chain and the daemon is idle. */
+  waitIdle(what?: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+async function until<T>(probe: () => T | null, what: string, timeoutMs = 15_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = probe();
+    if (found !== null) return found;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
+export async function startWalkingDaemon(script: readonly ScriptedResponse[] = []): Promise<WalkingDaemon> {
+  const stub = await createStubProvider(script);
+  const home = await mkdtemp(join(tmpdir(), "roan-walking-"));
+  const paths = resolvePaths(home);
+  await ensurePaths(paths);
+  await mkdir(paths.syncedWorkspace, { recursive: true });
+  const store = EventStore.open(":memory:");
+  const logs: string[] = [];
+  const ctx: DaemonContext = {
+    paths,
+    log: (message) => logs.push(message),
+    settings: {
+      baseUrl: stub.baseUrl,
+      model: "stub-model",
+      apiKey: "",
+      provider: "lmstudio",
+      effort: "normal",
+      access: { fullDisk: false },
+      fallbackModel: "",
+      auxiliary: NO_AUXILIARY,
+      deviceOnly: false,
+      theme: "system",
+      computerGrants: {},
+    },
+    session: {
+      identity: { nodeId: NODE, chainId: CHAIN, token: "walking-token", createdAt: new Date().toISOString() },
+      store,
+    },
+    syncTargetHead: null,
+    control: null,
+    activeTurn: null,
+    activeSteer: null,
+  };
+  const memory = new MemoryStore(paths.home);
+  const skills = new SkillLibrary(join(paths.home, "skills"));
+  const processes = new ProcessRegistry();
+  const minis = new MiniRegistry();
+  const mcp = new McpRuntime(() => undefined, async () => null);
+  const tools = [...allTools(), ...contextTools(memory, skills), createProcessTool(processes)];
+  const computerGrants = settingsGrantStore(
+    () => ctx.settings.computerGrants,
+    (grants) => {
+      ctx.settings = { ...ctx.settings, computerGrants: grants };
+    },
+  );
+  const computerDriver = unavailableDriver("no display in a walking test");
+  const turns = createTurns(ctx, {
+    agentContext: { memory, skills, tools, prompt: async () => "You are Roan, in a walking test." },
+    memory,
+    skills,
+    tools,
+    mcp,
+    processes,
+    minis,
+    computerGrants,
+    computerDriver,
+    ownerPolicy: null,
+    relayOptions: () =>
+      ctx.session === null
+        ? null
+        : { store, chain: CHAIN, node: NODE, tools, cwd: paths.syncedWorkspace, log: () => undefined },
+    waitDeviceResult: async () => "no other device in a walking test",
+  });
+  const { state, joinCode } = createDaemonState(ctx);
+  const handlers = createControlHandlers(ctx, {
+    ...turns,
+    joinCode,
+    saveShared: async () => undefined,
+    // The peer loops are the one part a walking test leaves out: no second
+    // device exists here, and every frame under test is local to this node.
+    env: { startEnvLoop: async () => undefined, announceNode: () => undefined } as never,
+    workspace: {
+      startWorkspaceLoop: async () => undefined,
+      applyChainWorkspace: async () => undefined,
+      forgetIndex: () => undefined,
+      noteWritten: () => undefined,
+    } as never,
+    replication: { startReplication: async () => undefined } as never,
+    cron: { startCron: async () => undefined } as never,
+    stopDaemon: async () => undefined,
+    memory,
+    skills,
+    mcp,
+    minis,
+    processes,
+    computerGrants,
+    computerDriver,
+    tools,
+  });
+  const server = await startControlServer({
+    port: 0,
+    store: () => store,
+    state,
+    onMessage: (text, session, echoId, image) => {
+      void turns.runMessage(text, session, echoId, image).catch((error: unknown) => {
+        logs.push(`runMessage: ${String(error)}`);
+      });
+    },
+    onNewSession: handlers.onNewSession,
+    onRenameSession: handlers.onRenameSession,
+    onCheckpoint: handlers.onCheckpoint,
+    onRewind: handlers.onRewind,
+    onRequest: handlers.onRequest,
+    onCreate: handlers.onCreate,
+    onJoin: handlers.onJoin,
+    log: () => undefined,
+  });
+  ctx.control = server;
+
+  const frames: Record<string, unknown>[] = [];
+  const socket = new WebSocket(`ws://127.0.0.1:${String(server.port)}/ws`);
+  socket.on("message", (raw) => {
+    try {
+      frames.push(JSON.parse(String(raw)) as Record<string, unknown>);
+    } catch {
+      // A frame the harness cannot read is not one it can assert on.
+    }
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.on("open", resolve);
+    socket.on("error", reject);
+  });
+
+  const events = (): Event[] => store.read(CHAIN, 1, 100_000) as unknown as Event[];
+  let requests = 0;
+  const daemon: WalkingDaemon = {
+    stub,
+    paths,
+    store,
+    frames,
+    events,
+    seed: (type, data) => store.append(CHAIN, { id: randomUUID(), node: NODE, type, data }) as unknown as Event,
+    send: (frame) => socket.send(JSON.stringify(frame)),
+    request: async <T>(kind: string, data: Record<string, unknown> = {}): Promise<T> => {
+      const req = `walking-${String(++requests)}`;
+      socket.send(JSON.stringify({ t: kind, req, ...data }));
+      const reply = await until(
+        () => frames.find((frame) => frame["t"] === "reply" && frame["id"] === req) ?? null,
+        `reply to ${kind}`,
+      );
+      return reply["data"] as T;
+    },
+    say: (text, session) => {
+      socket.send(
+        JSON.stringify({
+          t: "append",
+          event: {
+            id: randomUUID(),
+            type: "message",
+            data: { text, ...(session === undefined ? {} : { session }) },
+          },
+        }),
+      );
+    },
+    waitFrame: (match, what) => until(() => frames.find(match) ?? null, what),
+    waitEvent: (match, what) => until(() => events().find(match) ?? null, what),
+    waitIdle: async (what = "the turn to end") => {
+      // Idle must hold continuously: a message frame reaches the turn a few
+      // awaits after it is sent, and the queue hands over on a timer after a
+      // turn closes, so a single idle instant can sit between two turns.
+      let idleSince: number | null = null;
+      await until(() => {
+        const open = events().filter((event) => event.type === "turn_start").length;
+        const closed = events().filter((event) => event.type === "turn_end").length;
+        if (ctx.activeTurn !== null || open !== closed) {
+          idleSince = null;
+          return null;
+        }
+        idleSince ??= Date.now();
+        return Date.now() - idleSince >= 250 ? true : null;
+      }, what);
+    },
+    close: async () => {
+      socket.close();
+      await server.close();
+      store.close();
+      await stub.close();
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+  return daemon;
+}
+
+/** The text of the newest event of a type, or null. */
+export function lastText(events: readonly Event[], type: Event["type"]): string | null {
+  const found = [...events].reverse().find((event) => event.type === type);
+  const text = (found?.data as { text?: unknown } | null)?.text;
+  return typeof text === "string" ? text : null;
+}
+
+/** A scripted tool call, then the answer that follows its result. */
+export function toolThenAnswer(name: string, args: Record<string, unknown>, answer: string): ScriptedResponse[] {
+  return [
+    { chunks: [{ id: `call-${name}`, name, arguments: JSON.stringify(args) }] },
+    { chunks: [{ content: answer }] },
+  ];
+}

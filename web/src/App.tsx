@@ -146,7 +146,26 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
 
   const placeholder = turn ? `${turn.owner} is working…` : "Message Roan";
 
+  /** The sent message being edited; sending branches from just before it. */
+  const [editing, setEditing] = useState<{ session: string; seq: number } | null>(null);
+
   function send(text: string, image?: { mime: string; data: string }): void {
+    if (editing !== null && image === undefined) {
+      const target = editing;
+      setEditing(null);
+      void client
+        .editBranch(target.session, target.seq, text)
+        .then((reply) => {
+          if (reply.ok === true && typeof reply.session === "string") {
+            client.selectSession(reply.session);
+            setNotice(null);
+          } else {
+            setNotice(reply.error ?? "could not branch from that message");
+          }
+        })
+        .catch(() => setNotice("could not branch from that message"));
+      return;
+    }
     try {
       client.sendMessage(text, activeSession, image);
       setNotice(null);
@@ -220,6 +239,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   // A new conversation opens on the chat view with the caret already in it;
   // the daemon answers with its id, and the rail marks that row active.
   function newChat(): void {
+    setEditing(null);
     client.newSession();
     setView("chat");
     setMenuOpen(false);
@@ -390,12 +410,16 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             }}
             onApprove={(req, allow) => {
               void client
-                .request("tool_approve", { req, allow })
+                .request("tool_approve", { approval: req, allow })
                 .catch(() => {
                   /* the banner keeps its buttons; the next refresh tells the truth */
                 });
             }}
-            onEditMessage={(text) => setShared({ text, at: Date.now() })}
+            onEditMessage={(text, seq) => {
+              if (activeSession === null) return;
+              setEditing({ session: activeSession, seq });
+              setShared({ text, at: Date.now() });
+            }}
           />
         ) : (
           <SettingsView
@@ -433,6 +457,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         onOpenTasks={() => setTodoOpen(true)}
         onOpenSettings={() => openSettings()}
         onSelect={(id) => {
+          setEditing(null);
           client.selectSession(id);
           setView("chat");
           setMenuOpen(false);
@@ -496,6 +521,14 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           queued={snapshot.queued !== null && snapshot.queued.session === activeSession ? snapshot.queued.items : []}
           onRemove={(index) => void client.removeQueued(index)}
         />
+        {editing !== null ? (
+          <div className="dock__state" role="status">
+            Editing a sent message — sending branches the conversation from there.
+            <button type="button" className="dock__stop" onClick={() => setEditing(null)}>
+              Cancel edit
+            </button>
+          </div>
+        ) : null}
         <Composer
           disabled={disabled}
           placeholder={placeholder}
