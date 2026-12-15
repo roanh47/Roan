@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * `roan` — the headless face of the app, over the daemon's control port.
+ * `roan` — a secondary, script-facing client of the daemon's control port.
+ * The app is the interface (AGENTS.md rule 8); this exists for scripts and
+ * recovery, and offers nothing the app does not.
  *
- * Five verbs, no dependencies, one socket. It is deliberately thin: the daemon
+ * Six verbs, no dependencies, one socket. It is deliberately thin: the daemon
  * owns the chain and the turn, so the CLI can only read state, append a
  * message, start a conversation, list them and export one. Nothing here
  * re-implements protocol — `sdk/client.ts` speaks it.
@@ -150,6 +152,16 @@ async function run(command: Exclude<Command, { kind: "help" }>, io: Io, deps: Ma
         // to be read back to name the conversation that was not there before.
         const id = await confirmNewSession(link, known);
         io.out(command.json ? JSON.stringify({ session: id }, null, 2) : `started ${id}`);
+        return EXIT_OK;
+      }
+      case "restore": {
+        const reply = await link.restore(command.path);
+        if (reply["ok"] !== true) {
+          throw new Error(
+            `restore refused: ${typeof reply["error"] === "string" ? reply["error"] : "the daemon did not say why"}`,
+          );
+        }
+        io.out(command.json ? JSON.stringify(reply, null, 2) : `restored from ${command.path}; the previous chain was parked aside`);
         return EXIT_OK;
       }
       case "export": {

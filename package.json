@@ -3,6 +3,13 @@
   "version": "0.1.9",
   "description": "One agent, several machines",
   "type": "module",
+  "bin": {
+    "roan": "build/cli/cli/roan.js"
+  },
+  "files": [
+    "build/cli",
+    "cli/README.md"
+  ],
   "engines": {
     "node": ">=22"
   },
@@ -13,7 +20,9 @@
     "dev": "tsx src/daemon/main.ts",
     "tauri": "tauri",
     "status": "node scripts/status.mjs",
-    "ownership": "node scripts/ownership.mjs --check"
+    "ownership": "node scripts/ownership.mjs --check",
+    "build:cli": "tsc -p cli/tsconfig.json",
+    "prepare": "npm run build:cli"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",

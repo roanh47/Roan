@@ -631,3 +631,18 @@ describe("roan failures", () => {
     assert.equal(result.err, "");
   });
 });
+
+describe("cli restore verb", () => {
+  it("sends restore_backup and reports the parked chain", async () => {
+    await withFakeDaemon({}, async (fake) => {
+      const out: string[] = [];
+      const io: Io = { out: (text) => out.push(text), err: () => undefined };
+      const code = await main(["restore", "/tmp/backup.jsonl", "--url", fake.url], io, {});
+      assert.equal(code, EXIT_OK);
+      assert.match(out.join("\n"), /restored from \/tmp\/backup\.jsonl/);
+      const frame = fake.frames.find((entry) => entry["t"] === "restore_backup");
+      assert.equal(frame?.["path"], "/tmp/backup.jsonl");
+      assert.equal(frame?.["confirm"], true);
+    });
+  });
+});

@@ -243,7 +243,7 @@ Rules of this list:
 | S03 | desktop OS notification when a turn finishes | built round 2: daemon `notify` frame (turn/job/approval/question), synced `notifications` setting, web Notification API + Tauri shell-out (`notify-send`/`osascript`/PowerShell toast); tests `src/daemon/notify.test.ts`, `web/src/notifications.test.ts` | native delivery on real Windows/macOS/Linux desktops |
 | S07 | in-app update install/apply | download only `web/src/panels/UpdateCard.tsx:83` | build platform installers |
 | S08 | code signing for MSI/DMG | unsigned `release.yml` | out of scope this pass |
-| S10 | installable CLI | no `bin` in `package.json` | later |
+| S10 | installable CLI | built round 5: `bin: {roan: build/cli/cli/roan.js}` + `files` + `build:cli`/`prepare` in package.json; verified by packing, installing the tarball to a temp prefix and running `roan --help` (exit 0) / a bogus verb (exit 2). Also fixed: the `restore` verb was parsed and documented but never handled in `cli/roan.ts` (cli typecheck was broken); now wired + tested (`tests/cli.test.ts`, 39 tests) | tension flagged: AGENTS.md rule 8 / 'no second interface' vs this row — CLI kept secondary (scripts/recovery, nothing the app lacks), owner to confirm it may ship |
 | S12 | libnode for x86_64/armv7 | arm64 only: `.github/workflows/release.yml` runs `scripts/android-daemon.sh arm64-v8a`, so other ABIs carry no Node runtime | decide device support |
 | S15/S16 | push/quiet hours | none | later |
 | S20 | OS deep-link scheme | built round 2 without a new crate: `plugins.deep-link` schemes in `src-tauri/tauri.conf.json`, argv capture + `take_deep_link` + macOS `RunEvent::Opened` in `src-tauri/src/`, Android VIEW/BROWSABLE filter in `scripts/android-daemon.sh` + inbox in `MainActivity.kt` | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; no single-instance, so a link clicked while running starts a second copy on Windows/Linux |
@@ -870,3 +870,6 @@ Every new setting is synced (rule 9); no new dependency.
 - Configurable keybindings: synced overrides, Settings → Keyboard,
   conflicts refused by name. Proof: `src/keybindings.test.ts` (6),
   `tests/walking-keybindings.test.ts`, `useGlobalKeys.test.tsx` (5).
+- Installable CLI bin: pack → install → `roan --help` verified; the
+  unhandled `restore` verb fixed. Flagged: AGENTS.md 'one interface'
+  vs ledger S10 — CLI stays secondary, owner to confirm shipping.
