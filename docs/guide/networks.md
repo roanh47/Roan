@@ -32,7 +32,12 @@ need the devices to reach each other.
    is on, and Roan discovers peers over the tailnet automatically. This
    is the setup that makes laptop-plus-phone feel like one agent at
    school, at home, and in between. Tailscale is a separate app with its
-   own account; Roan does not bundle it and has no screen for it.
+   own account and Roan does not bundle it, but Roan does guide you:
+   **Settings → Tailscale & school networks** checks this device
+   (installed → signed in → another device visible), shows the install
+   steps for Windows, macOS, Linux and Android, and rechecks on demand.
+   On Android there is no Tailscale command Roan can ask, so it looks
+   for the phone's tailnet address instead and says so.
 3. **Phone hotspot.** Turn on the phone's hotspot and join the laptop to
    it. The two devices are then on one small network that usually allows
    device-to-device traffic. Mind your mobile data: sync itself is
@@ -55,7 +60,15 @@ failure.
 
 ## Checking what Roan sees
 
-**Settings → Sync** is the whole picture:
+**Settings → Tailscale & school networks** is the tailnet picture:
+whether Tailscale is installed and signed in on this device, this
+device's tailnet name and address, MagicDNS, which other devices are
+online, and whether Roan answered on any of them — plus the fallbacks
+above when the network blocks it. Roan has no relay and no hosted
+fallback to switch on; the screen says that plainly instead of
+pretending otherwise.
+
+**Settings → Sync** is the chain picture:
 
 - **Link** — "live with 1 node" or "this device only".
 - **History** — "up to date at #…" or "syncing #… of #…", so you can see

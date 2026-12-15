@@ -42,7 +42,7 @@ export function setupSteps(facts: SetupFacts): readonly SetupStep[] {
       id: "device",
       title: "Add your other device",
       detail:
-        "Install Roan on your phone or laptop, then join with the invite code from Settings → Sync here. Both devices need to be awake and able to reach each other — the same Wi-Fi, or Tailscale when they are apart. School networks often block device-to-device traffic; if joining stalls there, try home Wi-Fi or Tailscale. No always-on server is needed: each device holds the whole conversation and syncs when both are awake.",
+        "Install Roan on your phone or laptop, then join with the invite code from Settings → Sync here. Both devices need to be awake and able to reach each other — the same Wi-Fi, or Tailscale when they are apart. School networks often block device-to-device traffic; if joining stalls there, try home Wi-Fi or Tailscale — Settings → Tailscale & school networks checks this device and walks through the setup. No always-on server is needed: each device holds the whole conversation and syncs when both are awake.",
       done: facts.nodeCount > 1 || facts.peerCount > 0,
       optional: true,
     },

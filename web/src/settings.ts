@@ -29,6 +29,7 @@ export type SettingsPage =
   | "hooks"
   | "plugins"
   | "devices"
+  | "tailnet"
   | "storage"
   | "permissions"
   | "webhooks"
@@ -65,6 +66,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["computer", "Computer use", "let Roan use this device's mouse and keyboard", "mouse keyboard screen control grant permission desktop"],
   ["checkpoints", "Checkpoints", "named points to rewind to", "checkpoint rewind restore undo branch"],
   ["devices", "Sync", "the chain, the nodes, the invite", "device node invite join chain pairing pair browser tailnet access autostart start at login web access backup restore"],
+  ["tailnet", "Tailscale & school networks", "reach your other device from anywhere", "tailscale tailnet vpn school wifi network blocked hotspot magicdns install sign in laptop phone sync anywhere"],
   ["usage", "Usage", "tokens per day, across all devices", "tokens cost usage spend per day"],
   ["logs", "Logs", "what Roan on this device wrote", "log daemon output error debug"],
   ["audit", "Audit", "tool decisions on this device: allowed, asked, refused", "audit decisions allowed refused history"],
@@ -110,6 +112,8 @@ export const SETTINGS_DEEP_ITEMS: readonly SettingsDeepItem[] = [
   { page: "checkpoints", label: "Rewind", hint: "in Checkpoints", keywords: "rewind restore checkpoint undo" },
   { page: "devices", label: "Backups", hint: "in Sync", keywords: "backup schedule restore bundle checksum manifest data safety" },
   { page: "devices", label: "Restore a backup", hint: "in Sync", keywords: "restore backup import chain bundle recover" },
+  { page: "tailnet", label: "Tailscale setup", hint: "in Tailscale & school networks", keywords: "tailscale install sign in tailnet magicdns checklist" },
+  { page: "tailnet", label: "School Wi-Fi blocks sync", hint: "in Tailscale & school networks", keywords: "school wifi blocked vpn hotspot client isolation relay offline wait sync later" },
 ];
 
 export interface SettingsSearch {

@@ -40,6 +40,7 @@ import { WorkspacePanel } from "../panels/WorkspacePanel.js";
 import { CapabilitiesPanel } from "../panels/CapabilitiesPanel.js";
 import { DoctorCard } from "../components/DoctorCard.js";
 import { DevicesPage } from "./DevicesPage.js";
+import { TailnetCard } from "../panels/TailnetCard.js";
 import { searchSettings, type SettingsPage } from "../settings.js";
 import { daemonHttpUrl } from "../host.js";
 
@@ -218,6 +219,8 @@ export function SettingsView({
           <PlatformCard client={client} />
           <WebAccessCard client={client} />
         </>
+      ) : page === "tailnet" ? (
+        <TailnetCard client={client} />
       ) : page === "permissions" ? (
         <PermissionModeCard client={client} current={snapshot.permissionMode} />
       ) : page === "webhooks" ? (
