@@ -795,3 +795,15 @@ Every new setting is synced (rule 9); no new dependency.
   back out), and the palette filter matches keywords. Proof:
   `web/src/settings.test.ts` (incl. parity), existing
   `CommandPalette.test.tsx` uniqueness case.
+- Empty states + keyboard: the rail says "No chats yet" or "No chats
+  match …" with a clear-search action (the model sheet's no-match line
+  landed with the picker). New global keys, all Ctrl/Cmd so plain typing
+  can never fire one (`?` help stays outside text fields): `/` focus
+  composer, `.` stop turn, Shift+R regenerate last answer (no key-repeat),
+  Shift+M model picker, `B` sidebar (drawer on narrow, column on wide),
+  `F` find in chats (focuses rail search), Alt+↑/↓ previous/next chat;
+  overlays guard the ones that would act behind a modal. All listed in
+  the Shortcuts dialog. Proof: `web/src/useGlobalKeys.test.tsx`,
+  `web/src/components/Rail.test.tsx`. Browser-reserved combos (Ctrl+F/N/B
+  in a plain browser tab) may still be intercepted by the browser; in the
+  app shell they are Roan's — unverified in a real shell here.

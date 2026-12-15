@@ -3025,3 +3025,17 @@ pre {
   font: inherit;
   color-scheme: inherit;
 }
+
+/* Rail empty states: no chats yet, or a search that matched none. */
+.rail__empty {
+  margin: 14px 10px;
+  color: var(--faint);
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1.5;
+}
+
+.rail__clearsearch {
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+}

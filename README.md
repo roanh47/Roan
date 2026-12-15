@@ -37,7 +37,9 @@ colour next to the theme. The model picker stars favorites, remembers
 recent picks (both synced), and answers to the arrow keys. Notifications
 have per-kind switches and quiet hours next to the master switch.
 Settings is searchable, deep items included, and the command palette
-finds the same things by the same words. Native delivery
+finds the same things by the same words. Empty lists say why they are
+empty, and the keyboard covers the composer, stopping, regenerating,
+switching chats, the model picker, the sidebar and find-in-chats. Native delivery
 of notifications/deep links/autostart and real-device behaviour are still
 unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the

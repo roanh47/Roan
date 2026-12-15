@@ -93,6 +93,12 @@ export function Rail({
   /** The chat being renamed, with its draft title; null when not editing. */
   const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const visibleSessions = sessionTree(sessions).filter(({ session }) => {
+    if (needle.length === 0) return true;
+    if (session.title.toLowerCase().includes(needle)) return true;
+    return (sessionText.get(session.id) ?? "").includes(needle);
+  });
   return (
     <>
       {menuOpen ? (
@@ -147,15 +153,22 @@ export function Rail({
 
         {exportNote !== null ? <p className="rail__exportnote">{exportNote}</p> : null}
         <div className="rail__sessions">
+          {visibleSessions.length === 0 ? (
+            sessions.length === 0 && archivedSessions.length === 0 ? (
+              <p className="rail__empty" role="status">
+                No chats yet. Start a new chat and it will live here, on every device.
+              </p>
+            ) : needle.length > 0 ? (
+              <p className="rail__empty" role="status">
+                No chats match “{query.trim()}”.{" "}
+                <button type="button" className="rail__clearsearch" onClick={() => setQuery("")}>
+                  Clear search
+                </button>
+              </p>
+            ) : null
+          ) : null}
           <ul className="rail__list">
-            {sessionTree(sessions)
-              .filter(({ session }) => {
-                const needle = query.trim().toLowerCase();
-                if (needle.length === 0) return true;
-                if (session.title.toLowerCase().includes(needle)) return true;
-                return (sessionText.get(session.id) ?? "").includes(needle);
-              })
-              .map(({ session, depth }) => (
+            {visibleSessions.map(({ session, depth }) => (
                 <li key={session.id} style={depth > 0 ? { paddingLeft: depth * 16 } : undefined}>
                   {renaming !== null && renaming.id === session.id ? (
                     <input

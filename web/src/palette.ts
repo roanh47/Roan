@@ -11,7 +11,7 @@ export function shellPaletteActions(): readonly CommandAction[] {
   return [
     { id: "new-chat", label: "New chat", hint: "Ctrl/Cmd N", keywords: "conversation start" },
     { id: "temporary-chat", label: "Temporary chat", hint: "not kept in history", keywords: "ephemeral private conversation" },
-    { id: "search", label: "Search chats", hint: "Ctrl/Cmd K", keywords: "find conversation history" },
+    { id: "search", label: "Search chats", hint: "Ctrl/Cmd F", keywords: "find conversation history" },
     { id: "test-sync", label: "Test sync", hint: "probe every device", keywords: "sync devices chain probe" },
     { id: "shortcuts", label: "Keyboard shortcuts", hint: "?", keywords: "keys hotkeys help" },
     ...SETTINGS_ROWS.map(([page, label, hint, keywords]) => ({

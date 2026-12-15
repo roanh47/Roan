@@ -405,10 +405,65 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     }
   }
 
+  const overlayOpen = sheetOpen || shortcutsOpen || todoOpen;
+  const stepSession = (delta: number): void => {
+    if (sessions.length === 0) return;
+    const index = sessions.findIndex((entry) => entry.id === activeSession);
+    const next = sessions[(index + delta + sessions.length) % sessions.length];
+    if (next === undefined) return;
+    setEditing(null);
+    client.selectSession(next.id);
+    setView("chat");
+  };
   useGlobalKeys({
     onNewChat: newChat,
     onOpenSettings: () => openSettings("menu"),
     onShortcuts: () => setShortcutsOpen(true),
+    onFocusComposer: () => {
+      if (overlayOpen) return;
+      setView("chat");
+      setMenuOpen(false);
+      setFocusSignal((signal) => signal + 1);
+    },
+    onStopTurn: () => {
+      if (turn !== null) void client.cancelTurn();
+    },
+    onRegenerate: () => {
+      if (overlayOpen || turn !== null) return;
+      const last = [...visible].reverse().find((event) => event.type === "assistant");
+      if (last === undefined) {
+        setNotice("Nothing to regenerate yet.");
+        return;
+      }
+      regenerate(last.seq);
+    },
+    onNextSession: () => {
+      if (!overlayOpen) stepSession(1);
+    },
+    onPrevSession: () => {
+      if (!overlayOpen) stepSession(-1);
+    },
+    onModelPicker: () => setSheetOpen((open) => !open),
+    onToggleSidebar: () => {
+      if (overlayOpen) return;
+      // Narrow screens have a drawer, wide ones a column; the key folds
+      // whichever this screen has.
+      if (typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1023px)").matches) {
+        setMenuOpen((open) => !open);
+      } else {
+        toggleRail();
+      }
+    },
+    onFindInChat: () => {
+      if (overlayOpen) return;
+      setView("chat");
+      if (!railExpanded) toggleRail();
+      if (typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1023px)").matches) {
+        setMenuOpen(true);
+      }
+      // The drawer may need a frame to exist before it can take focus.
+      requestAnimationFrame(() => searchRef.current?.focus());
+    },
   });
 
   const onboarded = snapshot.chain !== null && snapshot.chain !== "";
