@@ -73,9 +73,9 @@ Rules of this list:
   names grepped from `web/src` (settings rows, onboarding, Sync,
   Models & keys, panels) and quoted strings machine-checked against
   `web/src` + `src`; OS warning wording (SmartScreen/Gatekeeper/Android)
-  is platform text, not app UI. Gaps flagged, not invented: no QR
-  pairing, invite code has no expiry/revocation, no in-app Tailscale
-  setup screen, local-model presets say "no key needed" but the preset
+  is platform text, not app UI. Gaps flagged then, closed round 7:
+  QR pairing, invite expiry/revocation, in-app Tailscale setup
+  screen; still open then: local-model presets say "no key needed" but the preset
   add flow requires a key (guide routes via Custom provider with an
   empty key), no iOS/Intel-mac build. Docs are outside the ownership
   map (src/, web/src/, src-tauri/ only); registration is the
@@ -130,6 +130,29 @@ Rules of this list:
   tool-arg validation, the hidden file picker needing a label, local
   provider presets refusing an empty key, and the SEA sidecar autostart
   entry failing on a non-file `import.meta.url`.
+- Local gate on `muse-build` after round 7 (2026-12-15): typecheck
+  (root + web), build, 1,742 unit, 207 source, 13 integration + 1
+  skipped (conflict semantics, owner decision), 415 web, web build,
+  ownership check (791 files), release check (0.1.9). Batches A–F
+  merged (29 commits incl. merges/integration); not pushed. Round 7
+  closed the guide-flagged gaps: one-time expiring invites (v3 codes,
+  no chain token), per-device credentials, device revocation that
+  peers and the store enforce, pairing audit, hand-rolled QR encoder
+  (golden vectors), in-app Tailscale detection + guided setup +
+  school-network fallbacks, per-provider lenient stream ending
+  (strict default), multi-device mesh simulations (4-node, partition/
+  heal, revoke lockout, version skew with unknown envelope fields now
+  preserved, blob catch-up resume), memory review queue (distilled
+  facts now wait for owner approval — semantics change, was
+  auto-apply), skill proposal conflict/edit/provenance, skill bundle
+  import/export with script gating, math/mermaid subsets, model
+  titles via background slot, session recaps, local crash reports,
+  audit redaction at the record boundary. Integration caught: mesh
+  harness on retired v2 invites, turns.ts title/distil merge seam.
+  Unverified: real devices/Tailscale/phone camera, native shells,
+  live model/providers, real school network. Residual risks: legacy
+  shared-token migration window, simultaneous invite redemption race,
+  revocation cannot unshare history already held.
 - Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
   survives hostile frames — `null`/array/scalar JSON, a throwing message
   handler and a rejecting request handler are answered (`control_error` /
@@ -320,7 +343,7 @@ were not changed.
 | A14 | hardened shell behind live run_shell | PROVEN | `tests/walking-sessions.test.ts` (T11/T12/A12 shell in a turn) | — |
 | A15 | OS sandbox wraps run_shell | UNPROVEN | see T13 | confinement where bwrap runs |
 | A18 | hooks around tools | PROVEN | `src/hooks/run.test.ts` (spawner env/cwd/order/failure/timeout); T63 walking | — |
-| A21 | audit trail of tool actions | PROVEN | `src/daemon/turn-runner.test.ts:148,201,236` | unredacted; no decision log (A22) |
+| A21 | audit trail of tool actions | PROVEN | `src/daemon/turn-runner.test.ts:148,201,236` | redacted at record boundary, all fields (round 7 re-walk fix); decision log is A22 |
 | A28 | stop a running turn | PROVEN | `tests/walking-turns.test.ts` (A28 shell and ask_user aborts) | — |
 | A29 | computer-use grants end to end | UNPROVEN | `tests/walking-routes.test.ts` (T34/A29 grant frames, fake driver) | real display/driver |
 | A40 | grant made on A takes effect on B | UNPROVEN | `tests/walking-routes.test.ts` (A40 simulated via synced settings); `src/computer/synced-grants.test.ts` | second physical device |
@@ -334,12 +357,7 @@ were not changed.
 | S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.ts`; `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
 | S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence; round 5 batch B adds synced `setupGuideDismissed`, `modelConfigured` in state, `setup_guide` frame, and provider error recovery wording (bad key / missing model / unreachable, unreachable stays retryable) with unit tests in `src/daemon/settings.test.ts` + `src/providers/retry.test.ts` | setup guide + onboarding recovery UI landed in the same batch (`web/src/onboarding.ts`, `SetupGuide`, gated create/join, join recovery hints; web tests); pairing timeout/recovery + no-peers guidance and empty-state setup hint landed in the same batch; walked by `tests/walking-onboarding.test.ts` (default-not-configured, refused join, bad key, unreachable, pairing wrong/right/replay, synced dismissal, first turn against the stub); real-device first run still open |
 | S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket, whatever the page origin; filter + fetch) | native shell on a real device |
-| S18 | share-sheet intake | UNPROVEN | `tests/walking-routes.test.ts` (S18 exactly once); web share-inbox hook test | Android share sheet on a real phone |
-| S19 | deep links (in-page) | UNPROVEN | `web/src/deeplinks.test.ts`; `web/src/useDeepLink.ts`; single-instance forwarding round 3 (`src/daemon/instance-link.test.ts`) | clicked link landing in the app on a real OS |
-| S21 | tailnet bind detection | UNPROVEN | `src/daemon/advertise.test.ts` (whole 100.64.0.0/10 block, S21) | phone on a real tailnet |
-| S27 | onboarding gate | PROVEN | `src/daemon/bootstrap.test.ts`; soak onboarding evidence | — |
 | S34 | accessibility | UNPROVEN | `web/src/components/modal-focus.dom.test.tsx`; `web/src/contrast.test.ts` (AA tokens, both themes/accents); `web/src/components/a11y.dom.test.tsx` (slash-menu keyboard, distinct names); aria/role usage; reduced-motion; round 6 batch E audit | no a11y device pass (screen reader, real phone) |
-| S38 | logs screen | PROVEN | `tests/walking-routes.test.ts` (S38 `/log` on the control port); `web/src/panels/LogsPanel.test.tsx` (address derives from the control socket) | native shell on a real device |
 | S44 | job-end notice | PROVEN | jobs_finished at next turn; immediate `notify` frame via `ProcessRegistry.onJobEnd` (`src/tools/processes.ts`), `src/daemon/notify.test.ts` | native OS delivery unverified (see S03) |
 | S45 | background jobs screen | PROVEN | `web/src/panels/JobsPanel.test.tsx`; `tests/walking-tools.test.ts` (S45/S46 frames) | — |
 | S46 | cron schedules fire turns | PROVEN | `tests/walking-cron.test.ts` (round 6: job saved by frame fires on a tick through the full daemon — claim events, titled conversations, prompts in the model requests, answers on the chain, one-shot switches itself off, second tick refires nothing); `src/daemon/cron-runner.test.ts` (claim event, two runners fire once); `web/src/panels/SchedulesPanel.test.tsx` | firing while the app is closed on a real phone/desktop unproven |
@@ -386,13 +404,13 @@ were not changed.
 | C03 | session tabs / simultaneous conversations | single active session (no tab strip in `web/src/App.tsx`) | decide against (matches one-screen rule) or build |
 | C04 | conversation tree view | built round 1: `sessionTree` in `web/src/conversation.ts`, rendered in the rail | visual check in the real app unproven |
 | C05, S56 | read-only share links (hosted, revocable) | no code | deliberate? not in the exclusion list; decide |
-| C06 | session recaps | no code | later |
-| C09 | math/LaTeX rendering | no code | later |
-| C10 | mermaid diagrams | no code | later |
+| C06 | session recaps | built round 7: Recap button + /recap, folded from chain events (asks/tools/failures/compaction summary/last answer), no model call or stored state; proof web/src/recap.test.ts, web/src/components/RecapCard.test.tsx | real-device feel unproven |
+| C09 | math/LaTeX rendering | built round 7: safe TeX subset ($…$, $$…$$, \(…\), \[…\]) as styled text, unknown commands visible; proof web/src/math-mermaid.test.ts, web/src/components/Diagram.test.tsx | full LaTeX (matrices, environments) not supported |
+| C10 | mermaid diagrams | built round 7: flowchart/graph subset drawn as SVG; other kinds show source labelled; proof web/src/math-mermaid.test.ts, Diagram.test.tsx | sequence/class/state diagrams not drawn |
 | C11 | artifacts/canvas | no code | later |
 | M03 | cross-provider fallback | PROVEN | synced `fallbackProvider`+`fallbackModel` settings, picker in ModelRolesPanel, `resolvePick` against saved accounts, cost priced on the answering provider; `tests/turn-fallback.test.ts` (provider A fails, B answers; same-provider kept) | live second-provider account unverified |
 | M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | slots + pickers built: vision/background/mini in `web/src/panels/ModelRolesPanel.tsx` with shared `ModelPickField.tsx` (provider select + live `models_list` suggestions + typed id), M05 walking; background slot drives condense/compact/distil, vision slot describes attached images when set, mini drives delegates (`src/daemon/turns.ts`) | titles still a string slice (M08); no dedicated web slot beyond background; datalist feel on phone unverified |
-| M08 | model-generated titles | `src/chain/sessions.ts:83` string slice | decide: keep free or use aux model |
+| M08 | model-generated titles | built round 7: background slot names conversation after first turn, slice fallback, owner rename wins, no slot = no extra call; proof src/daemon/session-title.test.ts, tests/walking-title.test.ts | live helper-model title quality unproven |
 | M09 | advisor/critic role | `src/providers/roles.ts:19` three roles | decide (feature) |
 | M11 | Google thought parts | built round 1: `thought` parts mapped to reasoning in `src/providers/google.ts` | live Google account unproven |
 | M17 | thinking-level control in the composer | built round 6: effort pill beside Plan in `web/src/components/Composer.tsx` (tap cycles low → normal → high, high wears the accent, offline disabled), saved through the same `effort` frame via `web/src/useEffort.ts` (optimistic, refusal rolls back); titlebar ◐ and the model sheet read the same value; proof `Composer.dom.test.tsx` (cycle, labels, offline, absent without handler) | pill width/feel on a real phone unproven |
@@ -446,7 +464,7 @@ were not changed.
 | S20 | OS deep-link scheme | built round 2 + single-instance forwarding round 3 (`src/daemon/instance-link.test.ts`) | bundler registration and delivery unverified on real Windows/macOS/Linux/Android; Rust shell uncompiled here |
 | S26 | TUI | none | deliberate? terminal-first excluded |
 | S32 | configurable keybindings | built round 5: synced `keybindings` overrides (`src/keybindings.ts` shared chord model; mod = Ctrl/Cmd, plain letters refused, Escape reserved, conflicts refused by name), `keybindings` frame + state frame, Settings → Keyboard capture/unbind/reset page, global keys + palette + Shortcuts sheet all read the bindings; proof `src/keybindings.test.ts` (6), `tests/walking-keybindings.test.ts`, `web/src/useGlobalKeys.test.tsx` (5) | composer Enter/Shift+Enter not rebindable; capture feel in the real shell unverified |
-| S37 | crash reporting | none | later |
+| S37 | crash reporting | built round 7 local-only: redacted reports in workspace/logs/crashes (keep 10), Doctor names latest, nothing sent; proof src/daemon/crash-report.test.ts | native shell crash capture unproven |
 | S50 | conflict semantics | test skipped `tests/integration/sync-two-nodes.test.ts` | decision (phase 5) |
 | S53 | release channels | none | later |
 | S54 | MCP auto-discovery from other agents | built round 5: `src/mcp/discover.ts` scans Claude Desktop/Code, Cursor, VS Code, Windsurf, Gemini CLI, Zed, Codex (TOML) + workspace `.mcp.json` family on this device; `mcp_discover` frame + Tools page card, import via ordinary `mcp_server_save`; env/headers dropped (noted, never copied); dedupe + already-configured marking; proof `src/mcp/discover.test.ts` (4), `tests/walking-mcp-discover.test.ts` | real third-party configs on Windows/macOS paths unverified; Zed nested command shape not read |
@@ -851,8 +869,8 @@ cheap, else option 1. Not implemented; needs the owner's call.
   a second browser redeems it once at `POST /pair` (origin-checked,
   no-store) by pairing link `?pair=…` or typed code, receiving the
   control token into tab-session storage. The link is the QR
-  payload shown as text — no QR renderer exists in the bundle and
-  no dependency was added. Frames `control_pairing_create/cancel`.
+  payload shown as text at the time; round 7 added a hand-rolled QR
+  renderer (no dependency), so PairingCard now draws it. Frames `control_pairing_create/cancel`.
   Proof: `src/daemon/control-pairing.test.ts` (expiry, reuse, wrong
   code, rate limit, foreign origin, log hygiene), web pairing +
   PairingCard tests. Unverified on a real tailnet browser/phone.
