@@ -103,6 +103,15 @@ Rules of this list:
   Batches A–E merged; not pushed. Integration caught two merge seams:
   the chaos cut hook now also wraps `appendBatch`, and the onboarding
   snapshot fixture carries `keybindings`.
+- Round 6 batch B on `r6-b` (2026-12-15, chaos/fuzz): the control socket
+  survives hostile frames — `null`/array/scalar JSON, a throwing message
+  handler and a rejecting request handler are answered (`control_error` /
+  error reply) instead of escaping the ws handler and killing the daemon;
+  one owner message is capped at 1,000,000 chars, the greet backlog is
+  split by bytes (~1 MiB frames, a single larger event travels alone),
+  and an app window that stops draining past 32 MiB buffered is closed
+  for a re-greet instead of buffering unboundedly or silently dropping
+  appends. Proof: `src/daemon/control-chaos.test.ts`. Not pushed.
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
