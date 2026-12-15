@@ -186,6 +186,29 @@ Rules of this list:
   unit 61 s → 39 s (1,878), source 124 s → 32 s (230), web 172 s →
   16 s (427). No test was skipped or weakened. Rules recorded in
   `docs/ops/testing.md`.
+- Round 9 batch F, dev scripts exercised (2026-12-15): `smoke.sh` was
+  broken — its client predated the control credential, the refused
+  upgrade exited 0 silently, and its exact-seq assertion predated
+  session/title events; it now presents the temp home's
+  `secrets/control-token`, fails loudly on a refused/closed socket,
+  and asserts order and growth (chain 3 → 10, stub called). 
+  `proof-three-branches.cjs` was broken three ways — `ROAN_HOST=lan`
+  resolving to a non-existent interface, no control credential, and
+  one invite reused for two joiners after invites became one-time —
+  and exercising it found a product bug: `main.ts` never wired
+  `onCheckpoint`, so the app's checkpoint frame was silently dropped
+  by the real daemon (the walking harness wired it, which is why tests
+  passed); fixed, proof passes (three daemons, mirror order kept).
+  `dev.sh`/`smoke.sh` gained `--help`/`--dry-run` and a prerequisite
+  check naming `npm ci`; `dev.sh` warns when `web/dist` is unbuilt
+  instead of printing a UI URL that answers 503.
+  `gen-catalog`/`make-latest-json`/`changelog` gained `--help`
+  (changelog previously generated to stdout). Safe-mode exercised:
+  status, ownership, check:docs/deps/release, scan-secrets
+  (tracked), bundle-daemon to a temp outfile, webui shim with no
+  daemon (clean refusal), and the `--help`/usage paths above. Not
+  exercised: signing/Android/AppImage/release scripts (keys, SDK,
+  artifacts, network) beyond `--help`.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),

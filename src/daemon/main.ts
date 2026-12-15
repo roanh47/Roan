@@ -542,6 +542,7 @@ async function main(): Promise<void> {
       void runMessage(text, session, echoId, images, undefined, attachments);
     },
     onRequest: handlers.onRequest,
+    onCheckpoint: handlers.onCheckpoint,
     onRewind: handlers.onRewind,
     onRenameNode: handlers.onRenameNode,
     onLeaveChain: handlers.onLeaveChain,
