@@ -273,10 +273,15 @@ The daemon writes to stderr and keeps a bounded ring in memory for `/log`; there
 
 ## 4. One turn end to end
 
-1. The app sends `{ t: "append", event: { id, data: { text, session?, image? } } }`.
-2. `control.ts` validates the text, lifts `data.session`, `event.id` (echo id)
-   and an optional image (mime + base64 under 1.6 M), then calls
-   `onMessage(text, session, echoId, image)`.
+1. The app sends `{ t: "append", event: { id, data: { text, session?, image?, images?, attachments? } } }`.
+2. `control.ts` validates the text, lifts `data.session`, `event.id` (echo id),
+   the photos (`image` for one, `images` for several, each mime + base64
+   under 1.6 M) and any text attachments (`attachments`: name + inline
+   content, capped in `src/chain/attachments.ts`), then calls
+   `onMessage(text, session, echoId, images, attachments)`. The message
+   event stores the attachments whole, so they sync with the chain and
+   history replay (`sessionMessages`, `historyFromEvents`) re-joins them
+   to the words for every later turn; the transcript shows only the names.
 3. `main.ts` `runMessage` resolves the conversation (`resolveSession`, else a
    new one titled after the first words), appends the `message` event with the
    client's id, broadcasts it, and auto-titles a conversation on its first

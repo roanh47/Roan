@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent, CSSProperties, FormEvent, KeyboardEvent, ReactElement } from "react";
+import type {
+  ChangeEvent,
+  ClipboardEvent,
+  CSSProperties,
+  DragEvent,
+  FormEvent,
+  KeyboardEvent,
+  ReactElement,
+} from "react";
 import type { ChainClient } from "../chain.js";
 import { parseCommandLine } from "../../../src/chain/commands.js";
 import { slashPrefix } from "../commands.js";
 import { SlashMenu, filterCommands, highlightedCommand, stepHighlight, type SlashCommand } from "./SlashMenu.js";
+import {
+  TEXT_ATTACHMENT_EXTENSIONS,
+  type TextAttachment,
+} from "../../../src/chain/attachments.js";
+import { intakeFiles } from "../composer-attachments.js";
+import { HISTORY_IDLE, historyStep, type HistoryNav } from "../prompt-history.js";
 
 interface WorkspaceFile {
   path: string;
@@ -16,6 +30,25 @@ export interface AttachedImage {
   /** Base64, no data-url prefix. */
   data: string;
 }
+
+/** Everything attached to the draft, ready to ride with the message. */
+export interface ComposerAttachments {
+  images: AttachedImage[];
+  texts: TextAttachment[];
+}
+
+export const NO_ATTACHMENTS: ComposerAttachments = { images: [], texts: [] };
+
+/**
+ * The words a message carries when only files were attached: the chain
+ * keeps a text on every message, and the chips beside it say the rest.
+ */
+export function attachmentPlaceholder(images: number, texts: number): string {
+  return texts > 0 ? "[attachment]" : images > 0 ? "[image]" : "";
+}
+
+/** What the file picker offers: photos and the text-like extensions. */
+export const ATTACH_ACCEPT = `image/*,${TEXT_ATTACHMENT_EXTENSIONS.map((ext) => `.${ext}`).join(",")}`;
 
 /**
  * The height of one control row, and therefore of a one-line composer.
@@ -91,7 +124,7 @@ interface ComposerProps {
    */
   offline?: boolean;
   placeholder: string;
-  onSend: (text: string, image?: AttachedImage) => void;
+  onSend: (text: string, attachments: ComposerAttachments) => void;
   /** Text handed over by the Android share sheet; the stamp makes it fresh. */
   prefill?: { text: string; at: number } | null;
   /** Called when a workspace file was picked, so the app returns to chat. */
@@ -135,9 +168,29 @@ interface ComposerProps {
    * anything else goes out as a message and the daemon expands it.
    */
   onCommand?: (name: string, args: string) => boolean;
+  /**
+   * Which conversation the draft belongs to. Switching keeps each
+   * conversation's draft (words and attachments) where it was left.
+   * The map lives in memory only: a draft is runtime state, not user
+   * state the chain carries (rule 9), so it never syncs or persists.
+   */
+  sessionKey?: string | null;
+  /** Prompts sent in this conversation, oldest first, for ArrowUp recall. */
+  history?: readonly string[];
 }
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
+const NO_HISTORY: readonly string[] = [];
+
+/** One conversation's unsent draft, held in memory while you look elsewhere. */
+interface Draft {
+  value: string;
+  images: AttachedImage[];
+  texts: TextAttachment[];
+  attachErrors: string[];
+}
+
+const EMPTY_DRAFT: Draft = { value: "", images: [], texts: [], attachErrors: [] };
 
 /**
  * The half-typed `@file` mention at the end of the draft, or null. The
@@ -172,6 +225,8 @@ export function Composer({
   focusSignal = 0,
   commands = NO_COMMANDS,
   onCommand,
+  sessionKey = null,
+  history = NO_HISTORY,
 }: ComposerProps): ReactElement {
   // The plus always exists: a photo needs neither workspace nor dictation.
   const hasMenu = true;
@@ -179,12 +234,54 @@ export function Composer({
   const [value, setValue] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [files, setFiles] = useState<WorkspaceFile[] | null>(null);
-  const [image, setImage] = useState<AttachedImage | null>(null);
+  const [images, setImages] = useState<AttachedImage[]>([]);
+  const [texts, setTexts] = useState<TextAttachment[]>([]);
+  /** Why a file was refused, one line per file; shown, never swallowed. */
+  const [attachErrors, setAttachErrors] = useState<string[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const photoInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [highlight, setHighlight] = useState(0);
   /** The draft the menu was closed on with Escape; typing on reopens it. */
   const [dismissed, setDismissed] = useState<string | null>(null);
+  /** Drafts of the conversations not on screen, keyed by session. */
+  const drafts = useRef(new Map<string, Draft>());
+  const draftKey = sessionKey ?? "";
+  const shownKey = useRef(draftKey);
+  /** The draft as it stands, for the switch effect to park. */
+  const currentDraft = useRef<Draft>(EMPTY_DRAFT);
+  currentDraft.current = { value, images, texts, attachErrors };
+  /** Where ArrowUp/Down browsing stands; typing resets it. */
+  const historyNav = useRef<HistoryNav>(HISTORY_IDLE);
+  /** Caret to restore after a recall re-renders the field. */
+  const pendingCaret = useRef<number | null>(null);
+
+  // Switching conversations parks this draft and restores that one's, so
+  // half-written words (and their attachments) wait where they were left.
+  useEffect(() => {
+    if (shownKey.current === draftKey) return;
+    const previous = shownKey.current;
+    drafts.current.set(previous, currentDraft.current);
+    shownKey.current = draftKey;
+    historyNav.current = HISTORY_IDLE;
+    setMenuOpen(false);
+    setDismissed(null);
+    setHighlight(0);
+    const restored = drafts.current.get(draftKey);
+    if (restored !== undefined) {
+      setValue(restored.value);
+      setImages(restored.images);
+      setTexts(restored.texts);
+      setAttachErrors(restored.attachErrors);
+    } else if (previous !== "") {
+      setValue("");
+      setImages([]);
+      setTexts([]);
+      setAttachErrors([]);
+    }
+    // No restored draft and the previous key was "no conversation yet":
+    // the first session just loaded under words already typed — keep them.
+  }, [draftKey]);
 
   // The slash menu lives between the slash and the first space of the draft.
   const prefix = disabled || offline ? null : slashPrefix(value);
@@ -227,6 +324,11 @@ export function Composer({
     if (!element) return;
     element.style.height = "auto";
     element.style.height = `${String(composerFieldHeight(element.scrollHeight))}px`;
+    if (pendingCaret.current !== null) {
+      const caret = Math.min(pendingCaret.current, element.value.length);
+      pendingCaret.current = null;
+      element.setSelectionRange(caret, caret);
+    }
   }, [value]);
 
   // A new conversation opens with the caret in it: the point of "New chat" is
@@ -257,26 +359,34 @@ export function Composer({
     }
   }, [appendText?.at]);
 
-  const ready = (value.trim().length > 0 && (!disabled || steerable)) || (image !== null && !disabled);
+  const attached = images.length + texts.length;
+  const ready =
+    (value.trim().length > 0 && (!disabled || steerable)) || (attached > 0 && !disabled);
 
   function submit(): void {
     const text = value.trim();
-    if (disabled || (text.length === 0 && image === null)) return;
+    if (disabled || (text.length === 0 && attached === 0)) return;
     // A slash line the app answers itself never becomes a message.
-    const command = image === null ? parseCommandLine(text) : null;
+    const command = attached === 0 ? parseCommandLine(text) : null;
     if (command !== null && onCommand?.(command.name, command.args) === true) {
       setValue("");
       return;
     }
     // Mid-turn the draft steers the running turn instead of starting a new one.
-    if (steerable && onSteer !== undefined && text.length > 0) {
+    if (steerable && onSteer !== undefined && text.length > 0 && attached === 0) {
       onSteer(text);
       setValue("");
       return;
     }
-    onSend(text.length > 0 ? text : "[image]", image ?? undefined);
+    onSend(text.length > 0 ? text : attachmentPlaceholder(images.length, texts.length), {
+      images,
+      texts,
+    });
     setValue("");
-    setImage(null);
+    setImages([]);
+    setTexts([]);
+    setAttachErrors([]);
+    historyNav.current = HISTORY_IDLE;
   }
 
   /**
@@ -290,26 +400,44 @@ export function Composer({
     onPlanModeChange(next);
   }
 
-  /** Downscale before it ever leaves the phone: a photo is readable at 1024px. */
-  function attachPhoto(event: ChangeEvent<HTMLInputElement>): void {
+  async function addFiles(picked: readonly File[]): Promise<void> {
+    if (picked.length === 0) return;
+    if (disabled) {
+      setAttachErrors((errors) => [...errors, "Attachments wait until the running turn finishes."]);
+      return;
+    }
+    const intake = await intakeFiles(picked, { images, texts });
+    setImages(intake.images);
+    setTexts(intake.texts);
+    if (intake.refused.length > 0) setAttachErrors((errors) => [...errors, ...intake.refused]);
+    input.current?.focus();
+  }
+
+  function attachPicked(event: ChangeEvent<HTMLInputElement>): void {
     setMenuOpen(false);
-    const file = event.target.files?.[0];
+    const picked = [...(event.target.files ?? [])];
     event.target.value = "";
-    if (file === undefined) return;
-    void (async () => {
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-      const data = dataUrl.slice(dataUrl.indexOf(",") + 1);
-      setImage({ mime: "image/jpeg", data });
-      input.current?.focus();
-    })().catch(() => {
-      /* not decodable: silently no attachment */
-    });
+    void addFiles(picked);
+  }
+
+  /** A pasted screenshot or file attaches; pasted words stay words. */
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>): void {
+    const pasted = [...event.clipboardData.files];
+    if (pasted.length === 0) return;
+    event.preventDefault();
+    void addFiles(pasted);
+  }
+
+  function onDragOver(event: DragEvent<HTMLFormElement>): void {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDragOver(true);
+  }
+
+  function onDrop(event: DragEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    setDragOver(false);
+    void addFiles([...event.dataTransfer.files]);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -346,6 +474,29 @@ export function Composer({
         return;
       }
     }
+    // Prompt history: ArrowUp recalls sent prompts, ArrowDown walks back
+    // to the draft. Only from an empty field or with the caret at the very
+    // start, so multi-line editing keeps its arrows; the slash and mention
+    // menus above keep theirs while they are open.
+    if (
+      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+      !event.nativeEvent.isComposing &&
+      !slashOpen &&
+      !mentionOpen
+    ) {
+      const field = event.currentTarget;
+      const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
+      if (value.length === 0 || atStart) {
+        const step = historyStep(history, historyNav.current, value, event.key === "ArrowUp" ? -1 : 1);
+        if (step !== null) {
+          event.preventDefault();
+          historyNav.current = step.nav;
+          pendingCaret.current = 0;
+          setValue(step.value);
+          return;
+        }
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -380,11 +531,14 @@ export function Composer({
 
   return (
     <form
-      className="composer"
+      className={dragOver ? "composer composer--dragover" : "composer"}
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         submit();
       }}
+      onDragOver={onDragOver}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={onDrop}
     >
       {planning && !menuOpen ? (
         <div
@@ -519,26 +673,63 @@ export function Composer({
             <span className="composer__menuempty">Loading files…</span>
           ) : null}
           <button type="button" className="composer__menuitem" onClick={() => photoInput.current?.click()}>
-            <span className="composer__menupath">Photo</span>
+            <span className="composer__menupath">Photo or file</span>
+            <span className="composer__menusize">paste and drag-and-drop work too</span>
           </button>
         </div>
       ) : null}
       <input
         ref={photoInput}
         type="file"
-        accept="image/*"
+        accept={ATTACH_ACCEPT}
+        multiple
         className="sr-only"
-        aria-label="Pick a photo"
-        onChange={attachPhoto}
+        aria-label="Pick photos or text files to attach"
+        onChange={attachPicked}
       />
 
-      {image !== null ? (
-        <span className="composer__photo" aria-label="Photo attached">
-          <img src={`data:${image.mime};base64,${image.data}`} alt="" />
-          <button type="button" aria-label="Remove photo" onClick={() => setImage(null)}>
-            ×
-          </button>
-        </span>
+      {attached > 0 || attachErrors.length > 0 ? (
+        <div className="composer__tray">
+          {images.map((entry, index) => (
+            <span className="composer__photo" key={`image-${String(index)}`}>
+              <img src={`data:${entry.mime};base64,${entry.data}`} alt="" />
+              <button
+                type="button"
+                aria-label={`Remove photo ${String(index + 1)}`}
+                onClick={() => setImages(images.filter((_, at) => at !== index))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {texts.map((entry, index) => (
+            <span className="composer__chip" key={`text-${String(index)}-${entry.name}`}>
+              <span className="composer__chipname" title={entry.name}>
+                {entry.name}
+              </span>
+              <span className="composer__chipsize">
+                {String(Math.max(1, Math.round(entry.content.length / 1024)))} kB
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${entry.name}`}
+                onClick={() => setTexts(texts.filter((_, at) => at !== index))}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {attachErrors.length > 0 ? (
+            <div className="composer__attacherrors" role="alert">
+              {attachErrors.map((error, index) => (
+                <p key={`${String(index)}-${error}`}>{error}</p>
+              ))}
+              <button type="button" aria-label="Dismiss attachment errors" onClick={() => setAttachErrors([])}>
+                ×
+              </button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
       <label className="sr-only" htmlFor="composer-input">
         Message
@@ -558,8 +749,12 @@ export function Composer({
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
           setValue(event.target.value);
           setHighlight(0);
+          // Typing is leaving history browsing: the next ArrowUp starts
+          // from the newest prompt again, with these words as the draft.
+          historyNav.current = HISTORY_IDLE;
         }}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
       />
       <button
         type="button"

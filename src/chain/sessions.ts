@@ -1,4 +1,5 @@
 import type { Event } from "../protocol/types.js";
+import { messageTextWithAttachments } from "./attachments.js";
 
 /**
  * A chain is one history, not one conversation.
@@ -284,8 +285,11 @@ export function sessionMessages(
   const out: { role: "user" | "assistant"; text: string }[] = [];
   for (const event of sessionEvents(events, session)) {
     const data = asRecord(event.data);
-    const text = str(data?.["text"]);
-    if (text === null) continue;
+    const raw = str(data?.["text"]);
+    if (raw === null) continue;
+    // An attached file is part of what was said: replay carries it whole,
+    // so a later turn still sees it (the transcript shows only its name).
+    const text = event.type === "message" ? messageTextWithAttachments(raw, event.data) : raw;
     if (event.type === "message") out.push({ role: "user", text });
     else if (event.type === "assistant") out.push({ role: "assistant", text });
   }

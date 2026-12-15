@@ -210,8 +210,8 @@ export async function startWalkingDaemon(
     controlToken: CONTROL_TOKEN,
     store: () => store,
     state,
-    onMessage: (text, session, echoId, image) => {
-      void turns.runMessage(text, session, echoId, image).catch((error: unknown) => {
+    onMessage: (text, session, echoId, images, attachments) => {
+      void turns.runMessage(text, session, echoId, images, undefined, attachments).catch((error: unknown) => {
         logs.push(`runMessage: ${String(error)}`);
       });
     },

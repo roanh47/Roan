@@ -9,7 +9,10 @@ export interface ConversationProps {
   /** The answer or reasoning stream that is arriving, if any. */
   stream: ChainSnapshot["stream"];
   activeSession: string | null;
+  /** A search hit's message to scroll to and highlight, stamped per jump. */
+  jumpTarget?: { seq: number; at: number } | null;
   onRegenerate: (seq: number) => void;
+  onRetry: (seq: number) => void;
   onCheckpoint: () => void;
   onApprove: (req: string, allow: boolean) => void;
   onEditMessage: (text: string, seq: number) => void;
@@ -24,7 +27,9 @@ export function Conversation({
   node,
   stream,
   activeSession,
+  jumpTarget = null,
   onRegenerate,
+  onRetry,
   onCheckpoint,
   onApprove,
   onEditMessage,
@@ -34,10 +39,12 @@ export function Conversation({
   return (
     <>
       <Transcript
+        jumpTarget={jumpTarget}
         events={events}
         pending={pending}
         node={node}
         onRegenerate={onRegenerate}
+        onRetry={onRetry}
         onCheckpoint={onCheckpoint}
         onApprove={onApprove}
         onEditMessage={onEditMessage}

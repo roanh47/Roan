@@ -138,7 +138,7 @@ that is connected or spoke recently.
 ### 4.3 `append`
 
 ```
-→ { t: "append", event: { id?, data: { text, session?, image? } } }
+→ { t: "append", event: { id?, data: { text, session?, image?, images?, attachments? } } }
 ```
 
 No reply is sent. `control.ts` reads only `event.data` and `event.id`; every
@@ -148,7 +148,9 @@ other field is ignored — the daemon writes chain, seq, node and ts itself.
 | --- | --- |
 | `data.text` | Required. A blank or missing text is dropped **silently**, no error frame |
 | `data.session` | Optional; which conversation the message belongs to |
-| `data.image` | Optional `{ mime, data }`; both strings and `data` between 1 and 1,599,999 characters, else ignored while `text` still lands |
+| `data.image` | Optional `{ mime, data }` — one photo, the original field; both strings and `data` between 1 and 1,599,999 characters, else ignored while `text` still lands |
+| `data.images` | Optional list of `{ mime, data }` for several photos (at most 4); read instead of `image` when present and non-empty. One photo is stored back as `image`, several as `images` |
+| `data.attachments` | Optional list of `{ name, content }` text files, inline and whole: at most 8 files, 64,000 characters each, 192,000 together; excess and malformed entries are dropped, the words still land. Stored on the message event, so they sync and replay into later turns |
 | `event.id` | Optional non-empty string; travels as the echo id so a UI can drop its pending bubble |
 
 The daemon then appends the `message` event and broadcasts

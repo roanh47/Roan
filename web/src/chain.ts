@@ -960,8 +960,8 @@ export class ChainClient {
    * checkpoint marks the seam, the same question is asked, and the new answer
    * lands below the old one. Nothing is deleted.
    */
-  regenerate(seq: number): Promise<unknown> {
-    return this.request("regenerate", { seq });
+  regenerate(seq: number, label?: "retry"): Promise<unknown> {
+    return this.request("regenerate", { seq, ...(label !== undefined ? { label } : {}) });
   }
 
   /**
@@ -1094,7 +1094,14 @@ export class ChainClient {
     this.update({ activeSession: id });
   }
 
-  sendMessage(text: string, session?: string | null, image?: { mime: string; data: string }): PendingMessage {
+  sendMessage(
+    text: string,
+    session?: string | null,
+    attachments?: {
+      images?: readonly { mime: string; data: string }[];
+      texts?: readonly { name: string; content: string }[];
+    },
+  ): PendingMessage {
     const body = text.trim();
     if (body.length === 0) throw new Error("cannot send an empty message");
     if (this.stopped) {
@@ -1116,7 +1123,17 @@ export class ChainClient {
       data: {
         text: body,
         ...(session !== undefined && session !== null ? { session } : {}),
-        ...(image !== undefined ? { image } : {}),
+        // One photo keeps the legacy `image` field the daemon has always
+        // read; several ride as `images`, text files inline as
+        // `attachments` with their content (capped on both sides).
+        ...(attachments?.images !== undefined && attachments.images.length === 1
+          ? { image: attachments.images[0] }
+          : attachments?.images !== undefined && attachments.images.length > 1
+            ? { images: attachments.images }
+            : {}),
+        ...(attachments?.texts !== undefined && attachments.texts.length > 0
+          ? { attachments: attachments.texts }
+          : {}),
       },
     };
     // Offline is not an error: the message queues and flushes on reconnect.

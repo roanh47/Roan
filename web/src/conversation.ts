@@ -16,11 +16,15 @@ import type { ChainEvent, SessionSummary } from "./chain.js";
 export function sessionsWithActive(
   sessions: readonly SessionSummary[],
   activeSession: string | null,
+  archivedSessions: readonly SessionSummary[] = [],
 ): readonly SessionSummary[] {
   if (activeSession === null || sessions.some((entry) => entry.id === activeSession)) {
     return sessions;
   }
-  return [...sessions, { id: activeSession, title: "New chat", messages: 0 }];
+  // An archived chat opened from search keeps its real title; only a
+  // brand-new conversation the daemon has not named yet is synthesized.
+  const archived = archivedSessions.find((entry) => entry.id === activeSession);
+  return [...sessions, archived ?? { id: activeSession, title: "New chat", messages: 0 }];
 }
 
 /** Plan mode is per conversation; the newest plan_mode event for this one wins. */
@@ -115,23 +119,6 @@ export function visibleEvents(
   });
 }
 
-/** Search also finds what was said, not just what a chat is called. */
-export function sessionTextBySession(
-  events: readonly ChainEvent[],
-  sessions: readonly SessionSummary[],
-): Map<string, string> {
-  const blob = new Map<string, string>();
-  const firstSession = sessions[0]?.id ?? "";
-  for (const event of events) {
-    const data = event.data as { session?: unknown; text?: unknown } | null;
-    if (data === null || typeof data.text !== "string") continue;
-    const owner = typeof data.session === "string" ? data.session : firstSession;
-    if (owner.length === 0) continue;
-    blob.set(owner, (blob.get(owner) ?? "") + " " + data.text.toLowerCase());
-  }
-  return blob;
-}
-
 export interface SideAnswer {
   text: string;
   done: boolean;
@@ -196,4 +183,30 @@ export function pendingApprovalsBySession(
     counts.set(entry.session, (counts.get(entry.session) ?? 0) + 1);
   }
   return counts;
+}
+
+/**
+ * The prompts sent in this conversation, oldest first, for ArrowUp recall
+ * in the composer. The words as typed (a slash command recalls as the
+ * command, not its expansion), attachment-only placeholders left out, and
+ * a prompt sent twice in a row recalled once. Folded from the chain like
+ * everything else, so every device recalls the same list.
+ */
+export function sentPrompts(events: readonly ChainEvent[]): string[] {
+  const prompts: string[] = [];
+  for (const event of events) {
+    if (event.type !== "message") continue;
+    const data = event.data as { text?: unknown; typed?: unknown } | null;
+    const text =
+      typeof data?.typed === "string"
+        ? data.typed
+        : typeof data?.text === "string"
+          ? data.text
+          : "";
+    const prompt = text.trim();
+    if (prompt.length === 0 || prompt === "[image]" || prompt === "[attachment]") continue;
+    if (prompts[prompts.length - 1] === prompt) continue;
+    prompts.push(prompt);
+  }
+  return prompts.slice(-100);
 }

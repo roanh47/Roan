@@ -20,11 +20,15 @@ layout.css, i18n.ts, …) were deleted.
 - **Title bar** (`TitleBar.tsx`): chain/device identity, the model pill
   (opens the model sheet in one tap), the effort control, connection state.
 - **Rail** (`Rail.tsx`): the conversation drawer — new and temporary chats,
-  search over titles and transcript text, session rows as a tree (a branch
-  sits under the conversation it branched from) with rename, export, archive
-  and delete, an archived fold, approval-waiting badges per conversation, and
-  the Settings entry. On narrow screens it is a drawer; on wide ones it can
-  stay open.
+  search, session rows as a tree (a branch sits under the conversation it
+  branched from) with rename, export, archive and delete, an archived fold,
+  approval-waiting badges per conversation, and the Settings entry. On
+  narrow screens it is a drawer; on wide ones it can stay open. Search
+  covers titles, messages and attached file content, archived chats
+  included; each hit shows a snippet and its match count, and selecting
+  one opens that conversation scrolled to the matching message,
+  highlighted, expanding the transcript's earlier window as needed.
+  (Ctrl/Cmd+K is the command palette, not this search box.)
 - **Conversation** (`Conversation.tsx` + `Transcript.tsx`): the transcript,
   the live stream, approval cards scoped to their conversation, the ask-user
   card, the queue bar, and the composer.
@@ -53,16 +57,20 @@ Settings → Sync so further devices can join.
 Rows fold from chain events (`web/src/conversation.ts` scopes them to the
 open conversation; approvals are tagged with their session):
 
-- `message`: a bubble, with **Edit** — sending the edit branches the
-  conversation from that point (`edit_branch`), keeping both histories.
+- `message`: a bubble, with **Copy message** and **Edit** — sending the
+  edit branches the conversation from that point (`edit_branch`), keeping
+  both histories. Attached photos and file-name chips render in the bubble.
 - `assistant`: a full-width block with **Copy**, **Read aloud** (device voice
   or the configured speech server), **Regenerate**, and the turn's token/cost
   line when usage was reported.
 - `reasoning`: a folded **Thought** block.
-- `tool_call` / `tool_result`: collapsed traces with the dry-run preview on
-  approval cards; approval questions show the policy/danger/secrets reason.
-- `error`: a red-ruled block. Unknown event types render as collapsed raw
-  traces, so an older client survives a newer daemon.
+- `tool_call` / `tool_result`: collapsed traces with **Copy output** and the
+  dry-run preview on approval cards; approval questions show the policy/
+  danger/secrets reason.
+- `error`: a red-ruled block with **Retry** when a user message precedes
+  it: the last message is asked again whole (attachments included) through
+  the regenerate route, checkpointed as `retry`. Unknown event types
+  render as collapsed raw traces, so an older client survives a newer daemon.
 
 Text and reasoning stream live (`stream` frames) before the closing events
 land. A message you just sent appears as a pending bubble until the daemon's
@@ -72,13 +80,32 @@ bar.
 
 ## Composer
 
-One rounded bar: textarea, attach (photo, downscaled before it leaves the
-phone; workspace files as `@path` mentions, `@node:path` for another node's
-file), mic for dictation (device speech recognition or the configured speech
-server; unsupported devices say so), plan-mode toggle, and send.
+One rounded bar: textarea, attach, mic for dictation (device speech
+recognition or the configured speech server; unsupported devices say so),
+plan-mode toggle, and send.
+
+- **Attachments**: the plus menu's "Photo or file", paste, and drag-and-drop
+  all take several files at once. Photos are downscaled before they leave
+  the device (at most 4); text-like files (txt, md, code, log, json, csv…)
+  are read whole and carried inline with their name (at most 8, 64k
+  characters each, 192k together), so they sync with the conversation and
+  the model sees them again on later turns. Chips above the input remove a
+  file before send. A PDF, a binary, an oversized file or a photo this
+  device cannot decode is refused with the reason on screen, never
+  silently. Workspace files still attach as `@path` mentions (`@node:path`
+  for another node's file), expanded by the daemon.
 
 - **Enter** sends; **Shift+Enter** inserts a newline; IME composition is
   respected.
+- **ArrowUp / ArrowDown** recall the prompts sent in this conversation
+  (folded from the chain, so the list is the same on every device), from
+  an empty field or with the caret at the very start; walking back past
+  the newest hands the interrupted draft back. Multi-line editing and
+  the slash/mention menus keep their arrows.
+- **Drafts are per conversation**: switching chats parks the half-written
+  draft and its attachments and restores the other chat's. The map is
+  in-memory runtime state only — a draft is not synced or persisted
+  (rule 9 covers user state; an unsent draft in one window is not).
 - Typing `/` opens the slash menu: built-ins (`/new`, `/model`, `/plan`,
   `/sessions`, `/settings`, `/btw`) plus the owner's own commands from the
   chain. The menu is a shortcut — everything it does has a screen or button.

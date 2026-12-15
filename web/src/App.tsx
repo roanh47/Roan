@@ -3,7 +3,7 @@ import type { ReactElement } from "react";
 import { ChainClient, openTurn, turnPhase, turnQuietMs } from "./chain.js";
 import { conversationModel } from "../../src/chain/session-model.js";
 import { todosFromEvents } from "../../src/chain/todos.js";
-import { Composer } from "./components/Composer.js";
+import { Composer, type ComposerAttachments } from "./components/Composer.js";
 import { slashCommands } from "./commands.js";
 import { proposedSkills } from "../../src/skills/fold.js";
 import { SkillProposals } from "./components/SkillProposals.js";
@@ -24,7 +24,7 @@ import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
 import { pairingCodeFromLocation, redeemPairingCode, stripPairingCode } from "./pairing.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
-import { pendingApprovalsBySession, planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
+import { pendingApprovalsBySession, planModeFor, sentPrompts, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
 import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
@@ -50,9 +50,11 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   const activeSession = snapshot.activeSession ?? snapshot.sessions.at(-1)?.id ?? null;
 
   const sessions = useMemo(
-    () => sessionsWithActive(snapshot.sessions, snapshot.activeSession),
-    [snapshot.sessions, snapshot.activeSession],
+    () => sessionsWithActive(snapshot.sessions, snapshot.activeSession, snapshot.archivedSessions),
+    [snapshot.sessions, snapshot.activeSession, snapshot.archivedSessions],
   );
+  /** The message a search hit asked to land on, with a stamp per jump. */
+  const [jump, setJump] = useState<{ session: string; seq: number; at: number } | null>(null);
 
   const planMode = useMemo(
     () => planModeFor(snapshot.events, activeSession),
@@ -92,6 +94,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     () => visibleEvents(snapshot.events, activeSession, snapshot.sessions),
     [snapshot.events, activeSession, snapshot.sessions],
   );
+
+  // Sent prompts of the open conversation, for ArrowUp recall.
+  const promptHistory = useMemo(() => sentPrompts(visible), [visible]);
 
   const [notice, setNotice] = useState<string | null>(null);
   const voice = useVoice(client, snapshot.chain, setNotice);
@@ -165,10 +170,6 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     }
   }
 
-  const sessionText = useMemo(
-    () => sessionTextBySession(snapshot.events, snapshot.sessions),
-    [snapshot.events, snapshot.sessions],
-  );
   const nowTick = useNowTick(turn);
 
   // The daemon's own output, served by the app shell on loopback. This is the
@@ -203,8 +204,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
   /** The sent message being edited; sending branches from just before it. */
   const [editing, setEditing] = useState<{ session: string; seq: number } | null>(null);
 
-  function send(text: string, image?: { mime: string; data: string }): void {
-    if (editing !== null && image === undefined) {
+  function send(text: string, attachments: ComposerAttachments): void {
+    const bare = attachments.images.length === 0 && attachments.texts.length === 0;
+    if (editing !== null && bare) {
       const target = editing;
       setEditing(null);
       void client
@@ -221,7 +223,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
       return;
     }
     try {
-      client.sendMessage(text, activeSession, image);
+      client.sendMessage(text, activeSession, attachments);
       setNotice(null);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "The message could not be sent.");
@@ -248,9 +250,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     return true;
   }
 
-  function regenerate(seq: number): void {
+  function regenerate(seq: number, label?: "retry"): void {
     void client
-      .regenerate(seq)
+      .regenerate(seq, label)
       .then(() => setNotice(null))
       .catch((error: unknown) => {
         setNotice(error instanceof Error ? error.message : "could not regenerate");
@@ -472,7 +474,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
             node={snapshot.node}
             stream={snapshot.stream}
             activeSession={activeSession}
+            jumpTarget={jump !== null && jump.session === activeSession ? jump : null}
             onRegenerate={regenerate}
+            onRetry={(seq) => regenerate(seq, "retry")}
             onCheckpoint={() => {
               const title = sessions.find((entry) => entry.id === activeSession)?.title ?? "chat";
               client.checkpoint(title);
@@ -515,7 +519,7 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         activeSession={activeSession}
         sessions={sessions}
         archivedSessions={snapshot.archivedSessions}
-        sessionText={sessionText}
+        events={snapshot.events}
         pendingApprovals={pendingApprovals}
         tasks={tasks}
         exportNote={exportNote}
@@ -529,9 +533,12 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
         }}
         onOpenTasks={() => setTodoOpen(true)}
         onOpenSettings={() => openSettings()}
-        onSelect={(id) => {
+        onSelect={(id, targetSeq) => {
           setEditing(null);
           client.selectSession(id);
+          setJump(
+            targetSeq === undefined ? null : { session: id, seq: targetSeq, at: Date.now() },
+          );
           setView("chat");
           setMenuOpen(false);
         }}
@@ -641,6 +648,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           }
           commands={commands}
           onCommand={runCommand}
+          sessionKey={activeSession}
+          history={promptHistory}
         />
       </footer>
 

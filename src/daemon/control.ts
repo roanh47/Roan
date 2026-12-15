@@ -6,6 +6,12 @@ import { encodeFrame, PROTOCOL_VERSION, type TransportFrame } from "../protocol/
 import type { ChainResponse, ControlRequest, DaemonState } from "./control-protocol.js";
 import type { NotifyFrame } from "./notify.js";
 import {
+  normalizeImages,
+  normalizeTextAttachments,
+  type AttachedImage,
+  type TextAttachment,
+} from "../chain/attachments.js";
+import {
   createWebHandler,
   defaultWebDist,
   isAllowedControlOrigin,
@@ -70,7 +76,8 @@ export interface ControlServerOptions {
     text: string,
     session?: string,
     echoId?: string,
-    image?: { mime: string; data: string },
+    images?: readonly AttachedImage[],
+    attachments?: readonly TextAttachment[],
   ) => void;
   /** Starts a new conversation without touching the old one. */
   readonly onNewSession?: (title?: string, ephemeral?: boolean) => string | null;
@@ -562,7 +569,10 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
       }
       if (type === "append") {
         const event = frame["event"] as { id?: unknown; data?: unknown } | undefined;
-        const data = event?.data as { text?: unknown; session?: unknown; image?: unknown } | null | undefined;
+        const data = event?.data as
+          | { text?: unknown; session?: unknown; image?: unknown; images?: unknown; attachments?: unknown }
+          | null
+          | undefined;
         const text = data && typeof data.text === "string" ? data.text : "";
         if (!text.trim()) return;
         // The daemon writes the message, because only it can decide which
@@ -571,24 +581,23 @@ export function startControlServer(options: ControlServerOptions): Promise<Contr
         // when the echo with the same id arrives, so the sent message never
         // shows up twice.
         const session = data && typeof data.session === "string" ? data.session : undefined;
-        const rawImage = data?.image;
-        const image =
-          typeof rawImage === "object" &&
-          rawImage !== null &&
-          typeof (rawImage as { mime?: unknown }).mime === "string" &&
-          typeof (rawImage as { data?: unknown }).data === "string" &&
-          ((rawImage as { data?: unknown }).data as string).length > 0 &&
-          ((rawImage as { data?: unknown }).data as string).length < 1_600_000
-            ? {
-                mime: (rawImage as { mime: string }).mime,
-                data: (rawImage as { data: string }).data,
-              }
-            : undefined;
+        // Photos: `images` for several, the older single `image` still read.
+        // Text files ride inline as `attachments` (name + content), capped
+        // in chain/attachments.ts; anything malformed is dropped, never
+        // allowed to fail the words it came with.
+        const images = normalizeImages(data?.image, data?.images);
+        const attachments = normalizeTextAttachments(data?.attachments);
         const echoId =
           event !== undefined && typeof event.id === "string" && event.id.length > 0
             ? event.id
             : undefined;
-        options.onMessage(text, session, echoId, image);
+        options.onMessage(
+          text,
+          session,
+          echoId,
+          images.length > 0 ? images : undefined,
+          attachments.length > 0 ? attachments : undefined,
+        );
       }
       if (type === "checkpoint") {
         options.onCheckpoint?.(typeof frame["label"] === "string" ? frame["label"] : undefined);

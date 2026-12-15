@@ -273,16 +273,24 @@ export class Agent {
     return this.currentModel;
   }
 
-  async send(userText: string, image?: { mime: string; data: string }): Promise<string> {
-    // An image rides along on the live message only: the history stays text,
-    // so an old photo never taxes a new turn.
+  async send(
+    userText: string,
+    image?: { mime: string; data: string } | readonly { mime: string; data: string }[],
+  ): Promise<string> {
+    // Images ride along on the live message only: the history stays text,
+    // so an old photo never taxes a new turn. One image or several — the
+    // single-object form is what callers sent before multi-photo.
+    const images = image === undefined ? [] : Array.isArray(image) ? image : [image];
     this.messages.push({
       role: "user",
       content:
-        image !== undefined
+        images.length > 0
           ? [
               { type: "text", text: userText },
-              { type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } },
+              ...images.map((entry) => ({
+                type: "image_url" as const,
+                image_url: { url: `data:${entry.mime};base64,${entry.data}` },
+              })),
             ]
           : userText,
     });
