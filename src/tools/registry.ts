@@ -95,6 +95,12 @@ export class MutableToolRegistry implements ToolRegistry {
     return this.get(name) !== undefined;
   }
 
+  /** Who registered a name, so a plugin cannot shadow a core tool. */
+  ownerOf(name: string): { source: "core" | "plugin"; set: string } | undefined {
+    const entry = this.tools.get(name);
+    return entry === undefined ? undefined : { source: entry.source, set: entry.set };
+  }
+
   /** Bumps on every registration; consumers use it to invalidate caches. */
   registryGeneration(): number {
     return this.generation;

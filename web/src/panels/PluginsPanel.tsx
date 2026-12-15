@@ -8,6 +8,7 @@ export interface PluginReportReply {
   kind: string;
   source: "bundled" | "home";
   ok: boolean;
+  capabilities?: string[];
   error?: string;
 }
 
@@ -44,8 +45,9 @@ export function PluginsPanel({ client }: PluginsPanelProps): ReactElement {
     <section className="panel">
       <h2 className="panel__title">Plugins</h2>
       <p className="panel__intro">
-        Plugins add tools and web backends. They run inside Roan on this device, so only keep
-        plugins you trust in your Roan home&apos;s <code>plugins</code> folder.
+        Plugins add tools and web backends, and each one declares in its manifest which of those
+        it may register. They still run inside Roan on this device, so only keep plugins you
+        trust in your Roan home&apos;s <code>plugins</code> folder.
       </p>
       {note !== null ? (
         <p className="panel__note" role="status">
@@ -71,6 +73,9 @@ export function PluginsPanel({ client }: PluginsPanelProps): ReactElement {
                 <div className="panel__sub">
                   {plugin.kind} · {plugin.source === "bundled" ? "built in" : "from your home folder"} ·{" "}
                   {plugin.ok ? "loaded" : "failed to load"}
+                  {plugin.capabilities !== undefined && plugin.capabilities.length > 0
+                    ? ` · may register: ${plugin.capabilities.join(", ")}`
+                    : " · declares no capabilities"}
                 </div>
                 {!plugin.ok && plugin.error !== undefined && plugin.error.length > 0 ? (
                   <div className="panel__sub" role="alert">

@@ -14,6 +14,7 @@ import { webFetch, webSearch } from "./tools.js";
  */
 export const webPlugin: RoanPlugin = {
   id: "web",
+  capabilities: ["tools", "web-providers"],
   register(ctx: PluginContext): void {
     ctx.registerTool(webSearch);
     ctx.registerTool(webFetch);

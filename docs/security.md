@@ -459,3 +459,30 @@ chosen. The options, in increasing order of risk:
 Recommendation recorded for the owner: stay on option 1 until a concrete
 recurring need names the exact commands, then option 2 for those lines
 only. Nothing here is implemented; choosing an option is the owner's.
+
+## 11. Plugins: declared capabilities, not isolation (T66)
+
+Plugins run **in-process** with the daemon's rights. A plugin can import
+`node:fs` and read the home; nothing in this section changes that, and
+the Plugins screen says so. Real isolation would need a separate
+process or a sandbox runtime — a dependency and architecture decision
+for the owner, not a loader tweak. Options when that decision is made:
+a child process per plugin speaking a small RPC (tools only), Node's
+permission model flags for the child, or refusing home plugins
+entirely and shipping only bundled ones.
+
+What the loader does enforce today, without new dependencies:
+
+- A home plugin's `plugin.json` must declare `capabilities`
+  (`"tools"`, `"web-providers"`). No declaration, no load; an unknown
+  capability name fails the load instead of widening it.
+- The registrar refuses a registration the manifest did not declare,
+  so a plugin arriving through the synced home cannot quietly add a
+  tool or web backend its manifest never mentioned.
+- A plugin may not shadow a core tool, another plugin's tool, or an
+  existing web provider.
+- The entry module must live inside the plugin's own folder.
+- The Plugins screen shows each plugin's declared capabilities and
+  its load error, so the consent surface is visible in the app.
+
+That is audit and consent, honestly labelled — not a sandbox.

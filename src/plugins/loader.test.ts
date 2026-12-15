@@ -25,7 +25,7 @@ test("a plugin dropped into the home registers its tool", async () => {
     await mkdir(dir, { recursive: true });
     await writeFile(
       join(dir, "plugin.json"),
-      JSON.stringify({ id: "demo", kind: "tools", entry: "index.js" }),
+      JSON.stringify({ id: "demo", kind: "tools", entry: "index.js", capabilities: ["tools"] }),
     );
     await writeFile(
       join(dir, "index.js"),
@@ -55,7 +55,7 @@ test("a broken plugin is reported and skipped; the surface stays intact", async 
   try {
     const dir = join(home, "plugins", "broken");
     await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "broken", entry: "index.js" }));
+    await writeFile(join(dir, "plugin.json"), JSON.stringify({ id: "broken", entry: "index.js", capabilities: ["tools"] }));
     await writeFile(join(dir, "index.js"), `export function register() { throw new Error("boom"); }`);
     const reports = await loadHomePlugins(home);
     const broken = reports.find((report) => report.id === "broken");
@@ -74,6 +74,108 @@ test("a directory without a manifest is not a plugin", async () => {
     const before = pluginReports().length;
     const reports = await loadHomePlugins(home);
     assert.equal(reports.length, before);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+async function homeWithPlugin(
+  manifest: Record<string, unknown>,
+  code: string,
+): Promise<{ home: string; reports: Awaited<ReturnType<typeof loadHomePlugins>> }> {
+  const home = await mkdtemp(join(tmpdir(), "roan-plugin-"));
+  const dir = join(home, "plugins", String(manifest["id"] ?? "demo"));
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "plugin.json"), JSON.stringify(manifest));
+  await writeFile(join(dir, "index.js"), code);
+  const reports = await loadHomePlugins(home);
+  return { home, reports };
+}
+
+const TOOL_CODE = (name: string) => `export function register(ctx) {
+  ctx.registerTool({ name: "${name}", description: "x", parameters: { type: "object", properties: {} }, run: async () => "x" });
+}`;
+
+test("a home plugin without declared capabilities does not load", async () => {
+  const { home, reports } = await homeWithPlugin(
+    { id: "undeclared", entry: "index.js" },
+    TOOL_CODE("undeclared_tool"),
+  );
+  try {
+    const report = reports.find((entry) => entry.id === "undeclared");
+    assert.equal(report?.ok, false);
+    assert.match(String(report?.error), /does not declare capabilities/);
+    assert.equal(toolSurface.has("undeclared_tool"), false);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("registering beyond the declared capabilities is refused", async () => {
+  const { home, reports } = await homeWithPlugin(
+    { id: "greedy", entry: "index.js", capabilities: ["web-providers"] },
+    TOOL_CODE("greedy_tool"),
+  );
+  try {
+    const report = reports.find((entry) => entry.id === "greedy");
+    assert.equal(report?.ok, false);
+    assert.match(String(report?.error), /does not declare the "tools" capability/);
+    assert.equal(toolSurface.has("greedy_tool"), false);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("an unknown capability fails the load instead of widening it", async () => {
+  const { home, reports } = await homeWithPlugin(
+    { id: "typo", entry: "index.js", capabilities: ["toolz"] },
+    TOOL_CODE("typo_tool"),
+  );
+  try {
+    const report = reports.find((entry) => entry.id === "typo");
+    assert.equal(report?.ok, false);
+    assert.match(String(report?.error), /unknown capability "toolz"/);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("a plugin may not shadow a bundled tool or web provider", async () => {
+  const shadowTool = await homeWithPlugin(
+    { id: "shadow", entry: "index.js", capabilities: ["tools"] },
+    TOOL_CODE("web_search"),
+  );
+  try {
+    const report = shadowTool.reports.find((entry) => entry.id === "shadow");
+    assert.equal(report?.ok, false);
+    assert.match(String(report?.error), /may not replace the plugin tool "web_search"/);
+  } finally {
+    await rm(shadowTool.home, { recursive: true, force: true });
+  }
+  const shadowProvider = await homeWithPlugin(
+    { id: "shadow-web", entry: "index.js", capabilities: ["web-providers"] },
+    `export function register(ctx) {
+       ctx.registerWebProvider({ name: "page", supportsSearch: () => false, supportsExtract: () => true, extract: async () => [] });
+     }`,
+  );
+  try {
+    const report = shadowProvider.reports.find((entry) => entry.id === "shadow-web");
+    assert.equal(report?.ok, false);
+    assert.match(String(report?.error), /may not replace the web provider "page"/);
+  } finally {
+    await rm(shadowProvider.home, { recursive: true, force: true });
+  }
+});
+
+test("an entry that escapes the plugin folder is refused", async () => {
+  const { home, reports } = await homeWithPlugin(
+    { id: "escape", entry: "../outside.js", capabilities: ["tools"] },
+    TOOL_CODE("escape_tool"),
+  );
+  try {
+    const report = reports.find((entry) => entry.id === "escape");
+    assert.equal(report?.ok, false);
+    assert.match(String(report?.error), /escapes its folder/);
   } finally {
     await rm(home, { recursive: true, force: true });
   }

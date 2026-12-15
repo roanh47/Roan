@@ -471,6 +471,16 @@ cheap, else option 1. Not implemented; needs the owner's call.
   Capabilities MCP tab and `src/daemon/mcp-config.ts` are deleted.
   An existing `mcp.json` in a home is left on disk, unread.
 
+- Plugin isolation (T66), cheap half implemented: home plugins must
+  declare `capabilities` in `plugin.json` (`tools`/`web-providers`);
+  the registrar enforces the declaration, unknown capabilities fail
+  the load, entry modules are confined to the plugin folder, and
+  shadowing a core/bundled tool or web provider is refused. The
+  Plugins screen shows declared capabilities. This is consent/audit,
+  not isolation — plugins still run in-process; the real-isolation
+  options are in `docs/security.md` section 11 for the owner.
+  Proof: `src/plugins/loader.test.ts`, PluginsPanel web test.
+
 ## 2. Superseded documents
 
 - `docs/feature-gaps.md` — deleted (2026-12-02 audit table replaced this list).
