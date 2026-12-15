@@ -52,7 +52,9 @@ first message as its title; when a background helper model is set, that
 model names it properly after the first turn (a rename of your own always
 wins, and without a helper model nothing extra is billed). The Recap
 button (or /recap) folds what happened in a chat — asks, tools, failures,
-where it left off — from the chain itself, no model call. Native delivery
+where it left off — from the chain itself, no model call. A daemon crash
+leaves a redacted report on that device only (Doctor names the latest;
+nothing is ever sent anywhere). Native delivery
 of notifications/deep links/autostart and real-device behaviour are still
 unverified. What is written but not yet wired, reachable but unproven, or
 missing is listed row by row in `docs/manager/truth.md` — that file is the
