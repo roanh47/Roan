@@ -272,6 +272,24 @@ Rules of this list:
   waits for the condition). Gate: typecheck, build, SDK typecheck,
   1,606 unit, 178 source, 6 integration + 1 skipped (conflict
   semantics), ownership check (710 files). Not pushed.
+- Round 8 batch B on `r8-b` (2026-12-15, feature gaps re-audited
+  against Claude Code/OpenClaw/Hermes/OpenCode and the actual code):
+  PDF text attachments + notebook rendering + read_file for both
+  (C52), editing rules — post-edit check command and read-only path
+  patterns, synced, guard-enforced incl. relay (T17/T18/T20), HTML/SVG
+  artifact preview in a sandboxed frame (C11 subset), task board
+  doing status + To do/Doing/Done sheet (T70 subset), mermaid sequence
+  diagrams (C10 remainder), pinned conversations (C53). Gate:
+  typecheck, build, 1,758 unit, 208 source, 427 web, web build,
+  ownership check (803 files). Not pushed. Remaining §1.3 gaps are
+  decision/device/dependency-shaped and stay documented there: PTY and
+  terminal pane (T14/T15, needs a PTY dependency), Code Mode (T16,
+  scope), per-project trust (T23/A07, trust posture is the owner's),
+  GUI control of another node (T35, device), Roan as MCP server (T40,
+  what to expose and to whom is a decision), video/music generation
+  (T46, provider decision), advisor/auto-review model calls (M09/A11,
+  cost/policy decision), push (S15, relay decision), release channels
+  (S53, feed infrastructure), git write operations (T53, deliberate).
 - One runtime dependency: `ws`.
 - Device proof still missing: the real phone, the Windows and macOS
   computer-use drivers, the Windows/macOS installers (unsigned).
@@ -300,7 +318,7 @@ were not changed.
 | C23 | Thought block end to end | PROVEN | `tests/walking-routes.test.ts` (C23: stored beside the answer, never replayed); web thought-block test; Google thought parts mapped in `src/providers/google.ts` | live Google account unproven |
 | C28 | regenerate answer | PROVEN | `tests/walking-attachments.test.ts` (regenerate route re-asks the last message with its attachments; retry label) | sheet/button click itself untested |
 | C32 | attached photo reaches the model request | PROVEN | `tests/walking-attachments.test.ts` (legacy `image` and multi-photo `images` in the stub request body); `src/chain/attachments.ts` | real-device decode/downscale unproven; Anthropic/Google image mapping is M21 |
-| C46 | text-file attachments (paste/drop/picker, chips, refusals) reach the turn and replay | PROVEN | `tests/walking-attachments.test.ts` (content + name in the provider request, stored on the event, present again next turn); `web/src/components/Composer.dom.test.tsx` (paste/drop, PDF/binary/undecodable refusals, chip removal); `src/chain/attachments.test.ts` (caps, classification) | real-browser paste/drop and phone picker unproven; PDF still refused, not parsed |
+| C46 | text-file attachments (paste/drop/picker, chips, refusals) reach the turn and replay | PROVEN | `tests/walking-attachments.test.ts` (content + name in the provider request, stored on the event, present again next turn); `web/src/components/Composer.dom.test.tsx` (paste/drop, PDF/binary/undecodable refusals, chip removal); `src/chain/attachments.test.ts` (caps, classification) | real-browser paste/drop and phone picker unproven; PDF text extraction built round 8 (see C52) |
 | C47 | prompt history (ArrowUp/Down) and per-session drafts | PROVEN | `web/src/prompt-history.test.ts`; `web/src/conversation.test.ts` (`sentPrompts` fold); `web/src/components/Composer.dom.test.tsx` (draft survives switching, recall returns the draft, arrows left to multi-line editing and the slash menu) | drafts are in-memory only by design (runtime state, rule 9); a reload loses them |
 | C48 | search jump-to-message (snippet, match count, archived searchable) | PROVEN | `web/src/search.test.ts` (counts, snippet, archived + attachment hits, jump window, incremental index equivalence); `web/src/components/Rail.dom.test.tsx`; `web/src/components/Transcript.dom.test.tsx` | real-device scroll feel unproven; substring/token search only, no semantic index |
 | C49 | message actions: copy user message + tool output, retry failed turn | PROVEN | `web/src/components/Transcript.dom.test.tsx` (clipboard gets the exact texts; Retry carries the error seq; no Retry without a preceding user message); `tests/walking-attachments.test.ts` (failed turn → `regenerate` label `retry` re-asks with attachment, checkpoint named retry) | clipboard permission behaviour on real devices unproven |
@@ -406,8 +424,8 @@ were not changed.
 | C05, S56 | read-only share links (hosted, revocable) | no code | deliberate? not in the exclusion list; decide |
 | C06 | session recaps | built round 7: Recap button + /recap, folded from chain events (asks/tools/failures/compaction summary/last answer), no model call or stored state; proof web/src/recap.test.ts, web/src/components/RecapCard.test.tsx | real-device feel unproven |
 | C09 | math/LaTeX rendering | built round 7: safe TeX subset ($…$, $$…$$, \(…\), \[…\]) as styled text, unknown commands visible; proof web/src/math-mermaid.test.ts, web/src/components/Diagram.test.tsx | full LaTeX (matrices, environments) not supported |
-| C10 | mermaid diagrams | built round 7: flowchart/graph subset drawn as SVG; other kinds show source labelled; proof web/src/math-mermaid.test.ts, Diagram.test.tsx | sequence/class/state diagrams not drawn |
-| C11 | artifacts/canvas | no code | later |
+| C10 | mermaid diagrams | built round 7 flowchart/graph + round 8 sequence (participants, dashed replies, self-messages, notes; blocks refuse whole) drawn as SVG; other kinds show source labelled; proof web/src/math-mermaid.test.ts, Diagram.test.tsx | class/state diagrams not drawn |
+| C11 | artifacts/canvas | subset built round 8: HTML/SVG blocks preview in place in a sandboxed scripts-only srcDoc frame (web/src/artifact.ts, Markdown Preview toggle, 512 KiB cap); proof web/src/artifact.test.ts, Markdown.dom.test.tsx | no canvas with versions/editing/persistence; real-device feel unproven |
 | M03 | cross-provider fallback | PROVEN | synced `fallbackProvider`+`fallbackModel` settings, picker in ModelRolesPanel, `resolvePick` against saved accounts, cost priced on the answering provider; `tests/turn-fallback.test.ts` (provider A fails, B answers; same-provider kept) | live second-provider account unverified |
 | M07 | aux-model slots for compaction/titles/web; pickers; auto-vision | slots + pickers built: vision/background/mini in `web/src/panels/ModelRolesPanel.tsx` with shared `ModelPickField.tsx` (provider select + live `models_list` suggestions + typed id), M05 walking; background slot drives condense/compact/distil, vision slot describes attached images when set, mini drives delegates (`src/daemon/turns.ts`) | titles still a string slice (M08); no dedicated web slot beyond background; datalist feel on phone unverified |
 | M08 | model-generated titles | built round 7: background slot names conversation after first turn, slice fallback, owner rename wins, no slot = no extra call; proof src/daemon/session-title.test.ts, tests/walking-title.test.ts | live helper-model title quality unproven |
@@ -421,10 +439,10 @@ were not changed.
 | T14 | PTY / interactive terminal | none; `ws` only dep | later (big) |
 | T15 | terminal pane in the app | none | later |
 | T16 | Code Mode | none | out of scope this pass |
-| T17 | formatters after edits | none | later |
-| T18 | auto-lint/auto-test after edits | none | later |
+| T17 | formatters after edits | built round 8 with T18: synced postEditCommand runs after write/edit, verdict appended to the tool result (src/tools/editing.ts, guard) | formatter choice is the owner's command; no built-in formatter |
+| T18 | auto-lint/auto-test after edits | built round 8: editing_rules frame + Editing rules card on Tools screen; {file} placeholder, 120s cap, failure reported never thrown; proof src/tools/editing.test.ts, tests/walking-editing.test.ts, EditingCard test | command runs on the executing device, relayed calls included; long suites still block the tool call up to the cap |
 | T19 | ignore-file support | built round 1: `.gitignore` honoured by glob/grep/tree (`src/tools/ignore.ts`) | — |
-| T20 | read-only file sets | none | later |
+| T20 | read-only file sets | built round 8: synced readOnlyPaths globs refuse write/edit/delete/mkdir and both ends of a move in the guard, relayed included; reading stays allowed | the shell is deliberately not bound by the patterns (card and docs/security.md say so) |
 | T22 | default-ask posture on a fresh home | presets built round 4 (`src/tools/permission-mode.ts`): Ask / Accept-edits / Open over tool rules+guard, synced `permissionMode`, Settings → Permissions + titlebar indicator, dangerous shell asks in all modes; default stays Open (today's behaviour) | whether the fresh-home default should change from Open is still Roan's call |
 | T23 | per-project trust | none | later |
 | T24 | home-file write protection | built round 1: enforced in file tools (`src/tools.ts` agent-home guard) | — |
@@ -442,7 +460,9 @@ were not changed.
 | T64 | hooks trust gate | built round 1 + screen round 2: synced `hooks.json` runs only after per-device approval of the exact content; Settings → Hooks (`web/src/panels/HooksPanel.tsx`) | — |
 | T65 | plugins page | built round 2: Settings → Plugins (`web/src/panels/PluginsPanel.tsx`) | — |
 | T66 | plugin host isolation | cheap half round 3: declared `capabilities` enforced, entry confined to the plugin folder, shadowing refused (`src/plugins/loader.test.ts`); still in-process, options in `docs/security.md` §11 | real isolation is an owner decision |
-| T70 | task board/kanban | none | later |
+| T70 | task board/kanban | subset built round 8: doing status end to end (chain op, todo tool [~], todo_set frame) and the task sheet is a To do/Doing/Done board; proof chain todos test, TodoSheet dom test | one conversation's board only; no cross-conversation kanban |
+| C52 | PDF + notebook reading | built round 8: PDF attachments extract text (plain/FlateDecode streams, Tj/TJ, hex/UTF-16; scanned/encrypted refused by name) and ride as text attachments; .ipynb attaches and read_file renders cells+outputs; read_file extracts PDFs too; proof src/chain/pdf-text.test.ts, builtin read_file test, web composer-attachments tests | custom font encodings without ToUnicode can garble; no OCR; real-device picker unproven |
+| C53 | pinned conversations | built round 8: pinned session flag folded by readSessions, session_pin frame, rail lists pinned first with a toggle; proof sessions fold test, walking-sessions, Rail dom test | real-device feel unproven |
 | A06 | default-ask posture | same as T22 | — |
 | A07 | per-project/folder trust | none | later |
 | A09 | home-file write protection | same as T24 | — |

@@ -21,7 +21,8 @@ layout.css, i18n.ts, …) were deleted.
   (opens the model sheet in one tap), the effort control, connection state.
 - **Rail** (`Rail.tsx`): the conversation drawer — new and temporary chats,
   search, session rows as a tree (a branch sits under the conversation it
-  branched from) with rename, export, archive and delete, an archived fold,
+  branched from) with rename, export, pin (pinned chats list first), archive
+and delete, an archived fold,
   approval-waiting badges per conversation, and the Settings entry. On
   narrow screens it is a drawer; on wide ones it can stay open. Search
   covers titles, messages and attached file content, archived chats
@@ -90,8 +91,9 @@ open conversation; approvals are tagged with their session):
 Text and reasoning stream live (`stream` frames) before the closing events
 land. A message you just sent appears as a pending bubble until the daemon's
 echo clears it. Side questions (`/btw`) answer in a side card, outside the
-conversation. The task list (`todo` events) opens as a sheet from the title
-bar.
+conversation. The task list (`todo` events) opens as a To do / Doing / Done
+board sheet from the title bar. An HTML or SVG code block in an answer
+previews in place (Preview toggle, sandboxed frame).
 
 ## Composer
 
