@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChainEvent, SessionSummary } from "./chain.js";
-import { pendingApprovalsBySession, sessionTree, visibleEvents } from "./conversation.js";
+import { pendingApprovalsBySession, sentPrompts, sessionTree, visibleEvents } from "./conversation.js";
 
 const session = (id: string, branchOf?: { session: string; seq: number }): SessionSummary => ({
   id,
@@ -76,5 +76,21 @@ describe("approval cards belong to one conversation", () => {
     const after = pendingApprovalsBySession(answered, sessions);
     expect(after.get("b")).toBeUndefined();
     expect(after.get("a")).toBe(1);
+  });
+});
+
+describe("sent prompts for ArrowUp recall", () => {
+  it("recalls the words as typed, without placeholders or consecutive repeats", () => {
+    const event = (seq: number, type: string, data: unknown): ChainEvent =>
+      ({ v: 1, chain: "c", seq, id: `e${String(seq)}`, node: "n", ts: seq, type, data }) as ChainEvent;
+    const events = [
+      event(1, "message", { text: "expanded prompt", typed: "/review src", session: "a" }),
+      event(2, "assistant", { text: "answer", session: "a" }),
+      event(3, "message", { text: "[attachment]", session: "a", attachments: [{ name: "a.log", content: "x" }] }),
+      event(4, "message", { text: "again", session: "a" }),
+      event(5, "message", { text: "again", session: "a" }),
+      event(6, "message", { text: "[image]", session: "a" }),
+    ];
+    expect(sentPrompts(events)).toEqual(["/review src", "again"]);
   });
 });

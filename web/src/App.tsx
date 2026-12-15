@@ -24,7 +24,7 @@ import { SETTINGS_ROWS, type SettingsPage } from "./settings.js";
 import { CONTROL_TOKEN, NODE, SOCKET_URL, rememberControlToken, watchControlToken } from "./host.js";
 import { pairingCodeFromLocation, redeemPairingCode, stripPairingCode } from "./pairing.js";
 import { browserStorage, readRailExpanded, writeRailExpanded } from "./rail.js";
-import { pendingApprovalsBySession, planModeFor, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
+import { pendingApprovalsBySession, planModeFor, sentPrompts, sessionTextBySession, sessionsWithActive, sideAnswerFor, visibleEvents } from "./conversation.js";
 import { shellPaletteActions } from "./palette.js";
 import { loadDaemonLog } from "./log.js";
 import { useEffort } from "./useEffort.js";
@@ -92,6 +92,9 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
     () => visibleEvents(snapshot.events, activeSession, snapshot.sessions),
     [snapshot.events, activeSession, snapshot.sessions],
   );
+
+  // Sent prompts of the open conversation, for ArrowUp recall.
+  const promptHistory = useMemo(() => sentPrompts(visible), [visible]);
 
   const [notice, setNotice] = useState<string | null>(null);
   const voice = useVoice(client, snapshot.chain, setNotice);
@@ -642,6 +645,8 @@ export default function App({ client: injected }: { client?: ChainClient } = {})
           }
           commands={commands}
           onCommand={runCommand}
+          sessionKey={activeSession}
+          history={promptHistory}
         />
       </footer>
 

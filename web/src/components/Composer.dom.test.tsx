@@ -209,3 +209,126 @@ describe("attachments: paste, drop, chips and refusals", () => {
     expect(container.textContent).toMatch(/huge\.log.*too large to attach/);
   });
 });
+
+describe("per-session drafts and prompt history", () => {
+  function type(field: HTMLTextAreaElement, text: string): void {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    setter?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function key(field: HTMLTextAreaElement, name: string): void {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  }
+
+  it("keeps each conversation's draft where it was left", async () => {
+    const tree = (sessionKey: string) => (
+      <Composer disabled={false} placeholder="Message Roan" onSend={() => undefined} sessionKey={sessionKey} />
+    );
+    await act(async () => {
+      root.render(tree("a"));
+    });
+    await act(async () => {
+      type(textarea(), "draft for a");
+    });
+    await act(async () => {
+      root.render(tree("b"));
+    });
+    expect(textarea().value).toBe("");
+    await act(async () => {
+      type(textarea(), "draft for b");
+    });
+    await act(async () => {
+      root.render(tree("a"));
+    });
+    expect(textarea().value).toBe("draft for a");
+    await act(async () => {
+      root.render(tree("b"));
+    });
+    expect(textarea().value).toBe("draft for b");
+  });
+
+  it("recalls sent prompts with ArrowUp and returns the draft with ArrowDown", async () => {
+    await act(async () => {
+      root.render(
+        <Composer
+          disabled={false}
+          placeholder="Message Roan"
+          onSend={() => undefined}
+          sessionKey="a"
+          history={["first prompt", "second prompt"]}
+        />,
+      );
+    });
+    const field = textarea();
+    await act(async () => {
+      type(field, "half-written");
+      field.setSelectionRange(0, 0);
+    });
+    await act(async () => {
+      key(field, "ArrowUp");
+    });
+    expect(field.value).toBe("second prompt");
+    await act(async () => {
+      key(field, "ArrowUp");
+    });
+    expect(field.value).toBe("first prompt");
+    await act(async () => {
+      key(field, "ArrowDown");
+    });
+    expect(field.value).toBe("second prompt");
+    await act(async () => {
+      key(field, "ArrowDown");
+    });
+    expect(field.value).toBe("half-written");
+  });
+
+  it("leaves the arrows to multi-line editing when the caret is not at the start", async () => {
+    await act(async () => {
+      root.render(
+        <Composer
+          disabled={false}
+          placeholder="Message Roan"
+          onSend={() => undefined}
+          sessionKey="a"
+          history={["older prompt"]}
+        />,
+      );
+    });
+    const field = textarea();
+    await act(async () => {
+      type(field, "line one\nline two");
+      field.setSelectionRange(12, 12);
+    });
+    await act(async () => {
+      key(field, "ArrowUp");
+    });
+    expect(field.value).toBe("line one\nline two");
+  });
+
+  it("leaves ArrowUp to the slash menu while it is open", async () => {
+    await act(async () => {
+      root.render(
+        <Composer
+          disabled={false}
+          placeholder="Message Roan"
+          onSend={() => undefined}
+          sessionKey="a"
+          history={["older prompt"]}
+          commands={[
+            { name: "new", description: "New chat" },
+            { name: "notes", description: "Notes" },
+          ]}
+        />,
+      );
+    });
+    const field = textarea();
+    await act(async () => {
+      type(field, "/n");
+      field.setSelectionRange(0, 0);
+    });
+    await act(async () => {
+      key(field, "ArrowUp");
+    });
+    expect(field.value).toBe("/n");
+  });
+});

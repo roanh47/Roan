@@ -17,6 +17,7 @@ import {
   type TextAttachment,
 } from "../../../src/chain/attachments.js";
 import { intakeFiles } from "../composer-attachments.js";
+import { HISTORY_IDLE, historyStep, type HistoryNav } from "../prompt-history.js";
 
 interface WorkspaceFile {
   path: string;
@@ -167,9 +168,29 @@ interface ComposerProps {
    * anything else goes out as a message and the daemon expands it.
    */
   onCommand?: (name: string, args: string) => boolean;
+  /**
+   * Which conversation the draft belongs to. Switching keeps each
+   * conversation's draft (words and attachments) where it was left.
+   * The map lives in memory only: a draft is runtime state, not user
+   * state the chain carries (rule 9), so it never syncs or persists.
+   */
+  sessionKey?: string | null;
+  /** Prompts sent in this conversation, oldest first, for ArrowUp recall. */
+  history?: readonly string[];
 }
 
 const NO_COMMANDS: readonly SlashCommand[] = [];
+const NO_HISTORY: readonly string[] = [];
+
+/** One conversation's unsent draft, held in memory while you look elsewhere. */
+interface Draft {
+  value: string;
+  images: AttachedImage[];
+  texts: TextAttachment[];
+  attachErrors: string[];
+}
+
+const EMPTY_DRAFT: Draft = { value: "", images: [], texts: [], attachErrors: [] };
 
 /**
  * The half-typed `@file` mention at the end of the draft, or null. The
@@ -204,6 +225,8 @@ export function Composer({
   focusSignal = 0,
   commands = NO_COMMANDS,
   onCommand,
+  sessionKey = null,
+  history = NO_HISTORY,
 }: ComposerProps): ReactElement {
   // The plus always exists: a photo needs neither workspace nor dictation.
   const hasMenu = true;
@@ -221,6 +244,44 @@ export function Composer({
   const [highlight, setHighlight] = useState(0);
   /** The draft the menu was closed on with Escape; typing on reopens it. */
   const [dismissed, setDismissed] = useState<string | null>(null);
+  /** Drafts of the conversations not on screen, keyed by session. */
+  const drafts = useRef(new Map<string, Draft>());
+  const draftKey = sessionKey ?? "";
+  const shownKey = useRef(draftKey);
+  /** The draft as it stands, for the switch effect to park. */
+  const currentDraft = useRef<Draft>(EMPTY_DRAFT);
+  currentDraft.current = { value, images, texts, attachErrors };
+  /** Where ArrowUp/Down browsing stands; typing resets it. */
+  const historyNav = useRef<HistoryNav>(HISTORY_IDLE);
+  /** Caret to restore after a recall re-renders the field. */
+  const pendingCaret = useRef<number | null>(null);
+
+  // Switching conversations parks this draft and restores that one's, so
+  // half-written words (and their attachments) wait where they were left.
+  useEffect(() => {
+    if (shownKey.current === draftKey) return;
+    const previous = shownKey.current;
+    drafts.current.set(previous, currentDraft.current);
+    shownKey.current = draftKey;
+    historyNav.current = HISTORY_IDLE;
+    setMenuOpen(false);
+    setDismissed(null);
+    setHighlight(0);
+    const restored = drafts.current.get(draftKey);
+    if (restored !== undefined) {
+      setValue(restored.value);
+      setImages(restored.images);
+      setTexts(restored.texts);
+      setAttachErrors(restored.attachErrors);
+    } else if (previous !== "") {
+      setValue("");
+      setImages([]);
+      setTexts([]);
+      setAttachErrors([]);
+    }
+    // No restored draft and the previous key was "no conversation yet":
+    // the first session just loaded under words already typed — keep them.
+  }, [draftKey]);
 
   // The slash menu lives between the slash and the first space of the draft.
   const prefix = disabled || offline ? null : slashPrefix(value);
@@ -263,6 +324,11 @@ export function Composer({
     if (!element) return;
     element.style.height = "auto";
     element.style.height = `${String(composerFieldHeight(element.scrollHeight))}px`;
+    if (pendingCaret.current !== null) {
+      const caret = Math.min(pendingCaret.current, element.value.length);
+      pendingCaret.current = null;
+      element.setSelectionRange(caret, caret);
+    }
   }, [value]);
 
   // A new conversation opens with the caret in it: the point of "New chat" is
@@ -320,6 +386,7 @@ export function Composer({
     setImages([]);
     setTexts([]);
     setAttachErrors([]);
+    historyNav.current = HISTORY_IDLE;
   }
 
   /**
@@ -405,6 +472,29 @@ export function Composer({
         event.preventDefault();
         completeCommand(picked.name);
         return;
+      }
+    }
+    // Prompt history: ArrowUp recalls sent prompts, ArrowDown walks back
+    // to the draft. Only from an empty field or with the caret at the very
+    // start, so multi-line editing keeps its arrows; the slash and mention
+    // menus above keep theirs while they are open.
+    if (
+      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+      !event.nativeEvent.isComposing &&
+      !slashOpen &&
+      !mentionOpen
+    ) {
+      const field = event.currentTarget;
+      const atStart = field.selectionStart === 0 && field.selectionEnd === 0;
+      if (value.length === 0 || atStart) {
+        const step = historyStep(history, historyNav.current, value, event.key === "ArrowUp" ? -1 : 1);
+        if (step !== null) {
+          event.preventDefault();
+          historyNav.current = step.nav;
+          pendingCaret.current = 0;
+          setValue(step.value);
+          return;
+        }
       }
     }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -659,6 +749,9 @@ export function Composer({
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => {
           setValue(event.target.value);
           setHighlight(0);
+          // Typing is leaving history browsing: the next ArrowUp starts
+          // from the newest prompt again, with these words as the draft.
+          historyNav.current = HISTORY_IDLE;
         }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}

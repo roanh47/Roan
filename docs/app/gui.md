@@ -89,6 +89,15 @@ plan-mode toggle, and send.
 
 - **Enter** sends; **Shift+Enter** inserts a newline; IME composition is
   respected.
+- **ArrowUp / ArrowDown** recall the prompts sent in this conversation
+  (folded from the chain, so the list is the same on every device), from
+  an empty field or with the caret at the very start; walking back past
+  the newest hands the interrupted draft back. Multi-line editing and
+  the slash/mention menus keep their arrows.
+- **Drafts are per conversation**: switching chats parks the half-written
+  draft and its attachments and restores the other chat's. The map is
+  in-memory runtime state only — a draft is not synced or persisted
+  (rule 9 covers user state; an unsent draft in one window is not).
 - Typing `/` opens the slash menu: built-ins (`/new`, `/model`, `/plan`,
   `/sessions`, `/settings`, `/btw`) plus the owner's own commands from the
   chain. The menu is a shortcut — everything it does has a screen or button.

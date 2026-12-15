@@ -197,3 +197,29 @@ export function pendingApprovalsBySession(
   }
   return counts;
 }
+
+/**
+ * The prompts sent in this conversation, oldest first, for ArrowUp recall
+ * in the composer. The words as typed (a slash command recalls as the
+ * command, not its expansion), attachment-only placeholders left out, and
+ * a prompt sent twice in a row recalled once. Folded from the chain like
+ * everything else, so every device recalls the same list.
+ */
+export function sentPrompts(events: readonly ChainEvent[]): string[] {
+  const prompts: string[] = [];
+  for (const event of events) {
+    if (event.type !== "message") continue;
+    const data = event.data as { text?: unknown; typed?: unknown } | null;
+    const text =
+      typeof data?.typed === "string"
+        ? data.typed
+        : typeof data?.text === "string"
+          ? data.text
+          : "";
+    const prompt = text.trim();
+    if (prompt.length === 0 || prompt === "[image]" || prompt === "[attachment]") continue;
+    if (prompts[prompts.length - 1] === prompt) continue;
+    prompts.push(prompt);
+  }
+  return prompts.slice(-100);
+}
