@@ -67,7 +67,7 @@ export const SETTINGS_ROWS: readonly [SettingsPage, string, string, string][] = 
   ["devices", "Sync", "the chain, the nodes, the invite", "device node invite join chain pairing pair browser tailnet access autostart start at login web access backup restore"],
   ["usage", "Usage", "tokens per day, across all devices", "tokens cost usage spend per day"],
   ["logs", "Logs", "what Roan on this device wrote", "log daemon output error debug"],
-  ["audit", "Audit", "tool decisions on this device: allowed, asked, refused", "audit decisions allowed refused history"],
+  ["audit", "Audit", "tool decisions on this device: allowed, asked, refused", "audit decisions allowed refused history pairing invite revoke"],
   ["voice", "Voice", "read answers aloud, dictate messages, speech servers", "voice read aloud dictation speech tts stt microphone"],
   ["storage", "Storage window", "Android's files, next to the home", "storage android files folder window"],
   ["webhooks", "Inbound webhooks", "signed events that start a turn", "webhook inbound signed event trigger secret"],

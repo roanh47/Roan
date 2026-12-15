@@ -3547,3 +3547,11 @@ button:disabled {
     flex-wrap: wrap;
   }
 }
+
+/* QR squares: camera-readable, so always dark on white with a quiet zone. */
+.qr {
+  width: min(240px, 70vw);
+  height: auto;
+  align-self: flex-start;
+  border-radius: 8px;
+}

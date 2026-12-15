@@ -39,7 +39,8 @@ function when(at: number): string {
 
 /**
  * Audit: every tool decision this device made — allowed, asked, refused —
- * newest first, filterable by verdict or a word. The log is local to this
+ * and every pairing attempt (invites minted, redeemed, refused, devices
+ * revoked), newest first, filterable by verdict or a word. The log is local to this
  * machine (a log, never synced), so this page answers for this device only.
  */
 export function AuditPanel({ client }: { client: ChainClient }): ReactElement {
@@ -73,8 +74,8 @@ export function AuditPanel({ client }: { client: ChainClient }): ReactElement {
         <h2 className="panel__title">Audit</h2>
       </header>
       <p className="panel__sub">
-        Tool decisions on this device, newest first. This log stays on this machine; other devices keep
-        their own.
+        Tool decisions and pairing attempts on this device, newest first. This log stays on this
+        machine; other devices keep their own.
       </p>
       {note !== null ? <p className="panel__status" role="status">{note}</p> : null}
       <input

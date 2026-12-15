@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import type { ChainClient } from "../chain.js";
+import { QrCode } from "../components/QrCode.js";
 
 interface PairingOffer {
   code: string;
@@ -12,10 +13,8 @@ interface PairingOffer {
  *
  * The code is one-time and short-lived: the other browser opens the
  * link (or types the code) and receives this device's control token
- * exactly once. The link is also the QR payload — there is no QR
- * renderer in the bundle and no dependency was added for one, so the
- * payload is shown as text to copy or scan with whatever the owner
- * already uses.
+ * exactly once. The link is shown as a QR square (the hand-rolled
+ * encoder in qr.ts) and as text to copy.
  */
 export function PairingCard({ client }: { client: ChainClient }): ReactElement {
   const [offer, setOffer] = useState<PairingOffer | null>(null);
@@ -106,8 +105,9 @@ export function PairingCard({ client }: { client: ChainClient }): ReactElement {
           {link !== null ? (
             <>
               <p className="panel__sub">
-                Open this link on the other browser (it is also the QR payload):
+                Scan this with the other browser, or open the link there:
               </p>
+              <QrCode text={link} label="QR code for the pairing link" />
               <p className="panel__path">{link}</p>
               <button
                 type="button"
