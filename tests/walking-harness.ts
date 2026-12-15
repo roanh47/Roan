@@ -285,10 +285,16 @@ export async function startWalkingDaemon(
 
   const events = (): Event[] => store.read(CHAIN, 1, 100_000) as unknown as Event[];
   let requests = 0;
-  // Turns a `say` owes us. Prompt assembly reads files before turn_start
-  // lands, so "no turn open" alone can look idle while a said message is
-  // still on its way to becoming a turn.
-  let owedTurnEnds = 0;
+  // The turn_end count the chain must reach before idle can be true.
+  // Prompt assembly reads files before turn_start lands, so "no turn open"
+  // alone can look idle while a said message is still on its way to
+  // becoming a turn. The target is rebased on the closed count at send
+  // time, not a plain count of sends: turns this harness did not send as
+  // messages (a side question, a cron job, a webhook) also append
+  // turn_end, and a plain count would let their endings satisfy a message
+  // that has not even reached the daemon yet.
+  let owedClosedTarget = 0;
+  const owedMessageIds = new Set<string>();
   const daemon: WalkingDaemon = {
     stub,
     logs,
@@ -298,7 +304,26 @@ export async function startWalkingDaemon(
     port: server.port,
     events,
     seed: (type, data) => store.append(CHAIN, { id: randomUUID(), node: NODE, type, data }) as unknown as Event,
-    send: (frame) => socket.send(JSON.stringify(frame)),
+    send: (frame) => {
+      // A message append sent directly (attachments, a resend) owes a turn
+      // exactly like `say` does; the same id sent again is the resend the
+      // daemon dedupes, so it owes nothing the second time.
+      const event = frame["event"];
+      if (
+        frame["t"] === "append" &&
+        typeof event === "object" &&
+        event !== null &&
+        (event as Record<string, unknown>)["type"] === "message"
+      ) {
+        const id = (event as Record<string, unknown>)["id"];
+        if (typeof id !== "string" || !owedMessageIds.has(id)) {
+          if (typeof id === "string") owedMessageIds.add(id);
+          const closedNow = events().filter((entry) => entry.type === "turn_end").length;
+          owedClosedTarget = Math.max(owedClosedTarget, closedNow) + 1;
+        }
+      }
+      socket.send(JSON.stringify(frame));
+    },
     request: async <T>(kind: string, data: Record<string, unknown> = {}): Promise<T> => {
       const req = `walking-${String(++requests)}`;
       socket.send(JSON.stringify({ t: kind, req, ...data }));
@@ -309,34 +334,47 @@ export async function startWalkingDaemon(
       return reply["data"] as T;
     },
     say: (text, session) => {
-      owedTurnEnds += 1;
-      socket.send(
-        JSON.stringify({
-          t: "append",
-          event: {
-            id: randomUUID(),
-            type: "message",
-            data: { text, ...(session === undefined ? {} : { session }) },
-          },
-        }),
-      );
+      daemon.send({
+        t: "append",
+        event: {
+          id: randomUUID(),
+          type: "message",
+          data: { text, ...(session === undefined ? {} : { session }) },
+        },
+      });
     },
     waitFrame: (match, what) => until(() => frames.find(match) ?? null, what),
     waitEvent: (match, what) => until(() => events().find(match) ?? null, what),
     waitIdle: async (what = "the turn to end") => {
-      // Idle must hold continuously: a message frame reaches the turn a few
-      // awaits after it is sent, and the queue hands over on a timer after a
-      // turn closes, so a single idle instant can sit between two turns.
-      let idleSince: number | null = null;
+      // Event-driven, not a guessed sleep. `turnsInFlight` covers the whole
+      // pipeline (prompt assembly before turn_start, the turn, post-turn
+      // title/memory work after turn_end, and a queued message waiting on
+      // its handover timer), and its count rises synchronously when a
+      // starter calls runMessage — before any reply frame reaches this
+      // socket. The one starter it cannot see is a message frame still in
+      // flight to the daemon, which `owedClosedTarget` covers: every
+      // message this harness sends owes one turn_end past the count at
+      // send time, resends of the same id aside. Idle must also hold on
+      // two consecutive polls, so a frame the socket delivers between
+      // polls is seen by the second one.
+      let idlePolls = 0;
       await until(() => {
-        const open = events().filter((event) => event.type === "turn_start").length;
-        const closed = events().filter((event) => event.type === "turn_end").length;
-        if (ctx.activeTurn !== null || open !== closed || closed < owedTurnEnds) {
-          idleSince = null;
+        if (turns.turnsInFlight() > 0 || ctx.activeTurn !== null) {
+          idlePolls = 0;
           return null;
         }
-        idleSince ??= Date.now();
-        return Date.now() - idleSince >= 250 ? true : null;
+        let open = 0;
+        let closed = 0;
+        for (const event of events()) {
+          if (event.type === "turn_start") open += 1;
+          else if (event.type === "turn_end") closed += 1;
+        }
+        if (open !== closed || closed < owedClosedTarget) {
+          idlePolls = 0;
+          return null;
+        }
+        idlePolls += 1;
+        return idlePolls >= 2 ? true : null;
       }, what);
     },
     tickCron: () => cron.tickCron(),

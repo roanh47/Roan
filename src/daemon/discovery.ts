@@ -28,6 +28,12 @@ export interface DiscoveryOptions {
   /** Called for every address that answers and is not known yet. */
   readonly onCandidate: (host: string) => void;
   readonly intervalMs?: number;
+  /**
+   * Delay before the first round. Defaults to 3 s so the peer server is
+   * listening first; a test whose server already listens passes 0 instead
+   * of sleeping through the production delay.
+   */
+  readonly firstDelayMs?: number;
   readonly logger?: { info: (message: string, meta?: Record<string, unknown>) => void };
 }
 
@@ -126,7 +132,7 @@ export function startDiscovery(options: DiscoveryOptions): () => void {
   };
 
   // First round after a short delay: the peer-server has to be listening first.
-  const first = setTimeout(() => void round().catch(() => undefined), 3_000);
+  const first = setTimeout(() => void round().catch(() => undefined), options.firstDelayMs ?? 3_000);
   first.unref();
   const timer = setInterval(() => void round().catch(() => undefined), interval);
   timer.unref();

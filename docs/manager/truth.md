@@ -168,6 +168,24 @@ Rules of this list:
   Tailscale/school network, native shells, live model/providers,
   npm audit on GitHub CI (endpoint blocked on the build machine),
   Rust crate license/advisory gate, action SHA pinning.
+- Round 9 batch F on `r9-f` (2026-12-15, developer experience; not yet
+  merged): test-speed pass, measured on the shared build machine
+  (absolute times move with load; the removed waits do not).
+  `Turns.turnsInFlight()` counts turn pipelines plus pending queue
+  handovers, so the walking harness's `waitIdle` is event-driven
+  instead of 250 ms of continuous idle at 81 call sites (~20 s of
+  aggregate waiting); the owed-`turn_end` target is rebased at send
+  time so a side-question/cron/webhook ending cannot satisfy a message
+  still in flight (caught by `walking-routes` during the change).
+  Discovery takes `firstDelayMs` (default 3 s unchanged); its test
+  passes 0 and dropped from 3,219 ms to 215 ms in the same run. Web
+  vitest runs `isolate: false` (environment setup was ~65% of the
+  suite; 78 files/427 tests still pass, including a shuffled run,
+  which exposed and fixed one order-dependent literal in
+  `transcript.test.ts`). Suite walls in that session, before → after:
+  unit 61 s → 39 s (1,878), source 124 s → 32 s (230), web 172 s →
+  16 s (427). No test was skipped or weakened. Rules recorded in
+  `docs/ops/testing.md`.
 - Round 8 batch A on `r8-a` (2026-12-15, decision briefs, docs only):
   [`docs/decisions.md`](../decisions.md) collects the eleven open owner
   decisions — conflict semantics (S50), elevated execution (T27/A27),
