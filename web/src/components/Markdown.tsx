@@ -1,8 +1,10 @@
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { parseBlocks, parseInline } from "../markdown.js";
-import { MathSpan, MermaidDiagram, SequenceDiagramView } from "./Diagram.js";
-import { parseFlowchart, parseSequence } from "../mermaid.js";
+import { MathSpan, MermaidDiagram } from "./Diagram.js";
+import { SequenceDiagramView } from "./SequenceDiagram.js";
+import { parseFlowchart } from "../mermaid.js";
+import { parseSequence } from "../mermaid-sequence.js";
 import { MAX_ARTIFACT_CHARS, artifactDocument, artifactKind } from "../artifact.js";
 
 function parseFlowchartKind(source: string): boolean {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { mathText, parseMath } from "./math.js";
-import { parseFlowchart, parseSequence } from "./mermaid.js";
+import { parseFlowchart } from "./mermaid.js";
+import { parseSequence } from "./mermaid-sequence.js";
 import { parseBlocks, parseInline } from "./markdown.js";
 
 describe("math subset (C09)", () => {
