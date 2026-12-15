@@ -39,6 +39,15 @@ secret; removal is an explicit `null` tombstone written by the remove
 screens, so deleting a token file by hand is best-effort only and a peer
 that still holds it will republish it (`src/env/preserve-secrets.ts`).
 
+Legacy connector tokens under `secrets/connectors/` (older versions) are
+migrated into the synced env at boot on a device that already belongs to a
+chain — `github` into `github.json`, the rest into `mcp/tokens/` when that
+connection exists — publishing before the legacy file is deleted. A
+conflicting or malformed file is reported by name and left in place.
+Joining a chain parks them aside instead (rule 10), so a joiner never
+pushes its old sign-ins into the chain it adopts
+(`src/daemon/legacy-connectors.ts`).
+
 `secrets/` is where the per-machine material lives. `src/daemon/paths.ts` puts
 `identity.json` at `~/.Roan/secrets/identity.json`, and `saveIdentity` in
 `src/daemon/identity.ts` writes it with mode `0600` and chmods it to `0600`
