@@ -3,8 +3,8 @@ import path from "node:path";
 
 /** A tool call that can change the working directory. */
 export type MutatingCall =
-  | { tool: "write_file"; path: string; content: string }
-  | { tool: "apply_patch"; path: string; oldText: string; newText: string }
+  | { tool: "write_file"; path: string; content: string; cwd?: string }
+  | { tool: "apply_patch"; path: string; oldText: string; newText: string; cwd?: string }
   | { tool: "run_shell"; command: string; cwd?: string };
 
 /** What a confirmation card needs: one summary, details, and whether something can be lost. */
@@ -89,21 +89,21 @@ function plural(count: number, singular: string): string {
 }
 
 /** Relative path within the working directory, otherwise the absolute path. */
-function displayPath(resolved: string): string {
-  const relative = path.relative(process.cwd(), resolved);
+function displayPath(resolved: string, cwd: string): string {
+  const relative = path.relative(cwd, resolved);
   if (relative === "") return ".";
   if (relative.startsWith("..") || path.isAbsolute(relative)) return resolved;
   return relative.split(path.sep).join("/");
 }
 
 /** Relative paths are checked against process.cwd(); an empty path is a programming error. */
-function resolveTarget(tool: string, raw: string): string {
+function resolveTarget(tool: string, raw: string, cwd: string): string {
   if (raw.trim() === "") throw new Error(`${tool}: path is empty`);
-  return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(process.cwd(), raw);
+  return path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(cwd, raw);
 }
 
-function isOutsideCwd(resolved: string): boolean {
-  const relative = path.relative(process.cwd(), resolved);
+function isOutsideCwd(resolved: string, cwd: string): boolean {
+  const relative = path.relative(cwd, resolved);
   if (relative === "") return false;
   return relative.startsWith("..") || path.isAbsolute(relative);
 }
@@ -120,11 +120,11 @@ interface Inspection {
   problem: string | null;
 }
 
-async function inspect(tool: string, rawPath: string): Promise<Inspection> {
-  const resolved = resolveTarget(tool, rawPath);
+async function inspect(tool: string, rawPath: string, cwd: string): Promise<Inspection> {
+  const resolved = resolveTarget(tool, rawPath, cwd);
   const base: Inspection = {
     resolved,
-    shown: displayPath(resolved),
+    shown: displayPath(resolved, cwd),
     exists: false,
     isFile: false,
     size: 0,
@@ -170,8 +170,9 @@ async function inspect(tool: string, rawPath: string): Promise<Inspection> {
 async function describeWriteFile(call: {
   path: string;
   content: string;
+  cwd?: string;
 }): Promise<DryRunResult> {
-  const inspection = await inspect("write_file", call.path);
+  const inspection = await inspect("write_file", call.path, call.cwd ?? process.cwd());
   const shown = inspection.shown;
   const nextBytes = Buffer.byteLength(call.content, "utf8");
   const nextLines = toLines(call.content).length;
@@ -231,8 +232,9 @@ async function describeApplyPatch(call: {
   path: string;
   oldText: string;
   newText: string;
+  cwd?: string;
 }): Promise<DryRunResult> {
-  const inspection = await inspect("apply_patch", call.path);
+  const inspection = await inspect("apply_patch", call.path, call.cwd ?? process.cwd());
   const shown = inspection.shown;
   const pathLine = `path: ${shown}`;
 
@@ -303,7 +305,7 @@ async function describeApplyPatch(call: {
   const startLine = lineNumberAt(content, at);
   const removed = toLines(call.oldText).length;
   const added = toLines(call.newText).length;
-  const outside = isOutsideCwd(inspection.resolved);
+  const outside = isOutsideCwd(inspection.resolved, call.cwd ?? process.cwd());
 
   const details = [
     pathLine,
@@ -313,7 +315,7 @@ async function describeApplyPatch(call: {
     `line change: ${signed(added - removed)}`,
   ];
   if (outside) {
-    details.push(`file is outside the working directory ${process.cwd()}`);
+    details.push(`file is outside the working directory ${call.cwd ?? process.cwd()}`);
   }
 
   return {

@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import type { Dirent } from "node:fs";
 import path from "node:path";
+import { loadGitignore, type Gitignore } from "./ignore.js";
 
 export interface GlobOptions {
   limit?: number;
@@ -52,6 +53,7 @@ function normalizePattern(pattern: string): string[] {
 
 interface WalkState {
   cwd: string;
+  ignore: Gitignore;
   segments: string[];
   seen: Set<string>;
   matches: string[];
@@ -93,11 +95,14 @@ async function walk(dir: string, base: string, index: number, state: WalkState):
     for (const entry of entries) {
       if (entry.isDirectory()) {
         if (entry.name.startsWith(".") || IGNORED_DIRS.has(entry.name)) continue;
+        const rel = base === "" ? entry.name : `${base}/${entry.name}`;
+        if (state.ignore.isIgnored(rel, true)) continue;
         const childBase = base === "" ? entry.name : `${base}/${entry.name}`;
         await walk(path.join(dir, entry.name), childBase, index, state);
       } else if (index + 1 === segments.length && !entry.name.startsWith(".")) {
         // `**` swallows this file as the last segment.
-        addMatch(path.join(dir, entry.name), state);
+        const rel = base === "" ? entry.name : `${base}/${entry.name}`;
+        if (!state.ignore.isIgnored(rel, false)) addMatch(path.join(dir, entry.name), state);
       }
     }
     return;
@@ -107,6 +112,7 @@ async function walk(dir: string, base: string, index: number, state: WalkState):
   for (const entry of entries) {
     if (!matchesSegment(segment, entry.name)) continue;
     const childBase = base === "" ? entry.name : `${base}/${entry.name}`;
+    if (state.ignore.isIgnored(childBase, entry.isDirectory())) continue;
     if (entry.isDirectory()) {
       if (IGNORED_DIRS.has(entry.name)) continue;
       await walk(path.join(dir, entry.name), childBase, index + 1, state);
@@ -118,8 +124,9 @@ async function walk(dir: string, base: string, index: number, state: WalkState):
 
 /**
  * Finds files under `cwd` that match `pattern` and returns them sorted as
- * relative paths with forward slashes. Missing or unreadable directories
- * yield an empty list instead of an error.
+ * relative paths with forward slashes. `.gitignore` rules under `cwd` are
+ * honoured. Missing or unreadable directories yield an empty list instead
+ * of an error.
  */
 export async function glob(pattern: string, cwd: string, options: GlobOptions = {}): Promise<string[]> {
   const requested = options.limit ?? MAX_RESULTS;
@@ -139,7 +146,7 @@ export async function glob(pattern: string, cwd: string, options: GlobOptions = 
     return [];
   }
 
-  const state: WalkState = { cwd: root, segments, seen: new Set<string>(), matches: [] };
+  const state: WalkState = { cwd: root, ignore: await loadGitignore(root), segments, seen: new Set<string>(), matches: [] };
   try {
     await walk(root, "", 0, state);
   } catch {

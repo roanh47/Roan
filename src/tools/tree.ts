@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { loadGitignore, type Gitignore } from "./ignore.js";
 
 /** Options for {@link listTree}; everything is optional. */
 export interface TreeOptions {
@@ -37,6 +38,7 @@ interface Child {
 }
 
 interface WalkState {
+  ignore: Gitignore;
   lines: string[];
   entries: number;
   maxEntries: number;
@@ -59,7 +61,7 @@ function toCount(value: number | undefined, fallback: number): number {
 }
 
 /** Reads a directory and returns only the visible, non-ignored items, sorted. */
-async function readChildren(dir: string): Promise<Child[]> {
+async function readChildren(dir: string, base: string, ignore: Gitignore): Promise<Child[]> {
   let dirents;
   try {
     dirents = await fs.readdir(dir, { withFileTypes: true });
@@ -72,13 +74,15 @@ async function readChildren(dir: string): Promise<Child[]> {
     if (isHidden(name)) continue;
     const isDirectory = dirent.isDirectory();
     if (isDirectory && IGNORED_DIRS.has(name)) continue;
+    const rel = base === "" ? name : `${base}/${name}`;
+    if (ignore.isIgnored(rel, isDirectory)) continue;
     children.push({ name, isDirectory });
   }
   return children.sort(compareChildren);
 }
 
-async function walk(dir: string, level: number, prefix: string, state: WalkState): Promise<void> {
-  const children = await readChildren(dir);
+async function walk(dir: string, base: string, level: number, prefix: string, state: WalkState): Promise<void> {
+  const children = await readChildren(dir, base, state.ignore);
   for (let index = 0; index < children.length; index += 1) {
     const child = children[index];
     if (child === undefined) continue;
@@ -92,6 +96,7 @@ async function walk(dir: string, level: number, prefix: string, state: WalkState
     if (!child.isDirectory || level >= state.depth) continue;
     await walk(
       path.join(dir, child.name),
+      base === "" ? child.name : `${base}/${child.name}`,
       level + 1,
       `${prefix}${isLast ? LAST_INDENT : INDENT}`,
       state,
@@ -104,7 +109,7 @@ async function walk(dir: string, level: number, prefix: string, state: WalkState
  * Builds a compact, indented tree view of `root`.
  *
  * - node_modules, .git, dist and .cache are always skipped, as are dotfiles
- *   (except .env.example).
+ *   (except .env.example) and anything `.gitignore` excludes.
  * - Directories get a "/" and sort before files; both with localeCompare.
  * - On reaching `maxEntries` the walk stops and `truncated` is true.
  * - Symbolic links are not followed (and are therefore shown as a file), so
@@ -123,6 +128,7 @@ export async function listTree(root: string, options: TreeOptions = {}): Promise
   if (!isDirectory) throw new Error(`not a directory: ${target}`);
 
   const state: WalkState = {
+    ignore: await loadGitignore(target),
     lines: [`${target}/`],
     entries: 0,
     maxEntries: toCount(options.maxEntries, DEFAULT_MAX_ENTRIES),
@@ -130,7 +136,7 @@ export async function listTree(root: string, options: TreeOptions = {}): Promise
     truncated: false,
   };
 
-  if (state.depth > 0) await walk(target, 1, "", state);
+  if (state.depth > 0) await walk(target, "", 1, "", state);
 
   return {
     text: state.lines.join("\n"),

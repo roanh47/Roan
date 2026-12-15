@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { loadGitignore, type Gitignore } from "./ignore.js";
 
 export interface GrepMatch {
   file: string;
@@ -52,8 +53,9 @@ async function readTextFile(absPath: string): Promise<string | null> {
 /** Collects all candidate text files under a directory, deterministically sorted. */
 async function collectFiles(root: string): Promise<string[]> {
   const found: string[] = [];
+  const ignore: Gitignore = await loadGitignore(root);
 
-  async function walk(dir: string): Promise<void> {
+  async function walk(dir: string, base: string): Promise<void> {
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
@@ -63,17 +65,19 @@ async function collectFiles(root: string): Promise<string[]> {
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
       const abs = path.join(dir, entry.name);
+      const rel = base === "" ? entry.name : `${base}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue;
-        await walk(abs);
+        if (SKIP_DIRS.has(entry.name) || ignore.isIgnored(rel, true)) continue;
+        await walk(abs, rel);
       } else if (entry.isFile()) {
+        if (ignore.isIgnored(rel, false)) continue;
         // We skip symbolic links: they can cause loops.
         found.push(abs);
       }
     }
   }
 
-  await walk(root);
+  await walk(root, "");
   return found;
 }
 
@@ -95,7 +99,9 @@ function normalizeMaxResults(value: number | undefined): number {
 }
 
 /**
- * Searches for a pattern in text files. Never throws: errors come back in `error`.
+ * Searches for a pattern in text files. A directory search honours
+ * `.gitignore`; a named file is searched as asked. Never throws: errors
+ * come back in `error`.
  */
 export async function grep(
   pattern: string,
