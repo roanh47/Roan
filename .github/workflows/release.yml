@@ -487,10 +487,14 @@ jobs:
           cd release
           expected="Roan-${APP_VERSION}-x64.msi Roan-${APP_VERSION}-arm64.dmg Roan-${APP_VERSION}-x86_64.deb Roan-${APP_VERSION}-x86_64.rpm Roan-${APP_VERSION}-x86_64-pacman.tar.gz Roan-${APP_VERSION}-arm64.apk"
           for f in *; do
-            case " $expected " in
-              *" $f "*) ;;
+            case "$f" in
               *.sig|*.app.tar.gz) ;;
-              *) echo "removing stray file: $f"; rm -rf "$f" ;;
+              *)
+                case " $expected " in
+                  *" $f "*) ;;
+                  *) echo "removing stray file: $f"; rm -rf "$f" ;;
+                esac
+                ;;
             esac
           done
           for f in $expected; do
