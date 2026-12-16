@@ -17,7 +17,7 @@ Roan is its own harness. Its inspiration is Hermes Agent.
         plain WebSocket + device credential on a LAN)
 ```
 
-## What is in this branch (0.1.9)
+## What is in this branch (0.2.0)
 
 The branch turns the design into a working node: the daemon (chain, peers,
 discovery, one turn at a time), the desktop and Android shells, plan mode,

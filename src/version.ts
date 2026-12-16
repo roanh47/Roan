@@ -11,7 +11,7 @@
 
 export const APP_NAME = "Roan";
 
-export const VERSION = "0.1.9";
+export const VERSION = "0.2.0";
 
 export type SemverOrdering = -1 | 0 | 1;
 
