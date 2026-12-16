@@ -45,6 +45,14 @@ searchable: rows carry keywords and deep items inside pages (quiet hours,
 text size, start at login, …) are results of their own that jump to the
 page; the command palette offers the same list.
 
+The target product system (four sections Chat/Ideas/Goals/Library,
+main chat + side chats, Muse-layout surface, compact density,
+auto-delegation) is specified in `muse-like-system.md`; this page
+describes the UI as built today. Known defect (owner-reported
+2026-12-16): the current UI is scaled up — oversized text, bubbles,
+composer and navigation at device scale. Compact Muse-like density
+matching mockup v2 is required and not yet built.
+
 The palette has dark and light sides, chosen by the synced `theme` setting
 (dark, light or system) via `data-theme` on the root; `web/src/theme.ts` and
 `web/src/styles.css` hold the tokens. The Appearance page also sets the

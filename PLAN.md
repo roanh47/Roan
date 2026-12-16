@@ -470,3 +470,24 @@ phases exist in some form today, and what remains open is listed in
   first launch from the DMG/Downloads/translocated path offers to move
   to `/Applications` (fallback `~/Applications`), relaunches there and
   cleans up. Installed/dev builds never move.
+
+## Muse-like system (2026-12-16)
+
+Owner direction: Roan has the same product system as Muse — four
+sections only (Chat / Ideas / Goals / Library; bottom nav on phone,
+shelf on desktop), left shelf as chat list with one main chat plus
+side chats per topic, Muse-layout chat surface in Catppuccin
+(Mocha + pink default), head chat talks while tasks auto-delegate to
+background subagents, durable Kanban-like board, scheduled/proactive
+work, inline approval cards. Center-less peer sync remains the
+difference: no cloud center, every device holds the chain, laptop +
+phone is a complete setup.
+
+Density is part of the spec: compact Muse-like scale at device
+scale, phone-first proportions matching mockup v2, small send button,
+no oversized elements. The current scaled-up UI is a known defect
+(owner-reported 2026-12-16) for the UI build round to fix and prove
+with screenshots before install.
+
+Full specification and honest exists/partial/missing list:
+`docs/app/muse-like-system.md`. Status rows: `docs/manager/truth.md`.

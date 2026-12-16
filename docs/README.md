@@ -30,6 +30,7 @@ is not listed here does not belong here.
 |---|---|
 | `app/app-features.md` | superseded Hermes-parity matrix (history banner) |
 | `app/gui.md` | structure of the UI |
+| `app/muse-like-system.md` | the Muse-like product system spec: Chat/Ideas/Goals/Library, main + side chats, chat surface, density, orchestration, honest gaps |
 | `app/webui.md` | the web version |
 | `app/mobile.md` | Android-specific |
 | `app/mobile-app-patterns.md` | design choices that came from mobile |

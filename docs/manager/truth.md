@@ -1584,3 +1584,27 @@ remain unverified throughout.
   off `tool_req`/`tool_res`, `docs/README.md` protocol/api index lines
   unswapped, and the SDK README example now presents the control
   credential it previously omitted (the daemon would have refused it).
+
+### Muse-like system spec (2026-12-16, docs only)
+
+Owner direction recorded in `docs/app/muse-like-system.md` (linked
+from `PLAN.md`, `docs/architecture.md`, `docs/app/gui.md`,
+`docs/README.md`): same product system as Muse — Chat / Ideas /
+Goals / Library only, main chat + side chats in the left shelf,
+Muse-layout chat surface in Catppuccin Mocha + pink, compact density,
+head-chat orchestration — over center-less peer sync. No UI code was
+built in this change; rows below are the honest state.
+
+| Claim | Verdict | Proof / gap |
+|---|---|---|
+| Four sections Chat/Ideas/Goals/Library, bottom nav phone + shelf desktop | MISSING | No section navigation in `web/src/App.tsx`; Goals is a panel in Settings → Schedules (`web/src/panels/GoalsPanel.tsx`); Ideas and Library surfaces do not exist |
+| Main chat pinned + side chats per topic | PARTIAL | Sessions + drawer with create/rename/archive/search/pin exist (`web/src/components/Rail.tsx`); no distinguished main chat, no side-chat framing |
+| Muse-layout chat surface, Catppuccin Mocha + pink default | PARTIAL | Grouped bubbles/timestamps/typing/Catppuccin-only themes shipped 2026-12-15; mockup v2 layout (plain agent text, small send, bottom nav) not yet built |
+| Compact density at device scale | MISSING — known defect | Owner-reported 2026-12-16: current UI scaled up (oversized text/bubbles/composer/nav). Spec in `docs/app/muse-like-system.md`; fix + screenshot proof required in UI build round before install |
+| Head chat auto-delegates tasks to background subagents | PARTIAL | Delegate/Mini Roans tool proven (T62); no automatic delegation rule or structural enforcement in daemon; round 10 cancelled before merge |
+| Durable Kanban-like board, blocked asks owner | PARTIAL | Per-conversation todo board only (T70); no cross-chat board |
+| Scheduled/proactive work, exactly-once across nodes | PARTIAL | Cron claim events proven (S46); no standing proactive look; closed-app firing on real devices unproven |
+| Reactions sync across devices | MISSING | Tapbacks device-only; no chain reaction event |
+| Library of files/artifacts across chats | MISSING | Inline HTML/SVG preview only; no library surface |
+| Ideas suggestions surface | MISSING | No generation or surface |
+| Center-less peer sync (the Roan difference) | PROVEN in-process | Chain replication, pairing, revoke, classmate simulation; real-device/Tailscale proof still open elsewhere in this list |

@@ -29,6 +29,13 @@ The turn runs in the daemon of the device where the user typed; the chain —
 not any machine — is what every device holds in full. A device that is off
 catches up from any peer when it returns.
 
+The product system the app presents — Chat / Ideas / Goals / Library
+sections, main chat + side chats in the left shelf, Muse-layout
+chat surface at compact density, head-chat orchestration with
+background subagents, durable board and scheduled work, over this
+center-less peer stack — is specified in `app/muse-like-system.md`,
+including what is missing. This page describes the stack underneath.
+
 ## The four layers
 
 **Core.** `src/agent.ts`, `src/types.ts`, `src/tools.ts`, `src/provider.ts`. Owns
